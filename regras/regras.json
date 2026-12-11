@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.11.1",
+ "versao": "2026.12.11.2",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -1521,6 +1521,30 @@
    "roteiro": [
     "Conferir se a diferença não foi estornada por ajuste (E111) ou por saída isenta/não tributada (estorno proporcional).",
     "Lançar o crédito extemporâneo pela regra do RICMS/SC."
+   ]
+  },
+  "PISCOF_LC224_PAGO_A_MAIS": {
+   "nome": "Redução linear da LC 224/2025 paga sobre produto fora da redução",
+   "via": "ADMINISTRATIVO_FEDERAL",
+   "natureza": "RESTITUICAO",
+   "fundamento": "LC 224/2025, art. 4º, § 8º, III: a redução linear não alcança a alíquota zero dos produtos da Cesta Básica Nacional (Anexo I) nem dos produtos do Anexo XV da LC 214/2025; § 8º, VI: nem o Simples Nacional. NT EFD-Contribuições 012/2026 (ajuste em M220/M620, código 11, detalhado em M225/M625). CTN, arts. 165 e 168.",
+   "roteiro": [
+    "Conferir, nota a nota, os produtos incluídos no detalhamento M225/M625 do ajuste código 11.",
+    "Retificar a EFD-Contribuições: tirar do M220/M225 e do M620/M625 a base dos produtos fora da redução (ex.: fórmulas infantis, leite, arroz, carnes).",
+    "Retificar a DCTF/DCTFWeb, reduzindo o débito.",
+    "Transmitir o PER/DCOMP Web como pagamento indevido ou a maior.",
+    "Corrigir no sistema de vendas o cadastro dos produtos da cesta básica para não gerar o ajuste."
+   ]
+  },
+  "RISCO_LC224_NAO_RECOLHIDO": {
+   "nome": "Redução linear da LC 224/2025 não recolhida sobre produto alcançado",
+   "via": "ADMINISTRATIVO_FEDERAL",
+   "natureza": "RISCO",
+   "fundamento": "LC 224/2025, art. 4º, § 2º, II, 'e', e § 4º, I: desde 01/04/2026 a venda de produto de alíquota zero do art. 1º da Lei 10.925/2004 paga 10% da alíquota do sistema padrão (0,065%/0,30% no cumulativo; 0,165%/0,76% no não cumulativo), com CST 06 e ajuste em M220/M620 código 11 (NT EFD-Contribuições 012/2026).",
+   "roteiro": [
+    "Conferir os produtos apontados e a data da venda (a partir de 01/04/2026).",
+    "Avaliar a retificação espontânea da EFD-Contribuições (M220/M225 e M620/M625, código 11) e da DCTFWeb, com o recolhimento da diferença, antes de qualquer fiscalização.",
+    "Itens com confiança BAIXA dependem do Demonstrativo de Gastos Tributários de 2026: conferir antes de recolher."
    ]
   }
  },

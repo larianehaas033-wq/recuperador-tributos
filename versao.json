@@ -1,13 +1,14 @@
 {
-  "versao": "1.4.24",
+  "versao": "1.4.25",
   "publicado_em": "2026-12-11",
-  "pacote": "atualizacoes/sistema-1.4.24.zip",
-  "sha256": "70061ed1b0bbfc7acca9fddaf655d289c39f92692d88bad0a4a5712a9e9c41c4",
+  "pacote": "atualizacoes/sistema-1.4.25.zip",
+  "sha256": "f7e279a77f246810cb31aeab0b0594ee55a9b09212748012a197ceb35ba02cdd",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.11.1",
+  "versao_regras": "2026.12.11.2",
   "notas": [
-    "PIS/COFINS: a restituição de produto de alíquota zero vendido como tributado desconta, desde 04/2026, a parte que continua devida pela redução linear da LC 224/2025 (10% da alíquota normal; CST 06 mantido)",
-    "Ficam fora da redução: monofásico, Simples Nacional, cesta básica (Anexo I) e hortifrúti/ovos (Anexo XV) da LC 214/2025",
-    "Bebidas frias, livros, ortopédicos e hortifrúti da Lei 10.865 aparecem com aviso para conferir (dependem do Demonstrativo de Gastos Tributários)"
+    "PIS/COFINS: confere o ajuste da LC 224/2025 lançado na EFD-Contribuições (M220/M620, código 11), nota a nota, com os produtos do XML ou da planilha do DF-e",
+    "Restituição do ajuste pago sobre produto fora da redução (cesta básica do Anexo I e Anexo XV da LC 214, como fórmula infantil e leite)",
+    "Risco quando produto alcançado (ex.: sabonete em barra, creme dental) foi vendido com CST 06 sem o ajuste",
+    "EFD-Contribuições de 04/2026 em diante importada em versão anterior: excluir e importar de novo para ler os ajustes"
   ]
 }
