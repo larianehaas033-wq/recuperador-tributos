@@ -314,6 +314,7 @@ def excluir_empresa(eid: int):
                 "DELETE FROM analises WHERE empresa_id=?", "DELETE FROM analitico_icms WHERE empresa_id=?",
                 "DELETE FROM itens_nota WHERE empresa_id=?",
                 "DELETE FROM notas_fiscais WHERE empresa_id=?", "DELETE FROM apuracoes WHERE empresa_id=?",
+                "DELETE FROM ajustes_contrib WHERE empresa_id=?",
                 "DELETE FROM produtos WHERE empresa_id=?", "DELETE FROM revisoes_ncm WHERE empresa_id=?",
                 "DELETE FROM arquivos_sped WHERE empresa_id=?", "DELETE FROM empresas WHERE id=?",
             ):
@@ -333,7 +334,8 @@ def excluir_arquivo(aid: int):
             emp = con.execute("SELECT empresa_id FROM arquivos_sped WHERE id=?", (aid,)).fetchone()
             for sql in ("DELETE FROM analitico_icms WHERE arquivo_id=?", "DELETE FROM itens_nota WHERE arquivo_id=?",
                         "DELETE FROM notas_fiscais WHERE arquivo_id=?",
-                        "DELETE FROM apuracoes WHERE arquivo_id=?", "DELETE FROM arquivos_sped WHERE id=?"):
+                        "DELETE FROM apuracoes WHERE arquivo_id=?", "DELETE FROM ajustes_contrib WHERE arquivo_id=?",
+                        "DELETE FROM arquivos_sped WHERE id=?"):
                 con.execute(sql, (aid,))
             if emp:  # a análise anterior deixou de refletir os arquivos
                 con.execute("UPDATE analises SET desatualizada=1 WHERE empresa_id=?", (emp["empresa_id"],))

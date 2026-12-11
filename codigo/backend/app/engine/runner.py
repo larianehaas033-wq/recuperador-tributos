@@ -13,6 +13,7 @@ from ..rules.loader import carregar
 from .comum import (NUM_COLS, ZERO, Credito, D, operacao, data_corte, data_pagamento, fator_selic, prescrito_credito,
                     prescrito_restituicao, r2, to_frame)
 from .icms import MotorIcms
+from .lc224 import MotorLC224
 from .pis_cofins import MotorPisCofins
 
 ITEM_SELECT_EXTRA = ["cst_ibscbs", "cclasstrib"]
@@ -421,6 +422,9 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             JOIN arquivos_sped a ON a.id = n.arquivo_id
             WHERE n.empresa_id=? AND a.tipo='EFD_CONTRIB' AND n.ind_oper='1' AND COALESCE(n.cancelada,0)=0
               AND NOT EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id = n.id)""", (empresa_id,))
+        ajustes_contrib = db.rows(con, "SELECT * FROM ajustes_contrib WHERE empresa_id=?", (empresa_id,))
+        contrib_arqs = db.rows(con, "SELECT substr(periodo_ini,1,7) p, le_ajustes, nome FROM arquivos_sped "
+                                    "WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (empresa_id,))
         regimes, avisos_regime = regimes_por_periodo(con, empresa_id)
         empresa["regimes"] = regimes
         ultima_atual = con.execute(
@@ -492,6 +496,18 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
     if consolidados and not xml_saidas.height:
         avisos.append("EFD-Contribuições consolidada (C180/C181) em " + ", ".join(sorted(consolidados))
                       + " sem XMLs de venda: a exclusão do ICMS da base não pôde ser verificada nesses meses.")
+    inicio_lc224 = min((f["inicio"][:7] for f in (base.reducao_linear or {}).get("faixas", [])), default="9999")
+    antigos = [f"{p[5:]}/{p[:4]}" for p in sorted(r["p"] for r in contrib_arqs
+                                                 if not r["le_ajustes"] and r["p"] >= inicio_lc224)]
+    if antigos:
+        avisos.append("EFD-Contribuições de " + ", ".join(antigos) + " importada(s) por versão anterior à 1.4.25: os "
+                      "ajustes da LC 224/2025 (M220/M620) não foram lidos. Exclua e importe de novo esses arquivos "
+                      "para conferir a redução linear.")
+    if regimes:
+        cred_lc224, av_lc224 = MotorLC224(base, empresa, ajustes_contrib, xml_saidas,
+                                          {r["p"] for r in contrib_arqs if r["le_ajustes"]}).executar()
+        creditos += cred_lc224
+        avisos += av_lc224
     if progress:
         progress("Analisando ICMS e cruzamentos", 0.6)
     with db.tx() as con:

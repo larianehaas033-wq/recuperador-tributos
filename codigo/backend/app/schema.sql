@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS arquivos_sped (
     finalidade    TEXT,                      -- original / retificadora
     regime        TEXT,                      -- EFD-Contribuições: regime do período (registro 0110)
     assinado      INTEGER,                   -- 1 = tem a assinatura digital do PVA (arquivo transmitido)
+    le_ajustes    INTEGER,                   -- 1 = importado por versão que grava M220/M620 (1.4.25+)
     qtd_registros INTEGER,
     importado_em  TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -127,6 +128,25 @@ CREATE TABLE IF NOT EXISTS apuracoes (
     saldo_credor  REAL,
     UNIQUE (empresa_id, periodo, tributo)
 );
+
+CREATE TABLE IF NOT EXISTS ajustes_contrib (    -- EFD-Contribuições: M220/M225 (PIS) e M620/M625 (COFINS)
+    id            INTEGER PRIMARY KEY,
+    empresa_id    INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    arquivo_id    INTEGER NOT NULL REFERENCES arquivos_sped(id) ON DELETE CASCADE,
+    periodo       TEXT NOT NULL,
+    tributo       TEXT NOT NULL,             -- PIS, COFINS
+    nivel         TEXT NOT NULL,             -- AJUSTE (M220/M620) ou DETALHE (M225/M625)
+    ind_aj        TEXT,                      -- 0 redução, 1 acréscimo
+    cod_aj        TEXT,                      -- Tabela 4.3.8 (11 = redução linear da LC 224/2025)
+    valor         REAL,
+    cst           TEXT,
+    vl_bc         REAL,
+    aliq          REAL,
+    data          TEXT,
+    chave         TEXT,                      -- chave de acesso citada no detalhamento, se houver
+    descricao     TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_ajustes_empresa ON ajustes_contrib (empresa_id, periodo);
 
 CREATE TABLE IF NOT EXISTS tabela_ncm_regras (
     codigo        TEXT PRIMARY KEY,          -- identificador estável da regra

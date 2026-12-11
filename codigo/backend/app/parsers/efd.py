@@ -3,7 +3,7 @@
 Leiautes conforme os Guias Práticos da RFB. Registros lidos:
 
 EFD-Contribuições: 0000, 0110, 0140, 0150, 0200, C010, C100, C170, C180, C181,
-C185, C190, C191, C195, M200, M600.
+C185, C190, C191, C195, M200, M220, M225, M600, M620, M625.
 EFD ICMS/IPI:      0000, 0150, 0200, C100, C170, C190, E110, H010.
 
 O resultado é uma estrutura neutra (dicionários) que o importador grava no banco.
@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import re
 
 from .sped_common import campo, data_iso, iter_registros, num, only_digits, periodo
 
@@ -32,6 +34,7 @@ class EfdResultado:
     notas: list = field(default_factory=list)
     itens: list = field(default_factory=list)
     apuracoes: list = field(default_factory=list)
+    ajustes: list = field(default_factory=list)          # M220/M225 (PIS) e M620/M625 (COFINS)
     inventario: list = field(default_factory=list)
     registros: int = 0
     avisos: list = field(default_factory=list)
@@ -114,16 +117,30 @@ def _c170(f: list[str], nota: dict, produtos: dict, origem: str) -> dict:
     )
 
 
+_CHAVE = re.compile(r"(?<!\d)\d{44}(?!\d)")
+
+
+def _chave_em(*textos: str) -> str | None:
+    for t in textos:
+        m = _CHAVE.search(t or "")
+        if m:
+            return m.group(0)
+    return None
+
+
 def parse_efd(path: Path, tipo: str) -> EfdResultado:
     r = EfdResultado(tipo=tipo)
     origem_doc = "SPED_CONTRIB" if tipo == "EFD_CONTRIB" else "SPED_ICMS"
     nota_atual: dict | None = None
     consolidado: dict | None = None
+    ajuste_atual: dict | None = None
     cnpj_estab = ""
 
     for f in iter_registros(path):
         r.registros += 1
         reg = campo(f, 1)
+        if ajuste_atual and reg not in ("M220", "M225", "M620", "M625"):
+            ajuste_atual = None  # M225/M625 só detalham o M220/M620 imediatamente anterior
 
         if reg == "0000":
             if tipo == "EFD_CONTRIB":
@@ -219,6 +236,25 @@ def parse_efd(path: Path, tipo: str) -> EfdResultado:
                 tributo="PIS", periodo=periodo(r.dt_ini),
                 debitos=num(campo(f, 2)) + num(campo(f, 9)), creditos=num(campo(f, 3)) + num(campo(f, 4)),
                 valor_recolher=num(campo(f, 13)), saldo_credor=0.0,
+            ))
+        elif reg in ("M220", "M620") and tipo == "EFD_CONTRIB":
+            # Guia Prático EFD-Contribuições: |M220|IND_AJ|VL_AJ|COD_AJ|NUM_DOC|DESCR_AJ|DT_REF|
+            # (IND_AJ 0 = redução, 1 = acréscimo; COD_AJ da Tabela 4.3.8; 11 = redução linear da LC 224/2025)
+            ajuste_atual = dict(
+                tributo="PIS" if reg == "M220" else "COFINS", periodo=periodo(r.dt_ini), nivel="AJUSTE",
+                ind_aj=campo(f, 2), valor=num(campo(f, 3)), cod_aj=campo(f, 4), cst=None, vl_bc=0.0, aliq=0.0,
+                data=data_iso(campo(f, 7)), chave=_chave_em(campo(f, 5), campo(f, 6)),
+                descricao=(campo(f, 6) or campo(f, 5))[:200],
+            )
+            r.ajustes.append(ajuste_atual)
+        elif reg in ("M225", "M625") and tipo == "EFD_CONTRIB" and ajuste_atual:
+            # |M225|DET_VALOR_AJ|CST_PIS|DET_BC_CRED|DET_ALIQ|DT_OPER_AJ|DESC_AJ|COD_CTA|INFO_COMPL|
+            r.ajustes.append(dict(
+                tributo=ajuste_atual["tributo"], periodo=ajuste_atual["periodo"], nivel="DETALHE",
+                ind_aj=ajuste_atual["ind_aj"], cod_aj=ajuste_atual["cod_aj"], valor=num(campo(f, 2)),
+                cst=campo(f, 3) or None, vl_bc=num(campo(f, 4)), aliq=num(campo(f, 5)),
+                data=data_iso(campo(f, 6)), chave=_chave_em(campo(f, 7), campo(f, 9)),
+                descricao=(campo(f, 7) or campo(f, 9))[:200],
             ))
         elif reg == "M600":
             r.apuracoes.append(dict(

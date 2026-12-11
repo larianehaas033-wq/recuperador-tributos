@@ -133,9 +133,9 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
 
         cur = con.execute(
             "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, periodo_ini, periodo_fim, finalidade,"
-            " regime, qtd_registros, assinado) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " regime, qtd_registros, assinado, le_ajustes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (empresa_id, tipo, path.name, str(path), h, r.dt_ini, r.dt_fin, r.finalidade, regime, r.registros,
-             1 if assinado else 0),
+             1 if assinado else 0, 1 if tipo == "EFD_CONTRIB" else None),
         )
         atualizar_regime(con, empresa_id)
         con.execute("UPDATE analises SET desatualizada=1 WHERE empresa_id=?", (empresa_id,))
@@ -161,6 +161,12 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
             batch.append([vals.get(c) for c in ITEM_COLS])
         con.executemany(
             f"INSERT INTO itens_nota ({','.join(ITEM_COLS)}) VALUES ({','.join('?' * len(ITEM_COLS))})", batch
+        )
+        con.executemany(
+            "INSERT INTO ajustes_contrib (empresa_id, arquivo_id, periodo, tributo, nivel, ind_aj, cod_aj, valor, cst,"
+            " vl_bc, aliq, data, chave, descricao) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [(empresa_id, arquivo_id, a["periodo"], a["tributo"], a["nivel"], a["ind_aj"], a["cod_aj"], a["valor"],
+              a["cst"], a["vl_bc"], a["aliq"], a["data"], a["chave"], a["descricao"]) for a in r.ajustes],
         )
         for a in r.apuracoes:
             con.execute(
