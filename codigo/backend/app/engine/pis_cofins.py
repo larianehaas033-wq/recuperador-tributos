@@ -199,21 +199,50 @@ class MotorPisCofins:
                         conf, motivo = "BAIXA", cn.alerta
                     elif cn.alerta:
                         motivo = f"{motivo} {cn.alerta}"
+                devido, nota_lc224 = self._residual_lc224(regra, ncm, data, row, trib, bc, mono)
+                recuperar = r2(vl - devido)
                 marcados.add((row["rid"], trib))
+                if recuperar < Decimal("0.01"):
+                    continue  # pagou só o que a redução linear da LC 224/2025 exige
                 out.append(Credito(
                     modulo="PIS_COFINS", tese=tese, tributo=trib, periodo=row["periodo"], data=data,
                     chave=row["chave"], num_doc=row["num_doc"], num_item=row.get("num_item"), cod_item=row["cod_item"],
                     descricao=row["descricao"], ncm=row["ncm"], cfop=cfop, cst_escriturado=cst,
-                    cst_correto="04" if mono else "06", base_original=r2(bc), base_correta=0.0,
-                    valor_pago=r2(vl), valor_recuperar=r2(vl), natureza="RESTITUICAO",
-                    via="ADMINISTRATIVO_FEDERAL", fundamento=regra.fundamento,
+                    cst_correto="04" if mono else "06", base_original=r2(bc),
+                    base_correta=r2(bc) if devido > 0 else 0.0,
+                    valor_pago=r2(vl), valor_recuperar=recuperar, natureza="RESTITUICAO",
+                    via="ADMINISTRATIVO_FEDERAL",
+                    fundamento=regra.fundamento + (f" {self.base.reducao_linear.get('fundamento', '')}"
+                                                   if devido > 0 else ""),
                     confianca=conf, regra_codigo=regra.codigo,
                     observacao=(f"{regra.grupo}. {motivo} {regra.observacao}"
                                 + (" Valor pago conforme o resumo da nota na EFD-Contribuições (C175), rateado pelo "
                                    "valor do item: o XML da NFC-e veio sem PIS/COFINS." if row.get("pis_c175") else "")
-                                ).strip(),
+                                + nota_lc224).strip(),
                 ))
         return out
+
+    def _residual_lc224(self, regra, ncm, data, row, trib, bc, mono) -> tuple[Decimal, str]:
+        """Parte do PIS/COFINS que continua devida na venda de produto de alíquota zero desde 01/04/2026 (redução
+        linear da LC 224/2025: 10% da alíquota do sistema padrão, CST 06 mantido, valor em M220/M620 código 11).
+        Não vale para o monofásico (CST 04), para o Simples Nacional (LC 224, art. 4º, § 8º, VI) nem para a Cesta
+        Básica Nacional e o Anexo XV da LC 214/2025 (§ 8º, III)."""
+        if mono or self.simples_em(row["periodo"]):
+            return ZERO, ""
+        desc = row.get("descricao") or self.produtos.get(row.get("cod_item"), {}).get("descricao")
+        aliq = self.base.aliquota_residual(regra, ncm, data, trib, self.nao_cumulativo_em(row["periodo"]), desc)
+        if aliq is None:
+            return ZERO, ""
+        devido = r2(bc * aliq / 100)
+        aliq_txt = f"{aliq.normalize():f}".replace(".", ",")
+        nota = (f" Redução linear da LC 224/2025: desde 01/04/2026 a venda de produto de alíquota zero continua com "
+                f"CST 06, mas paga {aliq_txt}% de {trib} (R$ {devido:.2f} neste item), informado em "
+                f"{'M220' if trib == 'PIS' else 'M620'} com código 11; esse valor foi descontado da restituição.")
+        if regra.reducao_linear == "CONFERIR":
+            nota += (" Conferir: a LC 224/2025 não cita expressamente esta alíquota zero; ela só é alcançada se "
+                     "constar do Demonstrativo de Gastos Tributários de 2026 (art. 4º, § 2º, I). Se não constar, o "
+                     "valor descontado também é restituível.")
+        return devido, nota
 
     def _icms_na_base(self, saidas: pl.DataFrame, marcados: set) -> list[Credito]:
         out = []

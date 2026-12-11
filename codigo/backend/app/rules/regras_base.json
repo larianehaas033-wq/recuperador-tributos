@@ -1,6 +1,6 @@
 {
- "versao": "2026.11.24.8",
- "publicado_em": "2026-11-24",
+ "versao": "2026.12.11.1",
+ "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -110,7 +110,8 @@
    ],
    "fundamento": "Lei 10.925/2004, art. 1º, XXVI (sabões de toucador do código 3401.11.90 Ex 01 da TIPI: alíquota zero desde 2013, Lei 12.839/2013). Fora do monofásico (Lei 10.147/2000, art. 1º, I, 'b'). CST correto: 06.",
    "observacao": "Barras de limpeza que não são sabão (sem o Ex 01) continuam no monofásico.",
-   "vigencia_ini": "2013-03-08"
+   "vigencia_ini": "2013-03-08",
+   "reducao_linear": "SIM"
   },
   {
    "tipo": "ALIQ_ZERO",
@@ -126,7 +127,8 @@
    "palavras_excluir": [],
    "fundamento": "Lei 10.925/2004, art. 1º, XXVII (produtos para higiene bucal ou dentária da posição 33.06: alíquota zero desde 2013, Lei 12.839/2013). A posição 33.06 saiu do monofásico. CST correto: 06.",
    "observacao": "",
-   "vigencia_ini": "2013-03-08"
+   "vigencia_ini": "2013-03-08",
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "MONO_COMBUSTIVEIS",
@@ -448,7 +450,8 @@
     "YOGURT",
     "SOJA",
     "FERMENTAD"
-   ]
+   ],
+   "reducao_linear": "CONFERIR"
   },
   {
    "codigo": "ZERO_BEBIDAS_FRIAS_2202_99",
@@ -487,7 +490,8 @@
     "SUFRESH",
     "TODDYNHO",
     "YOGURT"
-   ]
+   ],
+   "reducao_linear": "CONFERIR"
   },
   {
    "codigo": "ZERO_BEBIDAS_CONCENTRADO",
@@ -507,7 +511,8 @@
     "CONCENTRADO",
     "XAROPE",
     "PREPARACAO PARA REFRIG"
-   ]
+   ],
+   "reducao_linear": "CONFERIR"
   },
   {
    "codigo": "ZERO_HORTIFRUTI_OVOS",
@@ -524,7 +529,8 @@
    "fundamento": "Lei 10.865/2004, art. 28. Tabela 4.3.13, códigos 116 e 117. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
-   "somente_revenda": false
+   "somente_revenda": false,
+   "reducao_linear": "CONFERIR"
   },
   {
    "codigo": "ZERO_GRAOS_FARINHAS",
@@ -552,7 +558,8 @@
    "fundamento": "Lei 10.925/2004, art. 1º. Tabela 4.3.13, códigos 105, 108, 113, 114 e 119. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
-   "somente_revenda": false
+   "somente_revenda": false,
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_MILHO_FLOCOS",
@@ -579,7 +586,8 @@
     "ARROZ",
     "CEVADA",
     "CENTEIO"
-   ]
+   ],
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_PAO_PREMISTURA",
@@ -630,7 +638,8 @@
     "ROSCA",
     "SALG",
     "TORRADA"
-   ]
+   ],
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_LEITE",
@@ -666,7 +675,8 @@
     "CHANTILLY",
     "DOCE DE LEITE",
     "DOCE LEITE"
-   ]
+   ],
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_LACTEOS",
@@ -722,7 +732,8 @@
     "SOJA",
     "SORVETE",
     "SOY"
-   ]
+   ],
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_COMPOSTO_LACTEO",
@@ -753,7 +764,8 @@
     "BEIJINHO",
     "FAROFA",
     "POLENTA"
-   ]
+   ],
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_FORMULAS_INFANTIS",
@@ -780,7 +792,8 @@
     " 4 ANOS"
    ],
    "condicional": false,
-   "exige_descricao": false
+   "exige_descricao": false,
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_QUEIJOS",
@@ -850,7 +863,8 @@
     "QUEIJO CREMOSO",
     "ROQUEFORT",
     "TILSIT"
-   ]
+   ],
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_CARNES_PEIXES",
@@ -882,7 +896,8 @@
    "fundamento": "Lei 10.925/2004, art. 1º, XIX (carnes bovina, suína, ovina, caprina e de aves e miudezas: 02.01, 02.02, 0206.10.00, 0206.2, 0206.30.00, 0206.4, 02.07, 02.09, 0210.1 etc.) e XX (peixes: 03.02, exceto 0302.90.00, 03.03 e 03.04), incluídos pela Lei 12.839/2013. Tabela 4.3.13, códigos 121 e 122. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
-   "somente_revenda": false
+   "somente_revenda": false,
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_CESTA_OUTROS",
@@ -911,7 +926,8 @@
    "fundamento": "Lei 10.925/2004, art. 1º: XXI (café, 09.01 e 2101.1), XXII (açúcar, 1701.14.00 e 1701.99.00), XXIII (óleos vegetais), XXIV (manteiga, 0405.10.00), XXV (margarina, 1517.10.00) e XXVIII (papel higiênico, 4818.10.00), incluídos pela Lei 12.839/2013. Tabela 4.3.13, códigos 123 a 130. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
-   "somente_revenda": false
+   "somente_revenda": false,
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_ADUBOS",
@@ -926,7 +942,8 @@
    "fundamento": "Lei 10.925/2004, art. 1º. Tabela 4.3.13, código 101. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
-   "somente_revenda": false
+   "somente_revenda": false,
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_DEFENSIVOS_SEMENTES",
@@ -972,7 +989,8 @@
     "MULTIUSO",
     "BACTERICIDA",
     "LAVANDA"
-   ]
+   ],
+   "reducao_linear": "SIM"
   },
   {
    "codigo": "ZERO_ORTOPEDICOS",
@@ -989,7 +1007,8 @@
    "fundamento": "Lei 10.865/2004, art. 28. Tabela 4.3.13, códigos 301 a 303. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
-   "somente_revenda": false
+   "somente_revenda": false,
+   "reducao_linear": "CONFERIR"
   },
   {
    "codigo": "ZERO_LIVROS",
@@ -1004,7 +1023,8 @@
    "fundamento": "Lei 10.865/2004, art. 28. Tabela 4.3.13, código 903. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
-   "somente_revenda": false
+   "somente_revenda": false,
+   "reducao_linear": "CONFERIR"
   },
   {
    "codigo": "ZERO_FORMULAS_INFANTIS_OUTRAS",
@@ -1058,7 +1078,8 @@
     "SUCRALOSE"
    ],
    "condicional": true,
-   "exige_descricao": true
+   "exige_descricao": true,
+   "reducao_linear": "SIM"
   }
  ],
  "icms_aliquota_modal": [
@@ -1502,6 +1523,44 @@
     "Lançar o crédito extemporâneo pela regra do RICMS/SC."
    ]
   }
+ },
+ "reducao_linear": {
+  "descricao": "Redução linear de benefícios federais (LC 224/2025) sobre a alíquota zero de PIS/COFINS. A venda continua com CST 06, mas paga uma fração da alíquota do sistema padrão, informada na EFD-Contribuições em M220/M620 com o código 11 da Tabela 4.3.8 (NT EFD-Contribuições 012/2026). Regras com reducao_linear 'SIM' são alcançadas pela lei; 'CONFERIR' dependem do Demonstrativo de Gastos Tributários de 2026 (o programa desconta por cautela e avisa). Monofásico (CST 04) não é alcançado.",
+  "fundamento": "LC 224/2025, art. 4º, § 2º, II, 'e' (alíquota zero do art. 1º da Lei 10.925/2004), § 3º, III (sistema padrão: 0,65% e 3% no cumulativo; 1,65% e 7,6% no não cumulativo), § 4º, I (alíquota zero: 10% da alíquota do sistema padrão), § 8º, III e VI (fora: Cesta Básica Nacional do Anexo I e produtos do Anexo XV da LC 214/2025; Simples Nacional) e art. 14, I, 'a' (efeitos desde 01/04/2026); IN RFB 2.305/2025, art. 7º; LC 239/2026, art. 4º (20% a partir de 01/03/2027, art. 15, I).",
+  "faixas": [
+   {
+    "inicio": "2026-04-01",
+    "fim": "2027-02-28",
+    "percentual": 10,
+    "fundamento": "LC 224/2025, art. 4º, § 4º, I, e art. 14, I, 'a'"
+   },
+   {
+    "inicio": "2027-03-01",
+    "fim": "2999-12-31",
+    "percentual": 20,
+    "fundamento": "LC 224/2025, art. 4º, § 4º, I, na redação da LC 239/2026, art. 4º; efeitos pelo art. 15, I, da LC 239/2026"
+   }
+  ],
+  "aliquota_padrao": {
+   "cumulativo": {
+    "PIS": 0.65,
+    "COFINS": 3
+   },
+   "nao_cumulativo": {
+    "PIS": 1.65,
+    "COFINS": 7.6
+   }
+  },
+  "fora_ibs_cbs": [
+   "IBS_CESTA_BASICA",
+   "IBS_QUEIJOS",
+   "IBS_FORMULAS_INFANTIS",
+   "IBS_FORMULAS_INFANTIS_OUTRAS",
+   "IBS_AVEIA",
+   "IBS_PEIXES_FILES",
+   "IBS_PAO_FRANCES",
+   "IBS_HORTIFRUTI"
+  ]
  },
  "ibs_cbs": {
   "versao_tabela_cclasstrib": "Informe Técnico 2025.002 v1.71 (30/10/2026)",

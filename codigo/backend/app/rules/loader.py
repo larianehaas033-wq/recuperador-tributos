@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 
 from .. import config
@@ -24,6 +25,9 @@ class Regra:
     palavras: tuple[str, ...] = ()
     palavras_excluir: tuple[str, ...] = ()
     exige_descricao: bool = True  # condicional cuja descrição não confere é descartada (False: fica como possibilidade)
+    # redução linear de benefícios (LC 224/2025): "SIM" = a lei alcança esta alíquota zero; "CONFERIR" = depende do
+    # Demonstrativo de Gastos Tributários (o programa desconta, por cautela, e avisa); "" = não alcançada
+    reducao_linear: str = ""
 
     @property
     def condicional(self) -> bool:
@@ -53,6 +57,7 @@ class BaseRegras:
     icms_st_fora: list = field(default_factory=list)
     icms_st_dentro: list = field(default_factory=list)
     icms_st_cobertura: dict = field(default_factory=dict)
+    reducao_linear: dict = field(default_factory=dict)
     origem: str = "embutida"
     _cache: dict = field(default_factory=dict)
 
@@ -143,6 +148,38 @@ class BaseRegras:
         self._cache[key] = melhor
         return melhor
 
+    def aliquota_residual(self, regra: Regra | None, ncm: str | None, data: str | None, tributo: str,
+                          nao_cumulativo: bool, descricao: str | None = None) -> Decimal | None:
+        """Alíquota (%) que continua devida sobre a venda de produto de alíquota zero por causa da redução linear de
+        benefícios (LC 224/2025, art. 4º, § 4º, I: 10% da alíquota do sistema padrão; 20% a partir de 01/03/2027 pela
+        LC 239/2026). None quando a redução não se aplica: regra não alcançada, data fora da vigência ou produto da
+        Cesta Básica Nacional (Anexo I) ou do Anexo XV da LC 214/2025 (LC 224, art. 4º, § 8º, III)."""
+        cfg = self.reducao_linear
+        if not cfg or not regra or not regra.reducao_linear or not ncm or not data:
+            return None
+        faixa = next((f for f in cfg.get("faixas", []) if f["inicio"] <= data <= f.get("fim", "9999")), None)
+        if not faixa or self.fora_da_reducao_linear(ncm, descricao):
+            return None
+        padrao = cfg["aliquota_padrao"]["nao_cumulativo" if nao_cumulativo else "cumulativo"][tributo]
+        return Decimal(str(padrao)) * Decimal(str(faixa["percentual"])) / 100
+
+    def fora_da_reducao_linear(self, ncm: str, descricao: str | None = None) -> dict | None:
+        """Regra de IBS/CBS (Anexo I ou XV da LC 214/2025) que tira o produto da redução linear."""
+        from ..engine.comum import contem, norm  # noqa: PLC0415
+        codigos = set(self.reducao_linear.get("fora_ibs_cbs", []))
+        desc = norm(descricao) if descricao else ""
+        for r in self.ibs.get("regras", []):
+            if r.get("codigo") not in codigos:
+                continue
+            if any(ncm.startswith(e) for e in r.get("excecoes", [])):
+                continue
+            if not any(ncm.startswith(p) for p in r.get("ncm_prefixos", [])):
+                continue
+            if r.get("_palavras") and not (desc and contem(desc, r["_palavras"])):
+                continue
+            return r
+        return None
+
     def cfops(self, nome: str) -> frozenset[str]:
         return frozenset(self.cfop.get(nome, []))
 
@@ -163,6 +200,7 @@ def _parse(data: dict, origem: str) -> BaseRegras:
             palavras=tuple(termo(x) for x in r.get("palavras", [])),
             palavras_excluir=tuple(termo(x) for x in r.get("palavras_excluir", [])),
             exige_descricao=bool(r.get("exige_descricao", True)),
+            reducao_linear=r.get("reducao_linear", ""),
         )
         for r in data["regras"]
     ]
@@ -174,6 +212,7 @@ def _parse(data: dict, origem: str) -> BaseRegras:
         icms_st_fora=data.get("icms_st_excluidos", []),
         icms_st_dentro=data.get("icms_st_incluidos", []),
         icms_st_cobertura=data.get("icms_st_cobertura", {}),
+        reducao_linear=data.get("reducao_linear", {}),
     )
 
 
