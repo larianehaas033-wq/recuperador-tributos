@@ -30,6 +30,10 @@ export default function Login({ onEntrar }) {
         {erro && <div className="mt-3"><Aviso tipo="erro">{erro}</Aviso></div>}
         <button className="btn-primary mt-5 w-full justify-center" disabled={entrando || !login || !senha}>{entrando ? 'Entrando...' : 'Entrar'}</button>
         <p className="mt-4 text-center text-xs text-muted">Esqueceu a senha? Peça ao administrador para criar uma nova.</p>
+        {!['127.0.0.1', 'localhost'].includes(window.location.hostname) && (
+          <p className="mt-2 text-center text-xs"><a className="text-navy underline" href="/api/rede/atalho">Criar atalho do programa neste computador</a>
+            <span className="block text-muted">Baixa um arquivo: abra-o e o atalho com o ícone aparece na Área de Trabalho.</span></p>
+        )}
       </form>
     </div>
   )

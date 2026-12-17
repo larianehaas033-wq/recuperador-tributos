@@ -29,7 +29,7 @@ app = FastAPI(title=config.NOME_SISTEMA, version=config.VERSION)
 
 # ------------------------------------------------------------------------- acesso (login e permissões)
 LOCAIS = {"127.0.0.1", "::1", "localhost"}
-PUBLICAS = {"/api/auth/estado", "/api/auth/login", "/api/auth/logout"}
+PUBLICAS = {"/api/auth/estado", "/api/auth/login", "/api/auth/logout", "/api/rede/atalho"}
 # só o administrador
 ADMIN = [("POST", "/api/configuracoes"), ("POST", "/api/agendar-atualizacao"), ("POST", "/api/atualizar-programa"),
          ("POST", "/api/reiniciar"), ("POST", "/api/fontes/revisada"), ("DELETE", "/api/empresas/"),
@@ -184,8 +184,14 @@ def rede_desativar():
 @app.get("/api/rede/atalho")
 def rede_atalho():
     from fastapi.responses import Response
-    return Response(rede.atalho_url(), media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{config.NOME_SISTEMA}.url"'})
+    return Response(rede.atalho_vbs().encode("cp1252", errors="replace"), media_type="application/octet-stream",
+                    headers={"Content-Disposition": 'attachment; filename="Criar atalho Fiscal - TekHaas.vbs"'})
+
+
+@app.get("/fiscal.ico")
+def icone_programa():
+    """Ícone do programa, usado pelo atalho dos outros computadores."""
+    return FileResponse(Path(__file__).resolve().parent / "recuperador.ico", media_type="image/x-icon")
 _pool = ThreadPoolExecutor(max_workers=1)  # fila de processamento (substitui Celery/Redis no uso local)
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()

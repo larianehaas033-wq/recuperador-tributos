@@ -121,6 +121,51 @@ def desativar() -> dict:
     return {"ok": True, "reiniciar": True}
 
 
+def atalho_vbs() -> str:
+    """Script que cria, no computador do colega, o atalho "Fiscal - TekHaas" com o ícone do programa, abrindo
+    numa janela própria (Edge em modo aplicativo). O ícone é baixado do próprio servidor."""
+    url = atalho_url().split("URL=", 1)[1].strip()
+    linhas = [
+        "' Cria o atalho Fiscal - TekHaas na Area de Trabalho (com o icone do programa).",
+        "On Error Resume Next",
+        f'url = "{url}"',
+        'Set sh = CreateObject("WScript.Shell")',
+        'Set fso = CreateObject("Scripting.FileSystemObject")',
+        'pasta = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\\FiscalTekHaas"',
+        "If Not fso.FolderExists(pasta) Then fso.CreateFolder pasta",
+        'icone = pasta & "\\fiscal.ico"',
+        'Set http = CreateObject("MSXML2.XMLHTTP")',
+        'http.Open "GET", url & "fiscal.ico", False',
+        "http.Send",
+        "If http.Status = 200 Then",
+        '  Set st = CreateObject("ADODB.Stream")',
+        "  st.Type = 1: st.Open: st.Write http.responseBody: st.SaveToFile icone, 2: st.Close",
+        "End If",
+        "edge = \"\"",
+        'For Each c In Array(sh.ExpandEnvironmentStrings("%ProgramFiles(x86)%") & "\\Microsoft\\Edge\\Application\\msedge.exe", '
+        'sh.ExpandEnvironmentStrings("%ProgramFiles%") & "\\Microsoft\\Edge\\Application\\msedge.exe")',
+        "  If fso.FileExists(c) Then edge = c",
+        "Next",
+        'desk = sh.SpecialFolders("Desktop")',
+        'If fso.FileExists(desk & "\\Fiscal - TekHaas.url") Then fso.DeleteFile desk & "\\Fiscal - TekHaas.url"',
+        'If edge <> "" Then',
+        '  Set lnk = sh.CreateShortcut(desk & "\\Fiscal - TekHaas.lnk")',
+        "  lnk.TargetPath = edge",
+        '  lnk.Arguments = "--app=" & url',
+        '  If fso.FileExists(icone) Then lnk.IconLocation = icone & ",0"',
+        '  lnk.Description = "Fiscal - TekHaas"',
+        "  lnk.Save",
+        "Else",
+        '  Set f = fso.CreateTextFile(desk & "\\Fiscal - TekHaas.url", True)',
+        '  f.WriteLine "[InternetShortcut]": f.WriteLine "URL=" & url',
+        '  If fso.FileExists(icone) Then f.WriteLine "IconFile=" & icone: f.WriteLine "IconIndex=0"',
+        "  f.Close",
+        "End If",
+        'MsgBox "Atalho ""Fiscal - TekHaas"" criado na Area de Trabalho.", 64, "Fiscal - TekHaas"',
+    ]
+    return "\r\n".join(linhas) + "\r\n"
+
+
 def atalho_url() -> str:
     """Atalho para os outros computadores. Usa o número (IP) do servidor: o nome nem sempre é achado na rede."""
     ip = None

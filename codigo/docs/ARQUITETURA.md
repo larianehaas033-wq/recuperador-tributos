@@ -202,3 +202,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 ## 2.0.0 — Notas do SPED e troca de NCM com aviso
 - `ler_sped` junta, por COD_ITEM, as notas do bloco C (C100 + C170: número, série, modelo, data, entrada/saída, participante do 0150, chave). Tela: "ver notas (n)"; planilha para o cliente: coluna "Notas com o produto (SPED)" e aba "Notas com os produtos". NFC-e e cupom não têm C170 no SPED, então não aparecem.
 - Troca de NCM em qualquer produto (inclusive "Certo"), com prévia `POST /api/ncm/previa`: NCM inexistente (erro), descrição que não combina, NCM atual já certo pela análise, mudança de capítulo/posição, mudança do tratamento de IBS/CBS; o cClassTrib vem das opções do NCM novo.
+
+## 2.0.2 — Atalho com ícone nos outros computadores
+- `GET /api/rede/atalho` (público) devolve "Criar atalho Fiscal - TekHaas.vbs": baixa `/fiscal.ico` do servidor para %LOCALAPPDATA%\FiscalTekHaas e cria na Área de Trabalho um .lnk do Edge em modo app (`--app=http://IP:8765/`) com o ícone; sem Edge, um .url com IconFile. Link na tela de login quando acessado pela rede. Manifest web com ícones 192/512 para "Instalar como aplicativo".

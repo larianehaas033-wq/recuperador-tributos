@@ -1,11 +1,11 @@
 {
-  "versao": "2.0.1",
+  "versao": "2.0.2",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.1.zip",
-  "sha256": "aacd613097e154e10482ddd2a2c29c674712925b4f46cea573e86fe4d63bb196",
+  "pacote": "atualizacoes/sistema-2.0.2.zip",
+  "sha256": "9d537a84a5bf0e4bf7b1bad6543b1f789721b3461695ddb92846f09aa96a4171",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Atalho para os outros computadores usa o número (IP) do servidor"
+    "Atalho para os outros computadores com o ícone do programa e janela própria: link 'Criar atalho do programa neste computador' na tela de login"
   ]
 }
