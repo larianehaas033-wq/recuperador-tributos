@@ -28,7 +28,7 @@ export default function App() {
   if (!sessao) return null
   if (sessao.precisa_login && !sessao.logado) {
     if (!sessao.existem_usuarios) {
-      return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted">O administrador ainda não criou os usuários. Peça para ele criar o seu no computador do Recuperador (Configurações → Usuários).</div>
+      return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted">O administrador ainda não criou os usuários. Peça para ele criar o seu no computador onde o Fiscal - TekHaas está instalado (Configurações → Usuários).</div>
     }
     return <Login onEntrar={() => window.location.reload()} />
   }
@@ -156,8 +156,8 @@ function Principal({ sessao }) {
           <div className="flex items-center gap-2.5">
             <img src="./icone.png" alt="" className="h-9 w-9 rounded-md ring-1 ring-white/10" />
             <div className="leading-tight">
-              <div className="text-[15px] font-bold">Recuperador</div>
-              <div className="text-[11px] text-white/60">de Tributos</div>
+              <div className="text-[15px] font-bold">Fiscal</div>
+              <div className="text-[11px] text-white/60">TekHaas</div>
             </div>
           </div>
         </div>

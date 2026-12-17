@@ -25,7 +25,7 @@ from .reports.relatorios import gerar_excel, gerar_excel_cadastro, gerar_pdf
 from .rules.loader import carregar
 
 db.init()
-app = FastAPI(title="Recuperador de Tributos", version=config.VERSION)
+app = FastAPI(title=config.NOME_SISTEMA, version=config.VERSION)
 
 # ------------------------------------------------------------------------- acesso (login e permissões)
 LOCAIS = {"127.0.0.1", "::1", "localhost"}
@@ -57,7 +57,7 @@ async def controle_de_acesso(request: Request, call_next):
             return JSONResponse({"detail": "O administrador ainda não criou os usuários."}, status_code=401)
         usuario = {"id": None, "nome": "Este computador", "login": "", "admin": True}   # uso individual
     if any(path.startswith(p) for p in SO_LOCAL) and not local:
-        return JSONResponse({"detail": "Essa ação só funciona no computador onde o Recuperador está instalado. "
+        return JSONResponse({"detail": "Essa ação só funciona no computador onde o Fiscal - TekHaas está instalado. "
                                        "Use \"Enviar arquivos\"."}, status_code=403)
     if not usuario["admin"] and any((m == "*" or m == request.method) and path.startswith(p) for m, p in ADMIN):
         return JSONResponse({"detail": "Só o administrador pode fazer isso."}, status_code=403)
@@ -185,7 +185,7 @@ def rede_desativar():
 def rede_atalho():
     from fastapi.responses import Response
     return Response(rede.atalho_url(), media_type="application/octet-stream",
-                    headers={"Content-Disposition": 'attachment; filename="Recuperador de Tributos.url"'})
+                    headers={"Content-Disposition": f'attachment; filename="{config.NOME_SISTEMA}.url"'})
 _pool = ThreadPoolExecutor(max_workers=1)  # fila de processamento (substitui Celery/Redis no uso local)
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()

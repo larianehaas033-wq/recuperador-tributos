@@ -1,13 +1,11 @@
 {
-  "versao": "1.6.0",
+  "versao": "1.6.1",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.6.0.zip",
-  "sha256": "e7abcf46aaea5969446ff07eef6338d48dc7c125742428b811cc92958ff35d9d",
+  "pacote": "atualizacoes/sistema-1.6.1.zip",
+  "sha256": "3fc5c8ba0fe214fb9eceb6ba27ab22e539f22b421068fc04fe5440d0ecb9bb8a",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.3",
   "notas": [
-    "Acesso pela rede do escritório: o Recuperador roda no servidor e os outros computadores entram pelo navegador, com usuário e senha",
-    "Usuários com administrador e usuário comum, senha provisória trocada no primeiro acesso e bloqueio após 5 senhas erradas",
-    "De outro computador, os arquivos são enviados pela tela e os relatórios baixados para a pasta Downloads"
+    "Novo nome: Fiscal - TekHaas (antes Recuperador de Tributos). O atalho da Área de Trabalho troca de nome sozinho; dados e recuperação de tributos continuam iguais"
   ]
 }

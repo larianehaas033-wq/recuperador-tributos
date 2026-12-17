@@ -19,7 +19,7 @@ export default function Login({ onEntrar }) {
         <div className="mb-6 flex items-center gap-3">
           <img src="./icone.png" alt="" className="h-10 w-10 rounded-md" />
           <div className="leading-tight">
-            <div className="text-lg font-bold text-navy">Recuperador de Tributos</div>
+            <div className="text-lg font-bold text-navy">Fiscal - TekHaas</div>
             <div className="text-xs text-muted">Entre com seu usuário e senha</div>
           </div>
         </div>

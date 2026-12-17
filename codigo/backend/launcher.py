@@ -165,7 +165,8 @@ def aplicar_icone_atalho() -> None:
         return
     icone = AQUI / "app" / "recuperador.ico"
     marca = config.DATA_DIR / "icone_aplicado.txt"
-    if not icone.exists() or (marca.exists() and marca.read_text(encoding="utf-8") == str(icone)):
+    chave = f"{icone}|Fiscal - TekHaas"   # muda o nome do atalho uma vez (antes: Recuperador de Tributos)
+    if not icone.exists() or (marca.exists() and marca.read_text(encoding="utf-8") == chave):
         return
     raiz = AQUI.parent
 
@@ -174,10 +175,11 @@ def aplicar_icone_atalho() -> None:
 
     ps = (
         "$ws = New-Object -ComObject WScript.Shell; "
-        "$l = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Recuperador de Tributos.lnk'; "
+        "$d = [Environment]::GetFolderPath('Desktop'); $l = Join-Path $d 'Fiscal - TekHaas.lnk'; "
         f"$s = $ws.CreateShortcut($l); $s.TargetPath = {q(raiz / 'python' / 'pythonw.exe')}; "
         f"$s.Arguments = '\"' + {q(AQUI / 'launcher.py')} + '\"'; $s.WorkingDirectory = {q(raiz)}; "
-        f"$s.IconLocation = {q(str(icone) + ',0')}; $s.Description = 'Recuperador de Tributos'; $s.Save()"
+        f"$s.IconLocation = {q(str(icone) + ',0')}; $s.Description = 'Fiscal - TekHaas'; $s.Save(); "
+        "Remove-Item -LiteralPath (Join-Path $d 'Recuperador de Tributos.lnk') -ErrorAction SilentlyContinue"
     )
     import base64
     codificado = base64.b64encode(ps.encode("utf-16-le")).decode()
@@ -185,7 +187,7 @@ def aplicar_icone_atalho() -> None:
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", codificado],
                            capture_output=True, text=True, creationflags=0x08000000, timeout=30)
         if r.returncode == 0:
-            marca.write_text(str(icone), encoding="utf-8")
+            marca.write_text(chave, encoding="utf-8")
             # avisa o Windows para redesenhar os ícones
             subprocess.run(["ie4uinit.exe", "-show"], capture_output=True, creationflags=0x08000000, timeout=15)
         else:

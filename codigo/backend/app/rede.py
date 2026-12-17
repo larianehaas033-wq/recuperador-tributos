@@ -16,8 +16,8 @@ from pathlib import Path
 from . import config
 
 PORTA_PADRAO = 8765
-NOME_REGRA = "Recuperador de Tributos"
-NOME_ATALHO = "Recuperador de Tributos (servidor).lnk"
+NOME_REGRA = "Fiscal - TekHaas"
+NOME_ATALHO = "Fiscal - TekHaas (servidor).lnk"
 
 
 def _cfg() -> dict:
@@ -91,7 +91,7 @@ def ativar() -> dict:
             "$ws = New-Object -ComObject WScript.Shell; "
             f"$s = $ws.CreateShortcut({q(atalho)}); $s.TargetPath = {q(pyw)}; "
             f"$s.Arguments = '\"' + {q(launcher)} + '\" --servidor'; $s.WorkingDirectory = {q(raiz)}; "
-            "$s.WindowStyle = 7; $s.Description = 'Recuperador de Tributos (servidor da rede)'; $s.Save()")
+            "$s.WindowStyle = 7; $s.Description = 'Fiscal - TekHaas (servidor da rede)'; $s.Save()")
         if r.returncode != 0:
             avisos.append("Não consegui criar o início automático com o Windows: " + (r.stderr or "")[:200])
         r = _powershell(
