@@ -1,12 +1,11 @@
 {
-  "versao": "2.0.0",
+  "versao": "2.0.1",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.0.zip",
-  "sha256": "83c0410c6ddf7cfa81cf285917019507e6c33ef4ef9e6b9f4cdd3dbfc51e84a7",
+  "pacote": "atualizacoes/sistema-2.0.1.zip",
+  "sha256": "aacd613097e154e10482ddd2a2c29c674712925b4f46cea573e86fe4d63bb196",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "SPED: mostra em quais notas está cada produto (e leva a lista para a planilha do cliente)",
-    "Trocar o NCM de qualquer produto, mesmo os 'Certo', com aviso antes de salvar quando o NCM novo parece não ser o do produto"
+    "Atalho para os outros computadores usa o número (IP) do servidor"
   ]
 }

@@ -122,4 +122,14 @@ def desativar() -> dict:
 
 
 def atalho_url() -> str:
-    return f"[InternetShortcut]\r\nURL=http://{socket.gethostname()}:{porta()}/\r\n"
+    """Atalho para os outros computadores. Usa o número (IP) do servidor: o nome nem sempre é achado na rede."""
+    ip = None
+    try:  # o IP da placa que o servidor usa para falar com a rede (evita placas virtuais)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            ip = s.getsockname()[0]
+    except OSError:
+        pass
+    end = enderecos()
+    url = f"http://{ip}:{porta()}/" if ip and not ip.startswith("127.") else (end[1] if len(end) > 1 else end[0])
+    return f"[InternetShortcut]\r\nURL={url}\r\n"
