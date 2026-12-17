@@ -155,7 +155,8 @@ def ler_xmls(paths: list[Path]) -> tuple[list[dict], int]:
 
 
 # ------------------------------------------------------------------------------------------ consulta
-def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> dict:
+def processar(paths: list[Path], data_ref: str | None = None, progress=None, lote_id: str | None = None,
+              itens_prontos: list | None = None, nome: str | None = None, sugerir_catalogo: bool = True) -> dict:
     progress = progress or (lambda *_: None)
     base_regras = carregar()
     t = tabela()
@@ -165,6 +166,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     itens, notas = (ler_xmls(xmls) if xmls else ([], 0))
     for p in planilhas:
         itens += ler_planilha(p)
+    if itens_prontos:
+        itens += [dict(x) for x in itens_prontos]
     if not itens:
         raise ValueError("Nenhum produto encontrado. Mande uma planilha com a coluna NCM ou os XMLs das notas.")
 
@@ -270,7 +273,7 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     for p in produtos.values():
         if p["descricao"] and p["r"]["ncm_valido"] and not p["ncm_catalogo"]:
             cand.setdefault((catalogo.chave(p["descricao"]), p["ncm"]), p)
-    ja = catalogo.existentes(set(cand))
+    ja = catalogo.existentes(set(cand)) if sugerir_catalogo else set(cand)   # reanálise: não pergunta de novo
     novos = [{"codigo": p["codigo"], "descricao": p["descricao"], "ncm": p["ncm"],
               "cclasstrib": (p["r"]["sugestao"] or {}).get("cclasstrib", ""), "origem": p["origem"],
               "empresa": p["emitente"]} for k, p in cand.items() if k not in ja]
@@ -282,7 +285,10 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     tem_xml = bool(xmls)
     arquivo = gerar_excel(linhas, divergentes, tem_xml, notas, ref)
     resumo = Counter(p["r"]["situacao"] for p in linhas)
-    lote_id = _guardar_lote(linhas, ref)
+    meta = {"nome": nome or _nome_lote(paths), "origem": [str(p) for p in paths], "data_ref": data_ref,
+            "produtos_total": len(linhas), "por_situacao": {SITUACAO[k]: v for k, v in resumo.items()},
+            "tem_xml": tem_xml}
+    lote_id = _guardar_lote(linhas, ref, lote_id, meta)
     progress("Concluído", 1.0)
     return {
         "arquivo": arquivo.name, "produtos": len(linhas), "itens": total, "notas": notas,
@@ -523,12 +529,34 @@ def _fmt_ncm(n):
 LOTES = config.DATA_DIR / "uploads" / "lotes"
 
 
-def _guardar_lote(linhas, ref: str) -> str:
+def _nome_lote(paths) -> str:
+    if not paths:
+        return "Lista sem arquivo"
+    if len(paths) == 1:
+        return Path(paths[0]).name
+    pasta = Path(paths[0]).parent.name
+    return f"{len(paths)} arquivos" + (f" ({pasta})" if pasta and not pasta.startswith("ncm-") else "")
+
+
+def _guardar_lote(linhas, ref: str, lote_id: str | None = None, meta: dict | None = None) -> str:
     import json
     import uuid
+    from datetime import datetime
     LOTES.mkdir(parents=True, exist_ok=True)
-    lote = uuid.uuid4().hex[:12]
-    dados = {"ref": ref, "produtos": [{
+    lote = "".join(c for c in (lote_id or "") if c.isalnum()) or uuid.uuid4().hex[:12]
+    anterior = {}
+    if (LOTES / f"{lote}.json").exists():
+        try:
+            anterior = json.loads((LOTES / f"{lote}.json").read_text(encoding="utf-8"))
+        except ValueError:
+            anterior = {}
+    agora = datetime.now().isoformat(timespec="seconds")
+    meta = dict(meta or {})
+    if not meta.get("origem") and anterior.get("origem"):
+        meta["origem"] = anterior["origem"]          # reanálise sem os arquivos: guarda onde estavam
+    dados = {"ref": ref, **meta, "criado_em": anterior.get("criado_em") or agora, "analisado_em": agora,
+             "nome": (meta or {}).get("nome") if not anterior.get("nome") else anterior["nome"],
+             "produtos": [{
         "cnpj": p.get("cnpj", ""), "emitente": p.get("emitente", ""), "codigo": p["codigo"],
         "descricao": p["descricao"], "ncm_informado": p.get("ncm_informado", p["ncm"]), "ncm": p["r"]["ncm"],
         "usado": p["usados"].most_common(1)[0][0] if p["usados"] else "",
@@ -538,6 +566,53 @@ def _guardar_lote(linhas, ref: str) -> str:
     } for p in linhas]}
     (LOTES / f"{lote}.json").write_text(json.dumps(dados, ensure_ascii=False, default=str), encoding="utf-8")
     return lote
+
+
+def listar_lotes() -> list[dict]:
+    """Listas já analisadas, da mais recente para a mais antiga (sem os produtos)."""
+    import json
+    out = []
+    for arq in LOTES.glob("*.json") if LOTES.exists() else []:
+        try:
+            d = json.loads(arq.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        prods = d.get("produtos") or []
+        por = d.get("por_situacao") or dict(Counter(SITUACAO.get(p.get("situacao"), p.get("situacao")) for p in prods))
+        out.append({"lote": arq.stem, "nome": d.get("nome") or "Lista importada",
+                    "criado_em": d.get("criado_em") or datetime.fromtimestamp(arq.stat().st_mtime).isoformat(timespec="seconds"),
+                    "analisado_em": d.get("analisado_em") or datetime.fromtimestamp(arq.stat().st_mtime).isoformat(timespec="seconds"),
+                    "produtos": len(prods), "por_situacao": por,
+                    "arquivos_ok": bool(d.get("origem")) and all(Path(x).exists() for x in d["origem"])})
+    return sorted(out, key=lambda x: x["analisado_em"], reverse=True)
+
+
+def reanalisar(lote: str, progress=None) -> dict:
+    """Analisa de novo a mesma lista com as regras e a tabela de hoje, sem importar de novo.
+    Usa os arquivos originais se ainda existirem; senão, os produtos gravados da última análise."""
+    d, _ = _ler_lote(lote)
+    origem = [Path(x) for x in d.get("origem") or []]
+    if origem and all(p.exists() for p in origem):
+        return processar(origem, d.get("data_ref"), progress, lote_id=lote, nome=d.get("nome"), sugerir_catalogo=False)
+    itens = [{"codigo": p.get("codigo", ""), "descricao": p.get("descricao", ""), "ncm": p.get("ncm_informado") or p.get("ncm", ""),
+              "emitente": p.get("cnpj", ""), "nome_emitente": p.get("emitente", ""), "origem": "LISTA",
+              "cclasstrib_atual": p.get("usado", "")} for p in d.get("produtos") or []]
+    if not itens:
+        raise ValueError("A lista está vazia.")
+    return processar([], d.get("data_ref"), progress, lote_id=lote, itens_prontos=itens, nome=d.get("nome"),
+                     sugerir_catalogo=False)
+
+
+def excluir_lote(lote: str) -> None:
+    """Apaga a lista analisada e os arquivos que foram enviados para ela (os do computador ficam onde estão)."""
+    import shutil
+    d, arq = _ler_lote(lote)
+    uploads = (config.DATA_DIR / "uploads").resolve()
+    pastas = {Path(x).parent.resolve() for x in d.get("origem") or []}
+    for pasta in pastas:
+        if pasta.parent == uploads and pasta.name.startswith("ncm-"):
+            shutil.rmtree(pasta, ignore_errors=True)
+    arq.unlink(missing_ok=True)
 
 
 def _ler_lote(lote: str) -> tuple[dict, Path]:

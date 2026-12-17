@@ -878,6 +878,29 @@ async def ncm_lote(files: list[UploadFile], data: str = ""):
     return {"job": _job(lambda progress: consulta_lote.processar(caminhos, data or None, progress))}
 
 
+@app.get("/api/ncm/lotes")
+def ncm_lotes():
+    return consulta_lote.listar_lotes()
+
+
+@app.post("/api/ncm/lotes/{lote}/reanalisar")
+def ncm_lote_reanalisar(lote: str):
+    try:
+        consulta_lote._ler_lote(lote)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    return {"job": _job(lambda progress: consulta_lote.reanalisar(lote, progress))}
+
+
+@app.delete("/api/ncm/lotes/{lote}")
+def ncm_lote_excluir(lote: str):
+    try:
+        consulta_lote.excluir_lote(lote)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    return {"ok": True}
+
+
 @app.post("/api/ncm/lote/caminhos")
 def ncm_lote_caminhos(body: Caminhos, data: str = ""):
     paths = [Path(p) for p in body.caminhos if p]

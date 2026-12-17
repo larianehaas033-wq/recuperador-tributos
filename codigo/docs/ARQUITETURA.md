@@ -176,3 +176,7 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 - Fontes usadas: LC 214/2025 Anexos I, IV, V, VI, VII, VIII, IX e XV (texto da tabela oficial), art. 172 (combustíveis); RIPI art. 4º, IV (acondicionamento = industrialização, para afastar "in natura"); IN MAPA 71/2020 (cream cheese) e 53/2000 (petit suisse) como queijos frescos não maturados; Anexo I item do pão francês alcança pré-mistura/massa 1901.20.10 e 1901.20.90.
 - Alerta de NCM vira só aviso (não muda a situação) e só dispara quando o produto está no começo da descrição, o capítulo é outro e não há palavra de produto preparado.
 - Lote real de 6.979 produtos (supermercado): de 2.153 para conferir → 26.
+
+## 1.9.1 — Listas analisadas
+- Cada lote guarda nome, arquivos de origem, data e resumo. `listar_lotes`, `reanalisar` (usa os arquivos originais; se sumiram, os produtos gravados; não pergunta o catálogo de novo) e `excluir_lote` (apaga o lote e a pasta uploads/ncm-* enviada).
+- Rotas: GET /api/ncm/lotes, POST /api/ncm/lotes/{lote}/reanalisar, DELETE /api/ncm/lotes/{lote}. Tela: "Listas analisadas" e botão "Analisar de novo".

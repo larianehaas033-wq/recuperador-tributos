@@ -275,7 +275,54 @@ function Catalogo({ versao, admin }) {
   )
 }
 
+const quando = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 16)}` : '')
+
+function Listas({ atual, versao, ocupado, aoReanalisar, aoExcluir }) {
+  const [listas, setListas] = useState([])
+  const [aberto, setAberto] = useState(false)
+  const [apagar, setApagar] = useState(null)
+  useEffect(() => { api.get('/api/ncm/lotes').then(setListas).catch(() => {}) }, [versao])
+  if (!listas.length) return null
+  const mostrar = aberto ? listas : listas.slice(0, 5)
+  return (
+    <div className="mt-4 rounded-lg border border-line">
+      <div className="flex items-center justify-between border-b border-line bg-slate-50 px-4 py-2">
+        <div className="text-sm font-semibold text-navy">Listas analisadas ({listas.length})</div>
+        <div className="text-xs text-muted">Analise de novo com as regras atualizadas, sem importar outra vez.</div>
+      </div>
+      <table className="w-full text-sm">
+        <tbody>
+          {mostrar.map((l) => {
+            const duv = (l.por_situacao['Conferir descrição'] || 0) + (l.por_situacao['Escolher entre opções'] || 0)
+            return (
+              <tr key={l.lote} className={`border-b border-line last:border-0 ${l.lote === atual ? 'bg-gold-100/40' : ''}`}>
+                <td className="px-4 py-2"><div className="font-medium text-navy">{l.nome}</div>
+                  <div className="text-xs text-muted">Importada em {quando(l.criado_em)}{l.analisado_em !== l.criado_em ? ` · analisada em ${quando(l.analisado_em)}` : ''}</div></td>
+                <td className="px-2 py-2 text-xs text-muted">{l.produtos.toLocaleString('pt-BR')} produtos{duv ? <span className="text-warn"> · {duv} para conferir</span> : <span className="text-ok"> · tudo certo</span>}</td>
+                <td className="px-4 py-2 text-right whitespace-nowrap">
+                  {apagar === l.lote ? (
+                    <span className="text-xs">Excluir esta lista?{' '}
+                      <button className="font-semibold text-bad" onClick={async () => { await aoExcluir(l.lote); setApagar(null); setListas((x) => x.filter((y) => y.lote !== l.lote)) }}>Sim, excluir</button>{' · '}
+                      <button className="text-muted" onClick={() => setApagar(null)}>Não</button></span>
+                  ) : (
+                    <>
+                      <button className="btn-ghost !px-2.5 !py-1 text-xs" disabled={ocupado} onClick={() => aoReanalisar(l.lote)}><Icon name="atualizar" />{l.lote === atual ? 'Analisar de novo' : 'Abrir e analisar de novo'}</button>
+                      <button className="ml-1 rounded p-1.5 text-muted hover:text-bad" title="Excluir lista" disabled={ocupado} onClick={() => setApagar(l.lote)}><Icon name="lixo" /></button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {listas.length > 5 && <button className="w-full border-t border-line py-1.5 text-xs text-navy" onClick={() => setAberto(!aberto)}>{aberto ? 'Mostrar menos' : `Ver todas (${listas.length})`}</button>}
+    </div>
+  )
+}
+
 function VariosProdutos({ aoSalvar, remoto, admin }) {
+  const [versaoListas, setVersaoListas] = useState(0)
   const [job, setJob] = useState(null)
   const [res, setRes] = useState(null)
   const [erro, setErro] = useState(null)
@@ -322,7 +369,13 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
       const { job: id } = await promessa
       setJob({ etapa: 'Iniciando', progresso: 0 })
       setRes(await aguardar(id, setJob))
-    } catch (e) { setErro(e.message) } finally { setJob(null) }
+      setFiltro(''); setEscolhas({}); setEditaNcm({}); setParaCliente(null); setMsgEscolha(null)
+    } catch (e) { setErro(e.message) } finally { setJob(null); setVersaoListas((v) => v + 1) }
+  }
+  const reanalisar = (lote) => rodar(api.post(`/api/ncm/lotes/${lote}/reanalisar`))
+  const excluir = async (lote) => {
+    await api.del(`/api/ncm/lotes/${lote}`)
+    if (res?.lote === lote) setRes(null)
   }
   const enviar = (files) => {
     if (!files?.length) return
@@ -366,6 +419,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
           <input ref={inputPasta} type="file" multiple webkitdirectory="" directory="" className="hidden" onChange={(e) => enviar(e.target.files)} />
         </div>
       </div>
+      <Listas atual={res?.lote} versao={versaoListas} ocupado={!!job} aoReanalisar={reanalisar} aoExcluir={excluir} />
       <div className="mt-4 space-y-4">
         {job && <Progresso job={job} />}
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
@@ -392,6 +446,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
               <div className="flex flex-wrap gap-2">
                 <button className="btn-primary" disabled={!nEscolhas || salvando} onClick={salvarEscolhas}>{salvando ? 'Salvando...' : `Salvar escolhas${nEscolhas ? ` (${nEscolhas})` : ''}`}</button>
                 <button className="btn-ghost" onClick={gerarParaCliente}><Icon name="excel" />Gerar planilha para o cliente</button>
+                <button className="btn-ghost" disabled={!!job} onClick={() => reanalisar(res.lote)}><Icon name="atualizar" />Analisar de novo</button>
                 <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha completa</button>
               </div>
             </div>
