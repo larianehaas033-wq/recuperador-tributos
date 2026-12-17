@@ -123,3 +123,18 @@ Divergências entre o uso atual (XMLs de venda e EFD) e o sugerido aparecem em d
 
 `backend/tests/test_motor.py` monta EFD-Contribuições, EFD ICMS/IPI e XMLs com valores conhecidos e
 confere cada tese, o limite do recolhido, a Selic e a não duplicidade de importação.
+
+## Consulta de NCM (versão 1.5.0)
+
+Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer NCM, para qualquer empresa.
+
+- Base: `app/rules/tabela_rfb.json`, gerada por `build/tabela_rfb.py` a partir do repositório oficial
+  ReceitaFederal/calculadora-rtc-regime-regular (Portaria Cotec nº 342/2026). Contém NCM, cClassTrib, reduções,
+  vínculos NCM × cClassTrib com o texto dos anexos da LC 214/2025, alíquotas de referência e Imposto Seletivo.
+  Atualização: o pacote de regras aponta a versão da tabela (`tabela_rfb`) e o programa baixa
+  `regras/tabela_rfb.json` quando muda.
+- Motor: `engine/consulta_ncm.py`. Cálculo igual ao da Calculadora (CalculoCbsIbsService/ArredondamentoUtils):
+  alíquota efetiva com 4 casas, base e tributo com 2 casas, arredondamento meio-par. Conferido com os casos de
+  teste da própria Receita (`tests/test_consulta_ncm.py`).
+- Lote: `engine/consulta_lote.py`. Planilha (.xlsx/.csv com coluna NCM) ou XMLs; nos XMLs refaz o IBS/CBS de cada
+  item e compara com a nota (cálculo e cClassTrib). Saída em Excel.

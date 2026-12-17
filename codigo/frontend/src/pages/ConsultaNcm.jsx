@@ -1,0 +1,254 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { aguardar, api, brl } from '../api'
+import { Aviso, Icon, Kpi, Progresso, Titulo } from '../ui'
+
+const SIT = {
+  CERTO: ['Certo', 'bg-green-50 text-ok'],
+  CONFERIR: ['Conferir descrição', 'bg-amber-50 text-warn'],
+  AMBIGUO: ['Escolher entre opções', 'bg-red-50 text-bad'],
+  NCM_INVALIDO: ['NCM inválido', 'bg-red-50 text-bad'],
+}
+const SIT_TXT = Object.fromEntries(Object.values(SIT).map(([t, c]) => [t, c]))
+
+const fmtNcm = (n) => (n && n.length === 8 ? `${n.slice(0, 4)}.${n.slice(4, 6)}.${n.slice(6)}` : n || '')
+const pct = (v) => (v == null ? '—' : `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`)
+const red = (a) => (!a.reducao_cbs ? 'Integral' : a.reducao_cbs >= 100 ? 'Alíquota zero' : `Redução de ${a.reducao_cbs}%`)
+
+function Codigo({ a, destaque }) {
+  return (
+    <div className={`rounded-md border p-4 ${destaque ? 'border-gold bg-gold-100/40' : 'border-line'}`}>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="num text-xl font-bold text-navy">{a.cclasstrib}</span>
+        <span className="text-sm text-muted">CST {a.cst} · {a.cst_descricao}</span>
+        <span className="chip bg-navy-50 text-navy">{red(a)}</span>
+      </div>
+      <div className="mt-1 text-sm">{a.descricao}</div>
+      {a.condicao && <div className="mt-1 text-xs font-medium text-warn">{a.condicao}</div>}
+      {a.itens?.length > 0 && <div className="mt-1 text-xs text-muted">Produto: {a.itens.slice(0, 4).join('; ')}</div>}
+      <div className="mt-2 flex flex-wrap gap-x-5 text-xs text-muted">
+        <span>CBS efetiva <b className="num text-ink">{pct(a.aliquota_cbs)}</b></span>
+        <span>IBS UF <b className="num text-ink">{pct(a.aliquota_ibs_uf)}</b></span>
+        <span>IBS Mun. <b className="num text-ink">{pct(a.aliquota_ibs_mun)}</b></span>
+        {a.fundamento && <span>{/^LC/.test(a.fundamento) ? a.fundamento : `LC 214/2025, ${a.fundamento}`}</span>}
+      </div>
+      {destaque && a.fundamento_texto && (
+        <details className="mt-2 text-xs text-muted"><summary className="cursor-pointer">Texto da lei</summary>
+          <p className="mt-1 whitespace-pre-line">{a.fundamento_texto}</p></details>
+      )}
+    </div>
+  )
+}
+
+function UmProduto({ tabela }) {
+  const [ncm, setNcm] = useState('')
+  const [desc, setDesc] = useState('')
+  const [valor, setValor] = useState('')
+  const [res, setRes] = useState(null)
+  const [lista, setLista] = useState(null)
+  const [erro, setErro] = useState(null)
+  const [carregando, setCarregando] = useState(false)
+
+  const consultar = async (codigo = ncm) => {
+    const so = codigo.replace(/\D/g, '')
+    setErro(null); setLista(null)
+    if (!so || /[a-zA-Z]/.test(codigo) || so.length < 8) {   // texto ou NCM incompleto: busca na tabela
+      if (codigo.trim().length < 2) return
+      setCarregando(true)
+      try { setLista(await api.get(`/api/ncm/buscar?q=${encodeURIComponent(codigo)}`)); setRes(null) }
+      catch (e) { setErro(e.message) } finally { setCarregando(false) }
+      return
+    }
+    setCarregando(true)
+    try {
+      const q = new URLSearchParams({ ncm: so, descricao: desc, valor })
+      setRes(await api.get(`/api/ncm/consulta?${q}`))
+    } catch (e) { setErro(e.message) } finally { setCarregando(false) }
+  }
+
+  return (
+    <div className="card p-5">
+      <div className="mb-3 font-semibold text-navy">Um produto</div>
+      <div className="grid gap-3 md:grid-cols-[220px_1fr_160px_auto]">
+        <input className="input num" placeholder="NCM ou palavra (ex.: arroz)" value={ncm}
+          onChange={(e) => setNcm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && consultar()} />
+        <input className="input" placeholder="Descrição do produto (opcional, ajuda a decidir)" value={desc}
+          onChange={(e) => setDesc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && consultar()} />
+        <input className="input num" placeholder="Valor do item (R$)" value={valor}
+          onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && consultar()} />
+        <button className="btn-primary" onClick={() => consultar()} disabled={carregando}>
+          {carregando ? 'Consultando...' : 'Consultar'}</button>
+      </div>
+      {erro && <div className="mt-3"><Aviso tipo="erro">{erro}</Aviso></div>}
+
+      {lista && (
+        <div className="mt-4 max-h-80 overflow-y-auto rounded-md border border-line">
+          {lista.length === 0 && <div className="p-4 text-sm text-muted">Nenhum NCM encontrado.</div>}
+          {lista.map((x) => (
+            <button key={x.ncm} onClick={() => { setNcm(x.ncm); consultar(x.ncm) }}
+              className="block w-full border-b border-line px-4 py-2 text-left hover:bg-navy-50">
+              <span className="num font-semibold text-navy">{fmtNcm(x.ncm)}</span>
+              <span className="ml-3 text-sm">{x.descricao}</span>
+              <div className="text-xs text-muted">{x.caminho}</div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {res && (
+        <div className="mt-5 space-y-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="num text-lg font-bold text-navy">{fmtNcm(res.ncm)}</span>
+              <span className={`chip ${SIT[res.situacao]?.[1]}`}>{SIT[res.situacao]?.[0]}</span>
+              {res.imposto_seletivo && <span className="chip bg-red-50 text-bad">Imposto Seletivo a partir de 2027</span>}
+            </div>
+            <div className="mt-1 text-xs text-muted">{res.caminho.map((c) => c.descricao).join(' > ')}</div>
+          </div>
+          <Aviso tipo={res.situacao === 'CERTO' ? 'ok' : res.situacao === 'CONFERIR' ? 'alerta' : 'erro'}>{res.conferir}</Aviso>
+          {res.sugestao && <Codigo a={res.sugestao} destaque />}
+          {res.calculo && (
+            <div className="grid gap-3 md:grid-cols-4">
+              <Kpi rotulo="Base de cálculo" valor={brl(res.calculo.base)} />
+              <Kpi rotulo="CBS" valor={res.calculo.valores.CBS == null ? '—' : brl(res.calculo.valores.CBS)} />
+              <Kpi rotulo="IBS estadual" valor={res.calculo.valores.IBSUF == null ? '—' : brl(res.calculo.valores.IBSUF)} />
+              <Kpi rotulo="IBS municipal" valor={res.calculo.valores.IBSMun == null ? '—' : brl(res.calculo.valores.IBSMun)} />
+            </div>
+          )}
+          {res.sem_aliquota && <Aviso>A base oficial ainda não traz as alíquotas de referência desta data. A redução do código já vale.</Aviso>}
+          {res.imposto_seletivo && <Aviso>{res.imposto_seletivo.observacao}</Aviso>}
+          {res.alternativas.length > 0 && (
+            <div>
+              <div className="mb-2 text-sm font-semibold text-navy">{res.sugestao ? 'Outras possibilidades' : 'Opções para este NCM'}</div>
+              <div className="grid gap-3 md:grid-cols-2">{res.alternativas.map((a) => <Codigo key={a.cclasstrib} a={a} />)}</div>
+            </div>
+          )}
+          {res.operacao.length > 0 && (
+            <div>
+              <div className="mb-2 text-sm font-semibold text-navy">Só em operações específicas (não usar na venda comum)</div>
+              <div className="grid gap-3 md:grid-cols-2">{res.operacao.map((a) => <Codigo key={a.cclasstrib} a={a} />)}</div>
+            </div>
+          )}
+        </div>
+      )}
+      {tabela && <div className="mt-4 text-xs text-muted">Tabela oficial da Calculadora de Tributos da Receita Federal, base {tabela.versao} de {tabela.data_versao.split('-').reverse().join('/')}. Cálculo pela mesma regra da Calculadora (apuração assistida).</div>}
+    </div>
+  )
+}
+
+function VariosProdutos() {
+  const [job, setJob] = useState(null)
+  const [res, setRes] = useState(null)
+  const [erro, setErro] = useState(null)
+  const [arrastando, setArrastando] = useState(false)
+  const [filtro, setFiltro] = useState('')
+  const input = useRef()
+
+  const rodar = async (promessa) => {
+    setErro(null); setRes(null)
+    try {
+      const { job: id } = await promessa
+      setJob({ etapa: 'Iniciando', progresso: 0 })
+      setRes(await aguardar(id, setJob))
+    } catch (e) { setErro(e.message) } finally { setJob(null) }
+  }
+  const enviar = (files) => {
+    if (!files?.length) return
+    const fd = new FormData()
+    for (const f of files) fd.append('files', f)
+    rodar(api.upload('/api/ncm/lote', fd))
+  }
+  const escolher = async (tipo) => {
+    const { caminhos } = await api.post(`/api/selecionar?tipo=${tipo}`)
+    if (caminhos.length) rodar(api.post('/api/ncm/lote/caminhos', { caminhos }))
+  }
+  const abrir = async () => {
+    try {
+      const r = await api.post('/api/relatorios/abrir', { nome: res.arquivo })
+      if (!r.aberto) window.location.href = `/api/relatorios/${encodeURIComponent(res.arquivo)}`
+    } catch { window.location.href = `/api/relatorios/${encodeURIComponent(res.arquivo)}` }
+  }
+  const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)) : []
+
+  return (
+    <div className="card p-5">
+      <div className="mb-3 font-semibold text-navy">Vários produtos</div>
+      <div
+        onDragOver={(e) => { e.preventDefault(); setArrastando(true) }}
+        onDragLeave={() => setArrastando(false)}
+        onDrop={(e) => { e.preventDefault(); setArrastando(false); enviar(e.dataTransfer.files) }}
+        className={`flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-10 text-center ${arrastando ? 'border-gold bg-gold-100/40' : 'border-line'}`}>
+        <Icon name="importar" className="h-7 w-7 text-navy-600" />
+        <div className="mt-2 font-semibold text-navy">Arraste a planilha de produtos ou os XMLs</div>
+        <div className="mt-1 max-w-xl text-sm text-muted">Planilha (.xlsx ou .csv) com a coluna NCM, e se tiver, código e descrição. Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota.</div>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <button className="btn-primary" disabled={!!job} onClick={() => escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
+          <button className="btn-ghost" disabled={!!job} onClick={() => escolher('pasta')}><Icon name="pasta" />Escolher pasta de XMLs</button>
+          <input ref={input} type="file" multiple className="hidden" onChange={(e) => enviar(e.target.files)} />
+        </div>
+      </div>
+      <div className="mt-4 space-y-4">
+        {job && <Progresso job={job} />}
+        {erro && <Aviso tipo="erro">{erro}</Aviso>}
+        {res && (
+          <>
+            <div className="grid gap-3 md:grid-cols-4">
+              <Kpi rotulo="Produtos" valor={res.produtos.toLocaleString('pt-BR')} detalhe={res.notas ? `${res.notas} notas, ${res.itens} itens` : `${res.itens} linhas`} />
+              <Kpi rotulo="Certo" valor={res.por_situacao['Certo'] || 0} />
+              <Kpi rotulo="Conferir ou escolher" tom="verificar" valor={(res.por_situacao['Conferir descrição'] || 0) + (res.por_situacao['Escolher entre opções'] || 0)} />
+              {res.diferenca_total != null
+                ? <Kpi rotulo="Diferença de IBS/CBS (correto − nota)" tom={res.diferenca_total < 0 ? 'verificar' : 'risco'} valor={brl(res.diferenca_total)} detalhe={`${res.divergentes} itens com diferença`} destaque />
+                : <Kpi rotulo="NCM inválido" tom="risco" valor={res.por_situacao['NCM inválido'] || 0} />}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                {[['', 'Todos'], ['Escolher entre opções', 'Escolher'], ['Conferir descrição', 'Conferir'], ['NCM inválido', 'NCM inválido'], ['Certo', 'Certo']].concat(res.notas ? [['nao', 'cClassTrib diferente na nota']] : []).map(([k, t]) => (
+                  <button key={k} onClick={() => setFiltro(k)} className={`rounded border px-2.5 py-1 ${filtro === k ? 'border-navy bg-navy text-white' : 'border-line bg-white'}`}>{t}</button>
+                ))}
+              </div>
+              <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha completa</button>
+            </div>
+            <div className="overflow-x-auto rounded-md border border-line">
+              <table className="w-full">
+                <thead className="bg-navy-50"><tr>
+                  <th className="th">Código</th><th className="th">Descrição</th><th className="th">NCM</th><th className="th">Situação</th>
+                  <th className="th">cClassTrib</th><th className="th">Tratamento</th>{res.notas > 0 && <th className="th">Na nota</th>}<th className="th">O que conferir</th>
+                </tr></thead>
+                <tbody>
+                  {linhas.map((l, i) => (
+                    <tr key={i}>
+                      <td className="td num">{l.codigo}</td>
+                      <td className="td">{l.descricao}</td>
+                      <td className="td num">{fmtNcm(l.ncm)}</td>
+                      <td className="td"><span className={`chip ${SIT_TXT[l.situacao]}`}>{l.situacao}</span></td>
+                      <td className="td num font-semibold">{l.cclasstrib || '—'}</td>
+                      <td className="td text-xs">{l.reducao == null ? '' : red({ reducao_cbs: l.reducao })}</td>
+                      {res.notas > 0 && <td className={`td num ${l.confere ? '' : 'font-semibold text-bad'}`}>{l.usado || '—'}</td>}
+                      <td className="td text-xs text-muted">{l.conferir}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {res.produtos > res.linhas.length && <div className="p-3 text-xs text-muted">Mostrando {res.linhas.length} de {res.produtos} produtos. A lista completa está na planilha.</div>}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default function ConsultaNcm() {
+  const [tabela, setTabela] = useState(null)
+  useEffect(() => { api.get('/api/ncm/tabela').then(setTabela).catch(() => {}) }, [])
+  return (
+    <>
+      <Titulo sub="Tributação de IBS, CBS e Imposto Seletivo de qualquer NCM, pela tabela oficial da Calculadora de Tributos da Receita Federal.">
+        Consulta de NCM (Reforma Tributária)
+      </Titulo>
+      <div className="space-y-6">
+        <UmProduto tabela={tabela} />
+        <VariosProdutos />
+      </div>
+    </>
+  )
+}

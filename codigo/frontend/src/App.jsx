@@ -6,6 +6,7 @@ import Importar from './pages/Importar'
 import Empresa from './pages/Empresa'
 import Analise from './pages/Analise'
 import BaseLegal from './pages/BaseLegal'
+import ConsultaNcm from './pages/ConsultaNcm'
 import Configuracoes from './pages/Configuracoes'
 
 function lerRota() {
@@ -97,6 +98,7 @@ export default function App() {
   const menu = [
     ['painel', 'Painel', 'painel'],
     ['importar', 'Importar arquivos', 'importar'],
+    ['ncm', 'Consulta de NCM', 'busca'],
     ['base', 'Base legal e atualizações', 'lei'],
     ['config', 'Configurações', 'config'],
   ]
@@ -107,6 +109,7 @@ export default function App() {
 
   let pagina
   if (rota.view === 'importar') pagina = <Importar ir={ir} />
+  else if (rota.view === 'ncm') pagina = <ConsultaNcm />
   else if (rota.view === 'empresa') pagina = <Empresa id={rota.id} ir={ir} />
   else if (rota.view === 'analise') pagina = <Analise id={rota.id} ir={ir} status={status} />
   else if (rota.view === 'base') pagina = <BaseLegal status={status} onAtualizar={atualizar} atualizando={atualizando} recarregar={carregarStatus} />

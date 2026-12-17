@@ -1,0 +1,407 @@
+"""Consulta da tributação de IBS, CBS e Imposto Seletivo por NCM, para qualquer empresa e qualquer produto.
+
+Base: tabelas oficiais da Calculadora de Tributos da Receita Federal (rules/tabela_rfb.json, gerado por
+build/tabela_rfb.py a partir do repositório ReceitaFederal/calculadora-rtc-regime-regular).
+
+Cálculo: o mesmo da Calculadora (CalculoCbsIbsService e ArredondamentoUtils, ADR003), que é o que a apuração
+assistida usa para refazer os documentos fiscais:
+  alíquota efetiva = arred4(alíquota × (1 − redução))      [pontos percentuais, 4 casas]
+  base             = arred2(base informada)
+  tributo          = arred2(base × alíquota efetiva ÷ 100)
+com arredondamento meio-par (HALF_EVEN, ABNT NBR 5891) em cada número publicado.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date
+from decimal import ROUND_HALF_EVEN, Decimal
+from functools import lru_cache
+from pathlib import Path
+
+from .. import config
+from .comum import contem, norm, termo
+
+TABELA_BUNDLED = config.APP_DIR / "rules" / "tabela_rfb.json"
+TABELA_LOCAL = config.DATA_DIR / "regras" / "tabela_rfb.json"
+TRIBUTOS = ("CBS", "IBSUF", "IBSMun")
+
+# Códigos que dependem de quem compra ou de uma condição da operação, não só do produto
+CONDICAO_OPERACAO = {
+    "200005": "Só na venda a órgão da administração pública ou a entidade de saúde imune (Anexo IV).",
+    "200008": "Só na venda a órgão da administração pública (Anexo V).",
+    "200011": "Só na venda a órgão da administração pública (Anexo VI).",
+    "200043": "Só no fornecimento à administração pública (Anexo XI).",
+    "200044": "Só quando o fornecedor for sociedade que atenda às condições do art. 138, § 4º.",
+    "515001": "Diferimento: só na venda de insumo agropecuário a produtor rural contribuinte.",
+}
+
+# Códigos da LC 214 que a tabela oficial não liga a um NCM (dependem do registro na Anvisa, de o produto ser
+# in natura etc.). A base de regras pode trazer outros em ibs_cbs.condicionais.
+CONDICIONAIS_PADRAO = [
+    {"cclasstrib": "200032", "ncm_prefixos": ["3003", "3004"],
+     "condicao": "Medicamento registrado na Anvisa (ou manipulado) que não esteja na alíquota zero."},
+    {"cclasstrib": "200009", "ncm_prefixos": ["3003", "3004"],
+     "condicao": "Medicamento registrado na Anvisa destinado às doenças e programas do art. 146 (lista do Anexo XIV)."},
+    {"cclasstrib": "200053", "ncm_prefixos": ["3002"],
+     "condicao": "Soro ou vacina registrado na Anvisa."},
+    {"cclasstrib": "200013", "ncm_prefixos": ["9619"],
+     "condicao": "Absorvente, tampão higiênico ou coletor menstrual (fraldas não entram)."},
+    {"cclasstrib": "620001", "ncm_prefixos": ["271012", "271019", "271020", "2711", "220710", "220720", "3826"],
+     "condicao": "Combustível listado no art. 172 (gasolina, diesel, GLP, gás natural, etanol anidro, biodiesel, "
+                 "querosene de aviação, óleo combustível). A cobrança monofásica (ad rem) ainda não foi liberada "
+                 "na calculadora."},
+    {"cclasstrib": "200036", "ncm_prefixos": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "12", "14"],
+     "condicao": "Produto agropecuário, aquícola, pesqueiro, florestal ou extrativista vegetal in natura "
+                 "(sem industrialização)."},
+]
+
+
+def _d(v) -> Decimal:
+    return v if isinstance(v, Decimal) else Decimal(str(v))
+
+
+def arred2(v) -> Decimal:
+    return _d(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+
+
+def arred4(v) -> Decimal:
+    return _d(v).quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+
+
+def _vigente(x: dict, data: str) -> bool:
+    return (x.get("inicio") or "0000") <= data and (not x.get("fim") or x["fim"] >= data)
+
+
+def so_digitos(s) -> str:
+    return "".join(c for c in str(s or "") if c.isdigit())
+
+
+class Tabela:
+    def __init__(self, dados: dict, origem: str):
+        self.d = dados
+        self.origem = origem
+        self.versao = dados["versao"]
+        self.data_versao = dados["data_versao"]
+        self.ncm = dados["ncm"]
+        self.classif_id = {c["id"]: dict(c, codigo=cd) for cd, lst in dados["classificacoes"].items() for c in lst}
+        self.classif = dados["classificacoes"]
+        self.vinculos = dados["vinculos"]
+        self.is_ncm = dados.get("is_ncm", [])
+        self._por_prefixo: dict[str, list] = {}
+        for v in self.vinculos:
+            self._por_prefixo.setdefault(v["ncm"], []).append(v)
+
+    def vinculos_do(self, ncm: str) -> list:
+        """Vínculos cujo código (capítulo, posição, subposição ou item) é prefixo do NCM."""
+        out = []
+        for n in range(2, len(ncm) + 1):
+            out += self._por_prefixo.get(ncm[:n], [])
+        return out
+
+    # ----------------------------------------------------------------------------------------- NCM
+    def ncm_vigente(self, ncm: str, data: str) -> bool:
+        x = self.ncm.get(ncm)
+        return bool(x and len(ncm) == 8 and x[1] <= data and (not x[2] or x[2] >= data))
+
+    def caminho(self, ncm: str) -> list[dict]:
+        """Capítulo, posição, subposição e item: o texto oficial da NCM em cada nível."""
+        out = []
+        for n in (2, 4, 5, 6, 7, 8):
+            x = self.ncm.get(ncm[:n])
+            if x and len(ncm) >= n:
+                out.append({"codigo": ncm[:n], "descricao": x[0].lstrip("- ").strip()})
+        return out
+
+    def buscar(self, texto: str, limite: int = 40) -> list[dict]:
+        hoje = date.today().isoformat()
+        dig = so_digitos(texto)
+        if dig and len(dig) >= 2 and dig == texto.replace(".", "").replace(" ", ""):
+            achados = [c for c in self.ncm if c.startswith(dig) and len(c) == 8]
+        else:
+            termos = [t for t in norm(texto).split() if len(t) > 1]
+            if not termos:
+                return []
+            achados = []
+            for c, (desc, _i, _f) in self.ncm.items():
+                if len(c) == 8:
+                    alvo = norm(" ".join(x["descricao"] for x in self.caminho(c)))
+                    if all(t in alvo for t in termos):
+                        achados.append(c)
+        achados = [c for c in sorted(achados) if self.ncm_vigente(c, hoje)][:limite]
+        return [{"ncm": c, "descricao": self.ncm[c][0].lstrip("- ").strip(),
+                 "caminho": " > ".join(x["descricao"][:60] for x in self.caminho(c)[:-1])} for c in achados]
+
+    # ------------------------------------------------------------------------------- classificações
+    def classificacao(self, codigo: str, data: str, tributo: str = "IBSCBS") -> dict | None:
+        lst = [c for c in self.classif.get(codigo, []) if c["tributo"] == tributo]
+        vig = [c for c in lst if _vigente(c, data)]
+        return (vig or lst or [None])[0]
+
+    def reducao(self, c: dict, tributo: str, data: str) -> Decimal:
+        for r in c.get("reducao", {}).get(tributo, []):
+            if _vigente(r, data):
+                return _d(r["valor"])
+        return Decimal("0")
+
+    def aliquota_referencia(self, tributo: str, data: str) -> Decimal | None:
+        for a in self.d["aliquotas_referencia"]:
+            if a["tributo"] == tributo and _vigente(a, data):
+                return _d(a["valor"])
+        return None
+
+    def anos_com_aliquota(self) -> list[str]:
+        return sorted({a["inicio"][:4] for a in self.d["aliquotas_referencia"]})
+
+
+@lru_cache(maxsize=1)
+def tabela() -> Tabela:
+    embutida = json.loads(TABELA_BUNDLED.read_text(encoding="utf-8"))
+    if TABELA_LOCAL.exists():
+        try:
+            local = json.loads(TABELA_LOCAL.read_text(encoding="utf-8"))
+            if (local.get("data_versao", ""), local.get("versao", "")) > (embutida["data_versao"], embutida["versao"]):
+                return Tabela(local, "atualizada")
+        except (json.JSONDecodeError, KeyError):
+            pass
+    return Tabela(embutida, "embutida")
+
+
+# --------------------------------------------------------------------------------------------- cálculo
+def aliquotas_efetivas(t: Tabela, c: dict, data: str) -> dict:
+    """Alíquota efetiva de cada tributo, como a Calculadora publica (4 casas). None = sem alíquota na base."""
+    out = {}
+    for trib in TRIBUTOS:
+        aliq = t.aliquota_referencia(trib, data)
+        if aliq is None or c.get("monofasia"):
+            out[trib] = None
+            continue
+        if c.get("tratamento") == "Suspensão":
+            aliq = Decimal("0")
+        red = t.reducao(c, trib, data)
+        out[trib] = arred4(aliq * (1 - red / 100))
+    return out
+
+
+def calcular(t: Tabela, c: dict, base, data: str) -> dict:
+    """CBS, IBS estadual e IBS municipal de um item, pela regra da Calculadora."""
+    bc = arred2(max(_d(base or 0), Decimal("0")))
+    ef = aliquotas_efetivas(t, c, data)
+    val = {k: (arred2(bc * v / 100) if v is not None else None) for k, v in ef.items()}
+    return {"base": bc, "aliquotas": ef, "valores": val}
+
+
+# --------------------------------------------------------------------------------------------- consulta
+def _resumo_classif(t: Tabela, c: dict, data: str) -> dict:
+    ef = aliquotas_efetivas(t, c, data)
+    return {
+        "cclasstrib": c["codigo"] if "codigo" in c else None, "cst": c["cst"], "cst_descricao": c["cst_descricao"],
+        "descricao": c["descricao"], "anexo": c.get("anexo"),
+        "reducao_cbs": float(t.reducao(c, "CBS", data)), "reducao_ibs": float(t.reducao(c, "IBSUF", data)),
+        "aliquota_cbs": None if ef["CBS"] is None else float(ef["CBS"]),
+        "aliquota_ibs_uf": None if ef["IBSUF"] is None else float(ef["IBSUF"]),
+        "aliquota_ibs_mun": None if ef["IBSMun"] is None else float(ef["IBSMun"]),
+        "fundamento": c.get("fundamento") or "", "fundamento_texto": c.get("fundamento_texto") or "",
+        "tratamento": c.get("tratamento") or "",
+    }
+
+
+def _com_codigo(t: Tabela, codigo: str, data: str) -> dict | None:
+    c = t.classificacao(codigo, data)
+    return dict(c, codigo=codigo) if c else None
+
+
+def candidatos(t: Tabela, ncm: str, data: str, condicionais: list | None = None) -> dict:
+    """Códigos de IBS/CBS ligados ao NCM na tabela oficial (por produto e por condição da operação)."""
+    por_codigo: dict[str, dict] = {}
+    for v in t.vinculos_do(ncm):
+        if not _vigente(v, data):
+            continue
+        if any(ncm.startswith(e["ncm"]) and _vigente(e, data) for e in v["excecoes"]):
+            continue
+        c = t.classif_id.get(v["classif_id"])
+        if not c or c["tributo"] != "IBSCBS" or not _vigente(c, data):
+            continue
+        x = por_codigo.setdefault(c["codigo"], {"c": c, "itens": [], "condicao": CONDICAO_OPERACAO.get(c["codigo"])})
+        if v.get("texto") and v["texto"] not in x["itens"]:
+            x["itens"].append(v["texto"])
+    tem_produto = any(not v["condicao"] for v in por_codigo.values())
+    for k in (condicionais or CONDICIONAIS_PADRAO):
+        if k["cclasstrib"] == "200036" and tem_produto:
+            continue  # in natura: só quando a tabela oficial não traz tratamento mais específico para o NCM
+        if any(ncm.startswith(p) for p in k["ncm_prefixos"]) and k["cclasstrib"] not in por_codigo:
+            c = _com_codigo(t, k["cclasstrib"], data)
+            if c:
+                por_codigo[k["cclasstrib"]] = {"c": c, "itens": [k["condicao"]], "condicao": None, "condicional": True}
+
+    # "ressalvados os produtos relacionados no Anexo I": o anexo específico prevalece sobre o genérico
+    anexos = {_romano(v["c"].get("anexo")) or _anexo_do_codigo(t, k, data): k for k, v in por_codigo.items()}
+    for k, v in list(por_codigo.items()):
+        for txt in v["itens"]:
+            for ax in _anexos_ressalvados(txt):
+                if ax in anexos and anexos[ax] != k:
+                    por_codigo.pop(k, None)
+                    break
+            if k not in por_codigo:
+                break
+
+    produto = {k: v for k, v in por_codigo.items() if not v["condicao"]}
+    # insumo agropecuário (Anexo IX) depende do uso; com outro tratamento de produto, vira condição da operação
+    if "200038" in produto and len(produto) > 1:
+        por_codigo["200038"]["condicao"] = ("Só quando vendido como insumo agropecuário ou aquícola (Anexo IX), "
+                                            "por exemplo semente para semeadura ou produto para ração.")
+        produto.pop("200038")
+    operacao = {k: v for k, v in por_codigo.items() if v["condicao"]}
+    return {"produto": produto, "operacao": operacao}
+
+
+def _romano(n) -> str | None:
+    """CLTR_ANEXO vem em algarismo arábico ("15"); o texto dos anexos usa romano ("XV")."""
+    if not n or not str(n).isdigit():
+        return None
+    n, out = int(n), ""
+    for v, s in ((40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+        while n >= v:
+            out, n = out + s, n - v
+    return out
+
+
+def _anexo_do_codigo(t: Tabela, codigo: str, data: str) -> str | None:
+    for v in t.vinculos:
+        c = t.classif_id.get(v["classif_id"])
+        if c and c["codigo"] == codigo and v.get("anexo"):
+            return v["anexo"]
+    return None
+
+
+def _anexos_ressalvados(texto: str) -> list[str]:
+    """Anexos citados numa ressalva do texto do anexo ("ressalvados os produtos relacionados nos Anexos I e XV")."""
+    import re
+    m = re.search(r"ressalvad\w*[^.;]*", texto or "", re.I)
+    if not m:
+        return []
+    trecho = m.group(0)
+    out = []
+    for g in re.finditer(r"Anexos?\s+((?:[IVXL]+)(?:\s*(?:,|e)\s*[IVXL]+)*)", trecho):
+        out += re.findall(r"[IVXL]+", g.group(1))
+    return out
+
+
+def imposto_seletivo(t: Tabela, ncm: str, data: str) -> dict | None:
+    ref = max(data, "2027-01-01")  # o IS começa em 2027
+    achados = [x for x in t.is_ncm if ncm.startswith(x["ncm"]) and _vigente(x, ref)]
+    vinc = []
+    for v in t.vinculos_do(ncm):
+        c = t.classif_id.get(v["classif_id"])
+        if c and c["tributo"] == "IS" and _vigente(v, ref):
+            vinc.append(c["descricao"])
+    if not achados and not vinc:
+        return None
+    aliq = next((x["valor"] for x in achados if x["valor"] is not None), None)
+    return {"sujeito": True, "aliquota": aliq, "a_partir_de": "2027",
+            "observacao": ("Alíquota de " + f"{aliq:g}%" if aliq is not None else
+                           "Produto sujeito ao Imposto Seletivo a partir de 2027; a alíquota ainda não foi fixada "
+                           "na base oficial (depende de lei ordinária).")}
+
+
+def _regra_descricao(base_regras, ncm: str, descricao: str) -> dict | None:
+    """Regras da base do programa que confirmam o código pela descrição do produto (ex.: fórmula infantil)."""
+    if not base_regras or not descricao:
+        return None
+    desc = norm(descricao)
+    for r in base_regras.ibs.get("regras", []):
+        if not any(ncm.startswith(p) for p in r["ncm_prefixos"]):
+            continue
+        if any(ncm.startswith(e) for e in r.get("excecoes", [])) or contem(desc, r.get("_excluir")):
+            continue
+        if r.get("_palavras") and contem(desc, r["_palavras"]):
+            return r
+    return None
+
+
+def _regra_provavel(base_regras, ncm: str, codigos: set) -> dict | None:
+    """Regra da base do programa que liga o NCM a um dos códigos sem exigir palavra (ex.: medicamento 3004 → 200032)."""
+    if not base_regras:
+        return None
+    for r in base_regras.ibs.get("regras", []):
+        if (r["cclasstrib"] in codigos and not r.get("_palavras")
+                and any(ncm.startswith(p) for p in r["ncm_prefixos"])
+                and not any(ncm.startswith(e) for e in r.get("excecoes", []))):
+            return r
+    return None
+
+
+def consultar(ncm: str, descricao: str = "", data: str | None = None, base_regras=None) -> dict:
+    """Tributação de IBS/CBS (e IS) de um NCM na data, com o grau de certeza e o que conferir."""
+    t = tabela()
+    data = data or date.today().isoformat()
+    ncm = so_digitos(ncm)
+    condicionais = None
+    if base_regras is not None:
+        condicionais = base_regras.ibs.get("condicionais") or None
+    res = {"ncm": ncm, "descricao_produto": descricao or "", "data": data, "tabela": t.versao,
+           "ncm_valido": t.ncm_vigente(ncm, data), "ncm_descricao": "", "caminho": t.caminho(ncm),
+           "sugestao": None, "situacao": "", "conferir": "", "alternativas": [], "operacao": [],
+           "imposto_seletivo": imposto_seletivo(t, ncm, data) if len(ncm) == 8 else None,
+           "sem_aliquota": t.aliquota_referencia("CBS", data) is None}
+    if ncm in t.ncm:
+        res["ncm_descricao"] = t.ncm[ncm][0].lstrip("- ").strip()
+    if not res["ncm_valido"]:
+        res["situacao"] = "NCM_INVALIDO"
+        res["conferir"] = ("NCM com 8 dígitos obrigatório." if len(ncm) != 8 else
+                           "NCM não existe ou não está vigente na data. Corrija o NCM antes de definir o cClassTrib.")
+        return res
+
+    cand = candidatos(t, ncm, data, condicionais)
+    integral = _resumo_classif(t, _com_codigo(t, "000001", data), data)
+    integral["cclasstrib"] = "000001"
+    res["operacao"] = [dict(_resumo_classif(t, v["c"], data), cclasstrib=k, condicao=v["condicao"],
+                            itens=v["itens"]) for k, v in sorted(cand["operacao"].items())]
+    prod = [dict(_resumo_classif(t, v["c"], data), cclasstrib=k, itens=v["itens"],
+                 condicional=bool(v.get("condicional"))) for k, v in sorted(cand["produto"].items())]
+
+    regra = _regra_descricao(base_regras, ncm, descricao)
+    if regra and regra["cclasstrib"] in {p["cclasstrib"] for p in prod} | {"000001"}:
+        escolhido = next((p for p in prod if p["cclasstrib"] == regra["cclasstrib"]), integral)
+        res.update(sugestao=escolhido, situacao="CERTO",
+                   conferir=f"Confirmado pela descrição do produto ({regra.get('grupo', '')}).")
+        res["alternativas"] = [p for p in prod + [integral] if p["cclasstrib"] != escolhido["cclasstrib"]]
+        return res
+
+    if not prod:
+        res.update(sugestao=integral, situacao="CERTO",
+                   conferir="Nenhuma redução, isenção ou alíquota zero da LC 214/2025 está ligada a este NCM na "
+                            "tabela oficial: tributação integral na venda comum.")
+        return res
+    if len(prod) == 1:
+        p = prod[0]
+        res.update(sugestao=p, situacao="CONFERIR",
+                   conferir="Vale se o produto for: " + "; ".join(p["itens"][:6]) +
+                            ". Se não for, use 000001 (tributação integral).")
+        res["alternativas"] = [integral]
+        return res
+    provavel = _regra_provavel(base_regras, ncm, {p["cclasstrib"] for p in prod})
+    if provavel:
+        escolhido = next(p for p in prod if p["cclasstrib"] == provavel["cclasstrib"])
+        outros = [p for p in prod if p is not escolhido]
+        res.update(sugestao=escolhido, situacao="CONFERIR",
+                   conferir=f"Mais provável para este NCM ({provavel.get('grupo', '')}). Confira se não é: " +
+                            " | ".join(f"{p['cclasstrib']}: {'; '.join(p['itens'][:2])}" for p in outros) + ".")
+        res["alternativas"] = outros + [integral]
+        return res
+    res.update(sugestao=None, situacao="AMBIGUO",
+               conferir="O NCM aparece em mais de um tratamento. Escolha pelo que o produto é: " +
+                        " | ".join(f"{p['cclasstrib']}: {'; '.join(p['itens'][:3])}" for p in prod) +
+                        ". Se não for nenhum deles, 000001.")
+    res["alternativas"] = prod + [integral]
+    return res
+
+
+def info() -> dict:
+    t = tabela()
+    return {"versao": t.versao, "data_versao": t.data_versao, "origem": t.origem, "ncms": sum(1 for c in t.ncm if len(c) == 8),
+            "cclasstrib": len(t.classif), "anos_com_aliquota": t.anos_com_aliquota(),
+            "fonte": t.d.get("fonte", "")}
+
+
+def _termos(lista):
+    return tuple(termo(x) for x in lista)

@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config, db, updater
+from .engine import consulta_lote, consulta_ncm
 from .engine.runner import executar_analise, gerar_cadastro, recalcular
 from .importador import importar
 from .reports.relatorios import gerar_excel, gerar_excel_cadastro, gerar_pdf
@@ -210,7 +211,7 @@ def selecionar(tipo: str = "arquivos"):
         else:
             ps = filedialog.askopenfilenames(
                 title="Escolha os arquivos SPED (.txt), XMLs, .zip ou a planilha de itens do DF-e (.xlsx)",
-                filetypes=[("Arquivos fiscais", "*.txt *.xml *.zip *.xlsx"), ("Todos", "*.*")])
+                filetypes=[("Arquivos fiscais", "*.txt *.xml *.zip *.xlsx *.xlsm *.csv"), ("Todos", "*.*")])
             resultado.extend(ps)
         root.destroy()
 
@@ -523,6 +524,66 @@ def baixar_relatorio(nome: str):
     if p.parent != pasta or not p.is_file():
         raise HTTPException(404, "Relatório não encontrado.")
     return FileResponse(p, filename=p.name)
+
+
+# ------------------------------------------------------------------------- consulta de NCM (IBS/CBS)
+@app.get("/api/ncm/tabela")
+def ncm_tabela():
+    return consulta_ncm.info()
+
+
+@app.get("/api/ncm/buscar")
+def ncm_buscar(q: str):
+    return consulta_ncm.tabela().buscar(q)
+
+
+@app.get("/api/ncm/consulta")
+def ncm_consulta(ncm: str, descricao: str = "", data: str | None = None, valor: str = ""):
+    r = consulta_ncm.consultar(ncm, descricao, data or None, carregar())
+    if valor and r.get("sugestao"):
+        t = consulta_ncm.tabela()
+        c = t.classificacao(r["sugestao"]["cclasstrib"], r["data"])
+        v = valor.replace(".", "").replace(",", ".") if "," in valor else valor
+        calc = consulta_ncm.calcular(t, dict(c, codigo=r["sugestao"]["cclasstrib"]), v, r["data"])
+        r["calculo"] = {"base": float(calc["base"]),
+                        "valores": {k: (None if x is None else float(x)) for k, x in calc["valores"].items()}}
+    return r
+
+
+@app.post("/api/ncm/lote")
+async def ncm_lote(files: list[UploadFile], data: str = ""):
+    destino = config.DATA_DIR / "uploads" / ("ncm-" + uuid.uuid4().hex[:8])
+    destino.mkdir(parents=True)
+    caminhos = []
+    for f in files:
+        nome = Path(f.filename or "arquivo").name
+        with (destino / nome).open("wb") as out:
+            while chunk := await f.read(1024 * 1024):
+                out.write(chunk)
+        caminhos.append(destino / nome)
+    return {"job": _job(lambda progress: consulta_lote.processar(caminhos, data or None, progress))}
+
+
+@app.post("/api/ncm/lote/caminhos")
+def ncm_lote_caminhos(body: Caminhos, data: str = ""):
+    paths = [Path(p) for p in body.caminhos if p]
+    faltando = [str(p) for p in paths if not p.exists()]
+    if faltando:
+        raise HTTPException(400, f"Não encontrado: {', '.join(faltando)}")
+    return {"job": _job(lambda progress: consulta_lote.processar(paths, data or None, progress))}
+
+
+class Nome(BaseModel):
+    nome: str
+
+
+@app.post("/api/relatorios/abrir")
+def abrir_relatorio_nome(body: Nome):
+    pasta = (config.DATA_DIR / "relatorios").resolve()
+    p = (pasta / body.nome).resolve()
+    if p.parent != pasta or not p.is_file():
+        raise HTTPException(404, "Relatório não encontrado.")
+    return _abrir(p)
 
 
 @app.exception_handler(Exception)

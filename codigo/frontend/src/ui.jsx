@@ -18,6 +18,7 @@ export function Icon({ name, className = 'h-4 w-4' }) {
     x: 'M6 6l12 12M18 6L6 18',
     alerta: 'M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z',
     play: 'M7 4l13 8-13 8z',
+    busca: 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5',
   }[name]
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8"

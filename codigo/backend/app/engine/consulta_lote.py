@@ -1,0 +1,419 @@
+"""Consulta em lote: tributação de IBS/CBS de todos os produtos de uma planilha ou de XMLs de NF-e/NFC-e.
+
+Nos XMLs, cada item é recalculado como a Calculadora da Receita calcula (mesma regra da apuração assistida) e
+comparado com o que saiu na nota: o valor com o cClassTrib que a nota usou e o valor com o cClassTrib correto.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from .. import config
+from ..parsers.nfe_xml import _strip_ns, iter_xml_sources
+from ..rules.loader import carregar
+from .comum import norm
+from .consulta_ncm import arred2, calcular, consultar, so_digitos, tabela
+
+SITUACAO = {"CERTO": "Certo", "CONFERIR": "Conferir descrição", "AMBIGUO": "Escolher entre opções",
+            "NCM_INVALIDO": "NCM inválido"}
+
+
+# ------------------------------------------------------------------------------------------- leitura
+def _num(v) -> Decimal | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float, Decimal)):
+        return Decimal(str(v))
+    s = str(v).strip().replace("R$", "").replace(" ", "")
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return Decimal(s)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+COLUNAS = {
+    "ncm": ("NCM", "CLASSIFICACAO FISCAL", "COD NCM", "CODIGO NCM"),
+    "codigo": ("CODIGO", "COD", "CPROD", "SKU", "REFERENCIA", "COD PRODUTO", "CODIGO DO PRODUTO", "ID"),
+    "descricao": ("DESCRICAO", "PRODUTO", "XPROD", "NOME", "DESCRICAO DO PRODUTO", "ITEM", "MERCADORIA"),
+    "cclasstrib": ("CCLASSTRIB", "CLASSTRIB", "CLASSIFICACAO TRIBUTARIA", "CCLASS"),
+    "valor": ("VALOR", "PRECO", "VPROD", "BASE", "VALOR TOTAL", "PRECO DE VENDA", "VALOR UNITARIO"),
+}
+
+
+def _mapear(cab: list) -> dict:
+    nomes = [norm(str(c or "")) for c in cab]
+    m = {}
+    for campo, alvos in COLUNAS.items():
+        for i, n in enumerate(nomes):
+            if i in m.values() or not n:
+                continue
+            if campo == "ncm" and "NCM" in n.split():
+                m[campo] = i
+                break
+            if n in alvos or (campo != "codigo" and any(n.startswith(a) for a in alvos)):
+                m[campo] = i
+                break
+    return m
+
+
+def _linhas_planilha(path: Path) -> list[list]:
+    if path.suffix.lower() in (".xlsx", ".xlsm"):
+        import openpyxl
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        ws = wb.worksheets[0]
+        linhas = [list(r) for r in ws.iter_rows(values_only=True)]
+        wb.close()
+        return linhas
+    bruto = path.read_bytes()
+    for enc in ("utf-8-sig", "latin-1"):
+        try:
+            texto = bruto.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    dialeto = csv.Sniffer().sniff(texto[:5000], delimiters=";,\t|") if texto.strip() else csv.excel
+    return [r for r in csv.reader(io.StringIO(texto), dialeto)]
+
+
+def ler_planilha(path: Path) -> list[dict]:
+    linhas = _linhas_planilha(path)
+    mapa, ini = {}, 0
+    for i, r in enumerate(linhas[:15]):
+        m = _mapear(r)
+        if "ncm" in m:
+            mapa, ini = m, i + 1
+            break
+    if "ncm" not in mapa:  # sem cabeçalho: a coluna com mais códigos de 8 dígitos é o NCM
+        cont = Counter()
+        for r in linhas[:200]:
+            for j, v in enumerate(r):
+                if len(so_digitos(v)) == 8 and str(v).replace(".", "").strip().isdigit():
+                    cont[j] += 1
+        if not cont:
+            raise ValueError(f"{path.name}: não achei a coluna de NCM. Ponha um cabeçalho \"NCM\" na planilha.")
+        mapa = {"ncm": cont.most_common(1)[0][0]}
+        textos = Counter(j for r in linhas[:200] for j, v in enumerate(r)
+                         if isinstance(v, str) and len(v) > 8 and not so_digitos(v) == v.strip())
+        if textos:
+            mapa["descricao"] = textos.most_common(1)[0][0]
+    out = []
+    for r in linhas[ini:]:
+        g = lambda k: (r[mapa[k]] if k in mapa and mapa[k] < len(r) else None)  # noqa: E731
+        ncm = so_digitos(g("ncm"))
+        if not ncm and not g("descricao"):
+            continue
+        if len(ncm) == 7:  # Excel tira o zero à esquerda (ex.: 2013000 = 0201.30.00)
+            ncm = "0" + ncm
+        out.append({"origem": path.name, "codigo": str(g("codigo") or "").strip(),
+                    "descricao": str(g("descricao") or "").strip(), "ncm": ncm,
+                    "cclasstrib_atual": so_digitos(g("cclasstrib")), "valor": _num(g("valor"))})
+    return out
+
+
+def _t(el, path):
+    x = el.find(path) if el is not None else None
+    return (x.text or "").strip() if x is not None and x.text else ""
+
+
+def ler_xmls(paths: list[Path]) -> tuple[list[dict], int]:
+    itens, notas = [], 0
+    for nome, dados in iter_xml_sources(paths):
+        try:
+            root = _strip_ns(ET.fromstring(dados))
+        except ET.ParseError:
+            continue
+        inf = root.find(".//infNFe")
+        if inf is None:
+            continue
+        ide, emit = inf.find("ide"), inf.find("emit")
+        notas += 1
+        dt = (_t(ide, "dhEmi") or _t(ide, "dEmi"))[:10] or date.today().isoformat()
+        for det in inf.findall("det"):
+            prod, ibs = det.find("prod"), det.find("imposto/IBSCBS")
+            g = ibs.find("gIBSCBS") if ibs is not None else None
+            v = lambda p: _num(_t(g, p))  # noqa: E731
+            itens.append({
+                "origem": nome, "codigo": _t(prod, "cProd"), "descricao": _t(prod, "xProd"),
+                "ncm": so_digitos(_t(prod, "NCM")), "data": dt, "nota": _t(ide, "nNF"), "modelo": _t(ide, "mod"),
+                "saida": _t(ide, "tpNF") != "0", "item": det.get("nItem"),
+                "emitente": so_digitos(_t(emit, "CNPJ") or _t(emit, "CPF")), "nome_emitente": _t(emit, "xNome"),
+                "valor": (_num(_t(prod, "vProd")) or Decimal(0)) - (_num(_t(prod, "vDesc")) or Decimal(0)),
+                "tem_ibscbs": ibs is not None, "cst_nota": _t(ibs, "CST"), "cclasstrib_atual": _t(ibs, "cClassTrib"),
+                "vbc": v("vBC"), "vcbs": v("gCBS/vCBS"), "vibs_uf": v("gIBSUF/vIBSUF"), "vibs_mun": v("gIBSMun/vIBSMun"),
+            })
+    return itens, notas
+
+
+# ------------------------------------------------------------------------------------------ consulta
+def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> dict:
+    progress = progress or (lambda *_: None)
+    base_regras = carregar()
+    t = tabela()
+    planilhas = [p for p in paths if p.suffix.lower() in (".xlsx", ".xlsm", ".csv", ".txt")]
+    xmls = [p for p in paths if p not in planilhas]
+    progress("Lendo os arquivos", 0.05)
+    itens, notas = (ler_xmls(xmls) if xmls else ([], 0))
+    for p in planilhas:
+        itens += ler_planilha(p)
+    if not itens:
+        raise ValueError("Nenhum produto encontrado. Mande uma planilha com a coluna NCM ou os XMLs das notas.")
+
+    hoje = data_ref or date.today().isoformat()
+    cache: dict = {}
+
+    def consulta(ncm, desc, data):
+        k = (ncm, norm(desc), data)
+        if k not in cache:
+            cache[k] = consultar(ncm, desc, data, base_regras)
+        return cache[k]
+
+    produtos: dict = {}
+    divergentes = []
+    total = len(itens)
+    for i, it in enumerate(itens):
+        if i % 500 == 0:
+            progress("Consultando a tabela oficial", 0.1 + 0.8 * i / total)
+        data = it.get("data") if (it.get("data") and not data_ref) else hoje
+        r = consulta(it["ncm"], it["descricao"], data)
+        chave = (it.get("emitente", ""), it["codigo"] or norm(it["descricao"]), it["ncm"])
+        p = produtos.get(chave)
+        if p is None:
+            p = produtos[chave] = {"r": r, "codigo": it["codigo"], "descricao": it["descricao"], "ncm": it["ncm"],
+                                   "emitente": it.get("nome_emitente", ""), "usados": Counter(), "itens": 0,
+                                   "base": Decimal(0), "nota": Decimal(0), "calc_nota": Decimal(0),
+                                   "calc_certo": Decimal(0), "sem_grupo": 0, "valor": it.get("valor")}
+        p["itens"] += 1
+        if it.get("cclasstrib_atual"):
+            p["usados"][it["cclasstrib_atual"]] += 1
+        if "tem_ibscbs" not in it:
+            continue
+        if not it["tem_ibscbs"]:
+            p["sem_grupo"] += 1
+            continue
+        # recálculo do item como a Calculadora (e a apuração assistida) faz
+        bc = it["vbc"] if it["vbc"] is not None else it["valor"]
+        declarado = sum((x or Decimal(0)) for x in (it["vcbs"], it["vibs_uf"], it["vibs_mun"]))
+        c_nota = t.classificacao(it["cclasstrib_atual"], data) if it["cclasstrib_atual"] else None
+        calc_nota = _soma(calcular(t, dict(c_nota, codigo=it["cclasstrib_atual"]), bc, data)) if c_nota else None
+        cod_certo = (r["sugestao"] or {}).get("cclasstrib")
+        if not cod_certo and it["cclasstrib_atual"] in {a["cclasstrib"] for a in r["alternativas"]}:
+            cod_certo = it["cclasstrib_atual"]  # ambíguo, mas a nota usou uma das opções válidas
+        c_certo = t.classificacao(cod_certo, data) if cod_certo else None
+        calc_certo = _soma(calcular(t, dict(c_certo, codigo=cod_certo), bc, data)) if c_certo else None
+        p["base"] += arred2(bc or 0)
+        p["nota"] += declarado
+        p["calc_nota"] += calc_nota or Decimal(0)
+        p["calc_certo"] += calc_certo if calc_certo is not None else (calc_nota or Decimal(0))
+        dif_calc = (calc_nota - declarado) if calc_nota is not None else None
+        dif_cad = (calc_certo - calc_nota) if (calc_certo is not None and calc_nota is not None) else None
+        if (dif_calc and abs(dif_calc) >= Decimal("0.01")) or (dif_cad and abs(dif_cad) >= Decimal("0.01")) \
+                or (cod_certo and it["cclasstrib_atual"] != cod_certo):
+            divergentes.append({**it, "cclasstrib_certo": cod_certo or "", "declarado": declarado,
+                                "calc_nota": calc_nota, "calc_certo": calc_certo, "dif_calc": dif_calc,
+                                "dif_cad": dif_cad})
+    progress("Montando a planilha", 0.92)
+    linhas = sorted(produtos.values(), key=lambda p: (_ordem(p["r"]["situacao"]), p["ncm"], p["descricao"]))
+    tem_xml = bool(xmls)
+    arquivo = gerar_excel(linhas, divergentes, tem_xml, notas, hoje if data_ref else None)
+    resumo = Counter(p["r"]["situacao"] for p in linhas)
+    progress("Concluído", 1.0)
+    return {
+        "arquivo": arquivo.name, "produtos": len(linhas), "itens": total, "notas": notas,
+        "por_situacao": {SITUACAO[k]: v for k, v in resumo.items()},
+        "divergentes": len(divergentes), "tabela": f"{t.versao} de {_br(t.data_versao)}",
+        "linhas": [_linha_json(p) for p in linhas[:300]],
+        "diferenca_total": float(sum(p["calc_certo"] - p["nota"] for p in linhas)) if tem_xml else None,
+    }
+
+
+def _soma(calc: dict) -> Decimal | None:
+    vals = [v for v in calc["valores"].values() if v is not None]
+    return sum(vals, Decimal(0)) if vals else None
+
+
+def _ordem(s):
+    return {"NCM_INVALIDO": 0, "AMBIGUO": 1, "CONFERIR": 2, "CERTO": 3}.get(s, 9)
+
+
+def _br(d):
+    return f"{d[8:10]}/{d[5:7]}/{d[:4]}" if d and len(d) >= 10 else d
+
+
+def _linha_json(p):
+    r, s = p["r"], p["r"]["sugestao"] or {}
+    usado = p["usados"].most_common(1)[0][0] if p["usados"] else ""
+    return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
+            "cclasstrib": s.get("cclasstrib", ""), "cst": s.get("cst", ""), "reducao": s.get("reducao_cbs"),
+            "usado": usado, "confere": (not usado) or usado == s.get("cclasstrib"), "conferir": r["conferir"]}
+
+
+# ------------------------------------------------------------------------------------------- Excel
+def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | None) -> Path:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    from ..reports.relatorios import GOLD, NAVY, _livre  # noqa: F401
+    t = tabela()
+    wb = Workbook()
+    head, fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=NAVY)
+    cores = {"Certo": "E8F5E9", "Conferir descrição": "FFF8E1", "Escolher entre opções": "FDECEA",
+             "NCM inválido": "F8D7DA"}
+
+    def cabecalho(ws, cols, widths):
+        ws.append(cols)
+        for i, w in enumerate(widths, 1):
+            c = ws.cell(row=ws.max_row, column=i)
+            c.font, c.fill = head, fill
+            c.alignment = Alignment(vertical="center", wrap_text=True)
+            ws.column_dimensions[get_column_letter(i)].width = w
+        ws.row_dimensions[ws.max_row].height = 32
+        ws.freeze_panes = f"D{ws.max_row + 1}"
+
+    # Resumo
+    ws = wb.active
+    ws.title = "Resumo"
+    ws.column_dimensions["A"].width = 46
+    ws.column_dimensions["B"].width = 90
+    ws["A1"] = "Tributação de IBS, CBS e Imposto Seletivo por produto"
+    ws["A1"].font = Font(bold=True, size=15, color=NAVY)
+    sit = Counter(SITUACAO[p["r"]["situacao"]] for p in linhas)
+    info = [
+        ("Produtos analisados", len(linhas)),
+        ("Notas lidas", notas if tem_xml else "—"),
+        ("Data de referência", _br(data_ref) if data_ref else ("data de emissão de cada nota" if tem_xml else
+                                                              _br(date.today().isoformat()))),
+        ("Tabela oficial", f"Calculadora de Tributos da Receita Federal, base {t.versao} de {_br(t.data_versao)} "
+                           "(Portaria Cotec nº 342/2026)"),
+        ("", ""),
+    ] + [(k, sit.get(k, 0)) for k in SITUACAO.values()]
+    if tem_xml:
+        nota = sum(p["nota"] for p in linhas)
+        calc_n = sum(p["calc_nota"] for p in linhas)
+        calc_c = sum(p["calc_certo"] for p in linhas)
+        info += [("", ""), ("CBS + IBS destacados nas notas", float(nota)),
+                 ("CBS + IBS refeitos com o cClassTrib da nota", float(calc_n)),
+                 ("CBS + IBS refeitos com o cClassTrib correto", float(calc_c)),
+                 ("Diferença (correto − destacado)", float(calc_c - nota)),
+                 ("Itens com diferença", len(divergentes))]
+    for i, (k, v) in enumerate(info, 3):
+        ws.cell(row=i, column=1, value=k).font = Font(bold=bool(k))
+        c = ws.cell(row=i, column=2, value=v)
+        if isinstance(v, float):
+            c.number_format = 'R$ #,##0.00;[Red]-R$ #,##0.00'
+        c.alignment = Alignment(horizontal="left", wrap_text=True)
+    r = ws.max_row + 2
+    ws.cell(row=r, column=1, value="Como ler").font = Font(bold=True, color=NAVY, size=12)
+    textos = [
+        ("Certo", "O NCM não tem tratamento diferenciado na LC 214/2025 (tributação integral, 000001) ou a descrição "
+                  "do produto confirmou o código."),
+        ("Conferir descrição", "O NCM tem um tratamento diferenciado, mas ele vale só para o produto descrito na "
+                               "coluna \"O que conferir\". Se o produto não for aquele, use 000001."),
+        ("Escolher entre opções", "O mesmo NCM aparece em mais de um tratamento. A escolha depende do que o "
+                                  "produto é (coluna \"Outras possibilidades\")."),
+        ("NCM inválido", "O NCM não existe ou não está vigente. Sem NCM válido a nota é rejeitada."),
+        ("Cálculo", "Mesma regra da Calculadora da Receita, usada pela apuração assistida: alíquota efetiva = "
+                    "alíquota × (1 − redução), com 4 casas; base com 2 casas; tributo = base × alíquota efetiva, "
+                    "com 2 casas; arredondamento meio-par (ABNT NBR 5891), item a item."),
+        ("Alíquotas", "A base oficial traz as alíquotas de " + ", ".join(t.anos_com_aliquota()) + " (CBS 0,9% e "
+                      "IBS 0,1%, fase de teste). As de 2027 em diante ainda não foram publicadas na Calculadora; "
+                      "a redução de cada código já vale."),
+        ("Venda a órgão público", "Códigos que dependem de quem compra (administração pública, produtor rural "
+                                  "contribuinte) aparecem à parte e não são sugeridos para a venda comum."),
+        ("Responsabilidade", "Recomendação técnica com o fundamento legal de cada código. A alteração do cadastro é "
+                             "feita e conferida no sistema da empresa."),
+    ]
+    for k, v in textos:
+        r += 1
+        ws.cell(row=r, column=1, value=k).font = Font(bold=True)
+        c = ws.cell(row=r, column=2, value=v)
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        ws.row_dimensions[r].height = 30 if len(v) < 110 else 45
+
+    # Tributação por produto
+    ws = wb.create_sheet("Tributação por produto")
+    cols = ["Código", "Descrição", "NCM", "Descrição oficial do NCM", "Situação", "cClassTrib", "CST IBS/CBS",
+            "Tratamento", "Redução CBS (%)", "Redução IBS (%)", "Alíq. efetiva CBS (%)", "Alíq. efetiva IBS UF (%)",
+            "Alíq. efetiva IBS Mun. (%)", "O que conferir", "Outras possibilidades", "Venda a órgão público e outras "
+            "operações", "Imposto Seletivo (2027)", "Fundamento legal"]
+    larg = [14, 40, 11, 34, 16, 11, 9, 34, 10, 10, 10, 10, 10, 60, 48, 40, 26, 22]
+    if tem_xml:
+        cols += ["cClassTrib usado nas notas", "Confere?", "Itens", "Base (R$)", "CBS+IBS na nota",
+                 "CBS+IBS refeito (cClassTrib da nota)", "CBS+IBS refeito (correto)", "Diferença"]
+        larg += [14, 10, 8, 14, 14, 16, 16, 14]
+    cabecalho(ws, cols, larg)
+    preench = {k: PatternFill("solid", fgColor=v) for k, v in cores.items()}
+    quebra = Alignment(wrap_text=True, vertical="top")
+    vermelho = Font(bold=True, color="B42318")
+    row = 1
+    for p in linhas:
+        r, s = p["r"], p["r"]["sugestao"] or {}
+        alt = " | ".join(f"{a['cclasstrib']} ({_red(a)}): {'; '.join(a.get('itens', [])[:2]) or a['descricao']}"
+                         for a in r["alternativas"])
+        op = " | ".join(f"{a['cclasstrib']} ({_red(a)}): {a['condicao']}" for a in r["operacao"])
+        is_ = r["imposto_seletivo"]
+        linha = [p["codigo"], p["descricao"], _fmt_ncm(r["ncm"]), r["ncm_descricao"], SITUACAO[r["situacao"]],
+                 s.get("cclasstrib", ""), s.get("cst", ""), s.get("descricao", ""), s.get("reducao_cbs"),
+                 s.get("reducao_ibs"), s.get("aliquota_cbs"), s.get("aliquota_ibs_uf"), s.get("aliquota_ibs_mun"),
+                 r["conferir"], alt, op, (is_["observacao"] if is_ else ""),
+                 (s["fundamento"] if s.get("fundamento", "").startswith("LC") else f"LC 214/2025, {s['fundamento']}")
+                 if s.get("fundamento") else ""]
+        if tem_xml:
+            usado = ", ".join(f"{k} ({v})" if len(p["usados"]) > 1 else k for k, v in p["usados"].most_common())
+            ok = "—" if not p["usados"] or not s else ("Sim" if set(p["usados"]) == {s.get("cclasstrib")} else "Não")
+            if p["sem_grupo"] and not p["usados"]:
+                usado = "sem grupo IBS/CBS"
+            linha += [usado, ok, p["itens"], float(p["base"]), float(p["nota"]), float(p["calc_nota"]),
+                      float(p["calc_certo"]), float(p["calc_certo"] - p["nota"])]
+        ws.append(linha)
+        row += 1
+        ws.cell(row=row, column=5).fill = preench[SITUACAO[r["situacao"]]]
+        if tem_xml and linha[19] == "Não":
+            ws.cell(row=row, column=20).font = vermelho
+        for c in range(14, 17):
+            ws.cell(row=row, column=c).alignment = quebra
+        if tem_xml:
+            for c in range(22, 27):
+                ws.cell(row=row, column=c).number_format = '#,##0.00;[Red]-#,##0.00'
+    ws.auto_filter.ref = ws.dimensions
+
+    if tem_xml:
+        ws = wb.create_sheet("Itens com diferença")
+        cabecalho(ws, ["Nota", "Modelo", "Emissão", "Item", "Código", "Descrição", "NCM", "cClassTrib na nota",
+                       "cClassTrib correto", "Base (vBC)", "CBS+IBS na nota", "Refeito (cClassTrib da nota)",
+                       "Diferença de cálculo", "Refeito (correto)", "Diferença do cadastro", "Arquivo"],
+                  [10, 7, 11, 6, 14, 40, 11, 12, 12, 12, 12, 14, 12, 12, 12, 30])
+        row = 1
+        for d in divergentes[:100000]:
+            ws.append([d["nota"], d["modelo"], _br(d["data"]), d["item"], d["codigo"], d["descricao"],
+                       _fmt_ncm(d["ncm"]), d["cclasstrib_atual"], d["cclasstrib_certo"], _f(d["vbc"] or d["valor"]),
+                       _f(d["declarado"]), _f(d["calc_nota"]), _f(d["dif_calc"]), _f(d["calc_certo"]),
+                       _f(d["dif_cad"]), d["origem"]])
+            row += 1
+            for c in range(10, 16):
+                ws.cell(row=row, column=c).number_format = '#,##0.00;[Red]-#,##0.00'
+        ws.auto_filter.ref = ws.dimensions
+
+    out = _livre(config.DATA_DIR / "relatorios" / f"Tributacao_IBS_CBS_{date.today().strftime('%Y-%m-%d')}.xlsx")
+    wb.save(out)
+    return out
+
+
+def _f(v):
+    return None if v is None else float(v)
+
+
+def _red(a):
+    r = a.get("reducao_cbs") or 0
+    return "integral" if not r else ("alíquota zero" if r >= 100 else f"redução de {r:g}%")
+
+
+def _fmt_ncm(n):
+    return f"{n[:4]}.{n[4:6]}.{n[6:]}" if len(n or "") == 8 else (n or "")

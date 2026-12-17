@@ -92,6 +92,28 @@ def atualizar_regras(con, url: str) -> str:
     return data["versao"]
 
 
+def atualizar_tabela_rfb(con) -> str:
+    """Baixa as tabelas da Calculadora de Tributos da Receita quando o pacote de regras aponta versão nova."""
+    from .engine import consulta_ncm
+    atual = consulta_ncm.tabela()
+    try:
+        regras = json.loads(config.RULES_LOCAL.read_text(encoding="utf-8")) if config.RULES_LOCAL.exists() else {}
+    except json.JSONDecodeError:
+        regras = {}
+    alvo = regras.get("tabela_rfb") or {}
+    if not alvo or (alvo.get("data_versao", ""), alvo.get("versao", "")) <= (atual.data_versao, atual.versao):
+        return atual.versao
+    dados = json.loads(_get(config.URL_TABELA_RFB, timeout=120).decode("utf-8"))
+    if len(dados.get("ncm", {})) < 5000 or not dados.get("classificacoes"):
+        raise ValueError("tabela da Calculadora incompleta")
+    consulta_ncm.TABELA_LOCAL.write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")),
+                                         encoding="utf-8")
+    consulta_ncm.tabela.cache_clear()
+    _log(con, "Tabela da Calculadora da Receita", "ALTERADA",
+         f"Base {dados['versao']} de {dados['data_versao']} instalada.")
+    return dados["versao"]
+
+
 URL_NCM = "https://portalunico.siscomex.gov.br/classif/api/publico/nomenclatura/download/json?perfil=PUBLICO"
 
 
@@ -248,6 +270,10 @@ def atualizar_tudo() -> dict:
             except Exception as e:
                 _log(con, nome, "ERRO", str(e))
                 resultado["erros"].append(f"{nome}: {e}")
+        try:  # tabelas da Calculadora da Receita (consulta de NCM)
+            resultado["tabela_rfb"] = atualizar_tabela_rfb(con)
+        except Exception as e:
+            _log(con, "Tabela da Calculadora da Receita", "AVISO", str(e)[:200])
         try:  # tabela NCM: complemento; falha não marca a atualização como erro
             resultado["ncm"] = atualizar_ncm(con)
         except Exception as e:
