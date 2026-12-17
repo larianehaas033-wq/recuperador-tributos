@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import auth, config, db, rede, updater
-from .engine import catalogo, consulta_lote, consulta_ncm
+from .engine import catalogo, consulta_lote, consulta_ncm, precificacao
 from .engine.runner import executar_analise, gerar_cadastro, recalcular
 from .importador import importar
 from .reports.relatorios import gerar_excel, gerar_excel_cadastro, gerar_pdf
@@ -33,7 +33,7 @@ PUBLICAS = {"/api/auth/estado", "/api/auth/login", "/api/auth/logout"}
 # só o administrador
 ADMIN = [("POST", "/api/configuracoes"), ("POST", "/api/agendar-atualizacao"), ("POST", "/api/atualizar-programa"),
          ("POST", "/api/reiniciar"), ("POST", "/api/fontes/revisada"), ("DELETE", "/api/empresas/"),
-         ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("DELETE", "/api/ncm/correcoes/"), ("*", "/api/usuarios"), ("*", "/api/rede/")]
+         ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("DELETE", "/api/ncm/correcoes/"), ("DELETE", "/api/precificacao/clientes/"), ("*", "/api/usuarios"), ("*", "/api/rede/")]
 # mexem em pastas ou programas do computador onde o Recuperador roda: só nele mesmo
 SO_LOCAL = ["/api/selecionar", "/api/importar", "/api/ncm/lote/caminhos", "/api/abrir-pasta", "/api/rede/ativar",
             "/api/rede/desativar"]
@@ -749,6 +749,78 @@ def ncm_correcoes_excluir(item_id: int):
     from .engine import correcoes
     correcoes.excluir(item_id)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------------- precificação
+@app.get("/api/precificacao/clientes")
+def prec_clientes():
+    return {"clientes": precificacao.clientes(), "regimes": precificacao.REGIMES}
+
+
+@app.post("/api/precificacao/clientes")
+def prec_salvar_cliente(body: dict):
+    try:
+        return precificacao.salvar_cliente(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/precificacao/clientes/{cid}")
+def prec_excluir_cliente(cid: int):
+    precificacao.excluir_cliente(cid)
+    return {"ok": True}
+
+
+class PrecItem(BaseModel):
+    cliente_id: int
+    item: dict
+    margem: float | None = None
+
+
+@app.post("/api/precificacao/calcular")
+def prec_calcular(body: PrecItem):
+    c = precificacao.cliente(body.cliente_id)
+    if not c:
+        raise HTTPException(404, "Cliente não encontrado.")
+    try:
+        return precificacao.calcular(c, body.item, body.margem)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/precificacao/entradas")
+async def prec_entradas(files: list[UploadFile], cliente_id: int | None = None):
+    destino = config.DATA_DIR / "uploads" / ("prec-" + uuid.uuid4().hex[:8])
+    destino.mkdir(parents=True)
+    caminhos = []
+    for f in files:
+        nome = Path(f.filename or "arquivo").name
+        with (destino / nome).open("wb") as out:
+            while chunk := await f.read(1024 * 1024):
+                out.write(chunk)
+        caminhos.append(destino / nome)
+    try:
+        r = precificacao.precificar_entradas(caminhos, cliente_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    r["pasta"] = destino.name
+    return r
+
+
+class PrecPasta(BaseModel):
+    pasta: str
+    cliente_id: int
+
+
+@app.post("/api/precificacao/entradas/recalcular")
+def prec_recalcular(body: PrecPasta):
+    pasta = (config.DATA_DIR / "uploads" / "".join(c for c in body.pasta if c.isalnum() or c == "-")).resolve()
+    if not pasta.is_dir():
+        raise HTTPException(404, "Arquivos não encontrados. Envie as notas de novo.")
+    try:
+        return dict(precificacao.precificar_entradas(sorted(pasta.iterdir()), body.cliente_id), pasta=pasta.name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 class SalvarCatalogo(BaseModel):

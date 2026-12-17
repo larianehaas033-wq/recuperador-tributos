@@ -1,11 +1,13 @@
 {
-  "versao": "1.7.1",
+  "versao": "1.8.0",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.7.1.zip",
-  "sha256": "7592be0b827cd50dd15fd429fd1fa501d21c8f128c6855ce1bea89a463ab02aa",
+  "pacote": "atualizacoes/sistema-1.8.0.zip",
+  "sha256": "178a657068f0b0933b3108e0d675afa22673a59e8b45438592633db0deb030b9",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.4",
   "notas": [
-    "Planilha para o cliente: produto já enviado não entra de novo, a não ser que uma nota emitida depois do envio volte a sair com o cadastro errado (aí entra com a observação 'já enviado em')"
+    "Precificação: preço de venda sugerido a partir da nota de entrada (XML) ou do custo digitado, com os impostos de 2027 (CBS 10,4% e IBS 0,1% por fora) e o que fica a pagar depois da venda",
+    "Regime escolhido por cliente: Simples (IBS/CBS no DAS), Simples híbrido, Lucro Presumido ou Lucro Real",
+    "Aba de margens por cliente e grupo de produto (pelo começo do NCM), com comissão, taxa de cartão e ICMS por grupo"
   ]
 }

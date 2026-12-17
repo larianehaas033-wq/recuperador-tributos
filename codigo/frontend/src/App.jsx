@@ -7,6 +7,7 @@ import Empresa from './pages/Empresa'
 import Analise from './pages/Analise'
 import BaseLegal from './pages/BaseLegal'
 import ConsultaNcm from './pages/ConsultaNcm'
+import Precificacao from './pages/Precificacao'
 import Login from './pages/Login'
 import { TrocarSenha } from './pages/Acesso'
 import Configuracoes from './pages/Configuracoes'
@@ -131,6 +132,7 @@ function Principal({ sessao }) {
     ['painel', 'Painel', 'painel'],
     ['importar', 'Importar arquivos', 'importar'],
     ['ncm', 'Consulta de NCM', 'busca'],
+    ['preco', 'Precificação', 'preco'],
     ['base', 'Base legal e atualizações', 'lei'],
     ['config', 'Configurações', 'config'],
   ]
@@ -142,6 +144,7 @@ function Principal({ sessao }) {
   let pagina
   const remoto = !sessao.local
   if (rota.view === 'importar') pagina = <Importar ir={ir} remoto={remoto} />
+  else if (rota.view === 'preco') pagina = <Precificacao remoto={remoto} />
   else if (rota.view === 'ncm') pagina = <ConsultaNcm remoto={remoto} admin={admin} />
   else if (rota.view === 'empresa') pagina = <Empresa id={rota.id} ir={ir} />
   else if (rota.view === 'analise') pagina = <Analise id={rota.id} ir={ir} status={status} />

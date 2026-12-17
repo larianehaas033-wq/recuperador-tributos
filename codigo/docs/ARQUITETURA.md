@@ -164,3 +164,9 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
   consulta o produto vem como Certo/confirmado. "Gerar planilha para o cliente" monta o que muda no cadastro (NCM,
   cClassTrib e CST, base legal) e a mensagem pronta. Aviso de NCM que não combina com a descrição pelo dicionário
   `sinonimos_ncm`. O XML da nota nunca é alterado (assinatura digital e cópia da SEFAZ).
+- 1.8.0: Precificação (`engine/precificacao.py`, tabelas `prec_clientes` e `prec_grupos`). Custo da nota de entrada
+  (XML: vProd − desconto + frete, seguro, outras, IPI e ICMS-ST; créditos de ICMS e de IBS/CBS) ou digitado; preço
+  pelo markup sobre o preço de venda (ICMS, DAS, IRPJ/CSLL presumidos, comissão, cartão e margem); IBS e CBS de 2027
+  por fora sobre (preço − ICMS) com a redução do cClassTrib do produto (correção confirmada do cliente ou sugestão
+  da tabela oficial). Regimes: Simples (IBS/CBS no DAS; CBS/IBS da compra viram custo), Simples híbrido, Presumido e
+  Real (IRPJ/CSLL estimados sobre o lucro). Margem por cliente e grupo de produto (prefixo de NCM mais específico).

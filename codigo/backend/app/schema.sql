@@ -328,3 +328,30 @@ CREATE TABLE IF NOT EXISTS correcoes_produtos (
     enviado_em    TEXT,                      -- quando foi para o cliente na planilha de correção
     UNIQUE (cnpj, desc_norm, ncm_informado)
 );
+
+-- Precificação: clientes (regime e percentuais) e grupos de produto com margem
+CREATE TABLE IF NOT EXISTS prec_clientes (
+    id              INTEGER PRIMARY KEY,
+    cnpj            TEXT UNIQUE,
+    nome            TEXT NOT NULL,
+    uf              TEXT DEFAULT 'SC',
+    regime          TEXT NOT NULL DEFAULT 'SIMPLES',   -- SIMPLES, SIMPLES_HIBRIDO, PRESUMIDO, REAL
+    aliq_das        REAL DEFAULT 0,                   -- alíquota efetiva do DAS (%)
+    parte_icms_das  REAL DEFAULT 33.5,                -- parcela do ICMS dentro do DAS (%), tirada quando há ST
+    icms_interno    REAL DEFAULT 17,
+    irpj_csll       REAL DEFAULT 2.28,                -- Presumido: % sobre a receita
+    ir_real         REAL DEFAULT 34,                  -- Real: % sobre o lucro (estimativa)
+    comissao        REAL DEFAULT 0,
+    cartao          REAL DEFAULT 0,
+    margem_padrao   REAL DEFAULT 30,
+    criado_em       TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS prec_grupos (
+    id              INTEGER PRIMARY KEY,
+    cliente_id      INTEGER NOT NULL REFERENCES prec_clientes (id) ON DELETE CASCADE,
+    nome            TEXT NOT NULL,
+    ncm_prefixos    TEXT DEFAULT '',                  -- separados por vírgula (ex.: 22, 2106)
+    margem          REAL NOT NULL,
+    icms            REAL                               -- alíquota de ICMS própria do grupo (opcional)
+);
