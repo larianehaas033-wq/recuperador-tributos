@@ -394,6 +394,48 @@ def _regra_descricao(base_regras, ncm: str, descricao: str) -> dict | None:
     return None
 
 
+def _decidir_codigo(base_regras, ncm: str, desc: str, codigo: str, itens_txt: str) -> tuple[str, str] | None:
+    """Aplica a lei à descrição para um código candidato: ("sim"|"nao"|"duvida", motivo). None se não há regra."""
+    for r in base_regras.ibs.get("decisoes", []):
+        if codigo not in r["codigos"]:
+            continue
+        if r.get("ncm") and not any(ncm.startswith(p) for p in r["ncm"]):
+            continue
+        if r.get("texto") and norm(r["texto"]) not in norm(itens_txt):
+            continue
+        ordem = (("confirmar", "sim"), ("rejeitar", "nao")) if r.get("ordem") == "sim_primeiro" else \
+            (("rejeitar", "nao"), ("confirmar", "sim"))
+        for k, res in ordem + (("duvida", "duvida"),):
+            if contem(desc, r.get("_" + k)):
+                return res, r.get(res, "")
+        padrao = next((v for p, v in (r.get("padrao_ncm") or {}).items() if ncm.startswith(p)), r.get("padrao", "duvida"))
+        return padrao, r.get(padrao, "")
+    return None
+
+
+def _decidir(base_regras, ncm: str, descricao: str, prod: list) -> tuple[str, str] | None:
+    """Decide entre os códigos condicionais aplicando a lei à descrição do produto. Retorna (cClassTrib, motivo)
+    ou None quando sobra dúvida de verdade. Se nenhum código vale, 000001."""
+    if not base_regras or not base_regras.ibs.get("decisoes") or not prod:
+        return None
+    desc = norm(descricao or "")
+    if not desc:
+        return None
+    negados = []
+    duvida = False
+    for p in prod:
+        d = _decidir_codigo(base_regras, ncm, desc, p["cclasstrib"], " ".join(p.get("itens") or []))
+        if d is None or d[0] == "duvida":
+            duvida = True
+            continue
+        if d[0] == "sim":
+            return p["cclasstrib"], d[1]
+        negados.append(f"{p['cclasstrib']}: {d[1]}" if d[1] else p["cclasstrib"])
+    if duvida:
+        return None
+    return "000001", "; ".join(negados)
+
+
 def _regra_provavel(base_regras, ncm: str, codigos: set) -> dict | None:
     """Regra da base do programa que liga o NCM a um dos códigos sem exigir palavra (ex.: medicamento 3004 → 200032)."""
     if not base_regras:
@@ -454,12 +496,22 @@ def _consultar(ncm: str, descricao: str = "", data: str | None = None, base_regr
         res["alternativas"] = [p for p in prod + [integral] if p["cclasstrib"] != escolhido["cclasstrib"]]
         return res
 
+    anexo_sem_condicao = len(prod) == 1 and _anexo_cita_o_ncm(ncm, prod[0]["itens"])
+    decisao = None if anexo_sem_condicao else _decidir(base_regras, ncm, descricao, prod)
+    if decisao:
+        cod, motivo = decisao
+        escolhido = next((p for p in prod if p["cclasstrib"] == cod), integral)
+        res.update(sugestao=escolhido, situacao="CERTO", decidido_pela_lei=True,
+                   conferir=f"Aplicada a lei pela descrição: {motivo}." if motivo else "Aplicada a lei pela descrição.")
+        res["alternativas"] = [p for p in prod + [integral] if p["cclasstrib"] != escolhido["cclasstrib"]]
+        return res
+
     if not prod:
         res.update(sugestao=integral, situacao="CERTO",
                    conferir="Nenhuma redução, isenção ou alíquota zero da LC 214/2025 está ligada a este NCM na "
                             "tabela oficial: tributação integral na venda comum.")
         return res
-    if len(prod) == 1 and _anexo_cita_o_ncm(ncm, prod[0]["itens"]):
+    if anexo_sem_condicao:
         p = prod[0]
         res.update(sugestao=p, situacao="CERTO",
                    conferir="O anexo da lei cita este NCM sem condição sobre o produto: " + "; ".join(p["itens"][:3]))
@@ -536,19 +588,40 @@ def aplicar_escolha(res: dict, cclasstrib: str, quem: str = "", quando: str = ""
     return novo
 
 
+# palavras que mostram que o produto é preparado/industrializado: aí o capítulo muda mesmo (milho verde em
+# conserva 2005, batata chips 2005, sal temperado 2103, frango empanado 1602)
+PREPARADOS = tuple(f" {w}" for w in ("CONSERVA", "CHIPS", "PALHA", "TEMPER", "MOLHO", "EMPANAD", "SACHE", "LATA",
+                                     "VIDRO", "SABOR", "RECHEAD", "CONGELAD", "PRONTO", "INSTANT", "PO ", "EM PO",
+                                     "DOCE", "GELEIA", "SUCO", "REFRESCO", "BEBIDA", "EXTRATO", "POLPA", "PATE",
+                                     "DEFUMAD", "SALGAD", "FRITA", "ASSAD", "COZID", "DESIDRAT", "CRISTALIZ",
+                                     "BISCOITO", "BOLO", "SORVETE", "PICOLE", "CREME", "MASSA", "TORRADA", "FATIAD", "COZ",
+                                     "DESF", "MISTURA", "SEMOLA", "GRANO", "LACTEA", "TEMP", "PARRIL", "CHURRAS",
+                                     "GALETO", "ERVAS", "TRIT", "CHIMICHURRI", "PROTEIN"))
+
+
 def alerta_ncm(descricao: str, ncm: str, sinonimos: dict | None) -> str:
     """Avisa quando a descrição indica um produto que a NCM classifica em outro código (ex.: picolé em 0811)."""
     if not descricao or not sinonimos or len(ncm or "") != 8:
         return ""
-    termos = [_raiz(x) for x in norm(descricao).split() if x not in PALAVRAS_VAZIAS and len(x) > 1]
+    termos = [_raiz(x) for x in norm(descricao).split() if x not in PALAVRAS_VAZIAS and len(x) > 1
+              and not x.isdigit()]
     achados = []
     for k, prefixos in sinonimos.items():
         ch = [_raiz(x) for x in norm(k).split()]
         if ch and all(any(x == t or t.startswith(x) for t in termos) for x in ch):
-            achados.append((len(ch), k, prefixos))
-    if not achados:
+            achados.append((len(ch), k, prefixos, termos[:len(ch)] == ch))
+    # o produto é o que vem no começo da descrição ("BATATA PRINGLES"), não o sabor ("REFRESCO SABOR LARANJA")
+    inicio = [a for a in achados if a[3]]
+    if not inicio:
         return ""
+    achados = [a[:3] for a in achados]
     if any(ncm.startswith(p) for _, _, pre in achados for p in pre):
+        return ""
+    # mesmo capítulo (ex.: lombo bovino 0201 x lombo 0203; fubá 1103 x 1102): não é erro grosseiro
+    if any(ncm[:2] == p[:2] for _, _, pre in achados for p in pre):
+        return ""
+    resto = " ".join(norm(descricao).split()[max(a[0] for a in inicio):])
+    if contem(resto, PREPARADOS):
         return ""
     maior = max(n for n, _, _ in achados)
     sugeridos = [(k, pre) for n, k, pre in achados if n == maior]

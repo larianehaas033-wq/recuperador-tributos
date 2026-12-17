@@ -170,3 +170,9 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
   por fora sobre (preço − ICMS) com a redução do cClassTrib do produto (correção confirmada do cliente ou sugestão
   da tabela oficial). Regimes: Simples (IBS/CBS no DAS; CBS/IBS da compra viram custo), Simples híbrido, Presumido e
   Real (IRPJ/CSLL estimados sobre o lucro). Margem por cliente e grupo de produto (prefixo de NCM mais específico).
+
+## 1.9.0 — Decisão pela lei (menos "Conferir")
+- `ibs_cbs.decisoes` (regras_base.json): para cada cClassTrib condicional, palavras que confirmam, que afastam e que deixam dúvida, com padrão por NCM, motivo e base legal. `consulta_ncm._decidir` aplica antes de mandar conferir: se a lei resolve pela descrição, fica CERTO com "Aplicada a lei pela descrição: ...".
+- Fontes usadas: LC 214/2025 Anexos I, IV, V, VI, VII, VIII, IX e XV (texto da tabela oficial), art. 172 (combustíveis); RIPI art. 4º, IV (acondicionamento = industrialização, para afastar "in natura"); IN MAPA 71/2020 (cream cheese) e 53/2000 (petit suisse) como queijos frescos não maturados; Anexo I item do pão francês alcança pré-mistura/massa 1901.20.10 e 1901.20.90.
+- Alerta de NCM vira só aviso (não muda a situação) e só dispara quando o produto está no começo da descrição, o capítulo é outro e não há palavra de produto preparado.
+- Lote real de 6.979 produtos (supermercado): de 2.153 para conferir → 26.

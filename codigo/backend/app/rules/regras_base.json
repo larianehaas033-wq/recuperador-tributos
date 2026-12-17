@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.17.5",
+ "versao": "2026.12.17.7",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -2710,6 +2710,1105 @@
     "fundamento": "Constituição, art. 150, VI, 'd'; LC 214/2025, art. 9º.",
     "confianca": "ALTA",
     "observacao": ""
+   }
+  ],
+  "decisoes": [
+   {
+    "id": "pao_frances",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "19059090"
+    ],
+    "confirmar": [
+     " FRANCES",
+     " CACETINHO",
+     " PAO DE SAL",
+     " PAO SAL",
+     " PAOZINHO FRANC",
+     " PAO FRANC"
+    ],
+    "padrao": "nao",
+    "sim": "pão francês (Anexo I: pão francês do código 1905.90.90)",
+    "nao": "o Anexo I só alcança o pão francês do código 1905.90.90; bolo, biscoito, salgado e os demais pães desse código têm tributação integral"
+   },
+   {
+    "id": "massa_pao_conge",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "190120"
+    ],
+    "confirmar": [
+     " FRANCES",
+     " P/ FRANCES",
+     " CACETINHO"
+    ],
+    "padrao": "nao",
+    "sim": "pré-mistura ou massa para pão francês dos códigos 1901.20.10 e 1901.20.90 (Anexo I, item do pão francês)",
+    "nao": "nos códigos 1901.20.10 e 1901.20.90 o Anexo I só alcança a pré-mistura ou massa para pão francês; mistura para bolo, pão de queijo e outras massas têm tributação integral"
+   },
+   {
+    "id": "formula_infantil",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "19011010",
+     "19011090",
+     "21069090"
+    ],
+    "confirmar": [
+     " FORMULA INFANTIL",
+     " FORMULA INF",
+     " FORMULA LACTEA",
+     " LEITE INFANTIL",
+     " NAN ",
+     " APTAMIL",
+     " NESTOGENO",
+     " ENFAMIL",
+     " MILNUTRI",
+     " PREMATURO",
+     " PREGOMIN",
+     " NEOCATE",
+     " ALFARE",
+     " ALFAMINO",
+     " NUTRAMIGEN",
+     " PURAMINO",
+     " NINHO FASES"
+    ],
+    "padrao": "nao",
+    "sim": "fórmula infantil (Anexo I)",
+    "nao": "não é fórmula infantil nem fórmula dietoterápica do Anexo I"
+   },
+   {
+    "id": "farinha_baixa_proteina",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "19019090"
+    ],
+    "confirmar": [
+     " BAIXO TEOR DE PROTEINA",
+     " HIPOPROTEIC",
+     " APROTEIC",
+     " PKU",
+     " AMINOACIDOPATIA"
+    ],
+    "padrao": "nao",
+    "sim": "farinha com baixo teor de proteína (Anexo I)",
+    "nao": "no código 1901.90.90 o Anexo I só alcança a farinha com baixo teor de proteína para aminoacidopatias"
+   },
+   {
+    "id": "leite",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "040110",
+     "040120",
+     "040140",
+     "040150"
+    ],
+    "padrao": "sim",
+    "sim": "leite para consumo direto, código citado no Anexo I"
+   },
+   {
+    "id": "leite_po",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "040210",
+     "040221",
+     "040229"
+    ],
+    "padrao": "sim",
+    "sim": "leite em pó, código citado no Anexo I"
+   },
+   {
+    "id": "acucar",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "17011400",
+     "17019900"
+    ],
+    "padrao": "sim",
+    "sim": "açúcar dos códigos 1701.14.00 e 1701.99.00 (Anexo I)"
+   },
+   {
+    "id": "feijao",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "0713"
+    ],
+    "padrao": "sim",
+    "sim": "feijão dos códigos do Anexo I"
+   },
+   {
+    "id": "sal",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "2501"
+    ],
+    "rejeitar": [
+     " AMONIACO",
+     " SALAMONIACO",
+     " SAL GROSSO P/ PISCINA",
+     " P/ PISCINA",
+     " DEGELO",
+     " INDUSTRIAL"
+    ],
+    "duvida": [
+     " SEM IODO",
+     " NAO IODADO"
+    ],
+    "padrao": "sim",
+    "sim": "sal de cozinha (o teor de iodo é obrigatório no sal para consumo humano: Lei 6.150/1974)",
+    "nao": "não é sal para consumo humano"
+   },
+   {
+    "id": "peixes",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "0302",
+     "0303",
+     "0304"
+    ],
+    "rejeitar": [
+     " SALMAO",
+     " ATUM",
+     " BACALHAU",
+     " HADOQUE",
+     " SAITHE",
+     " OVAS",
+     " TRUTA"
+    ],
+    "padrao": "sim",
+    "sim": "peixe não excluído pelo Anexo I",
+    "nao": "salmonídeos, atuns, bacalhaus, hadoque, saithe e ovas são excluídos do Anexo I"
+   },
+   {
+    "id": "queijos",
+    "codigos": [
+     "200003"
+    ],
+    "ncm": [
+     "0406"
+    ],
+    "ordem": "sim_primeiro",
+    "confirmar": [
+     " MUSSARELA",
+     " MUSARELA",
+     " MOZARELA",
+     " MOZZARELA",
+     " MOZZARELLA",
+     " MUCARELA",
+     " MUZZARELA",
+     " MUZARELA",
+     " MINAS",
+     " PRATO",
+     " COALHO",
+     " RICOTA",
+     " REQUEIJAO",
+     " PROVOLONE",
+     " PARMESAO",
+     " FRESCAL",
+     " REINO",
+     " NAO MATURADO",
+     " CATUPIRY",
+     " CREAM CHEESE",
+     " QUEIJO CREMOSO",
+     " PETIT SUISSE",
+     " DANONINHO",
+     " CHAMBINHO",
+     " BATAVINHO"
+    ],
+    "rejeitar": [
+     " GORGONZOLA",
+     " BRIE",
+     " CAMEMBERT",
+     " CHEDDAR",
+     " GOUDA",
+     " EMMENTAL",
+     " GRUYERE",
+     " ESTEPE",
+     " SERRANO",
+     " COLONIAL",
+     " PECORINO",
+     " GRANA",
+     " TILSIT",
+     " MAASDAM",
+     " EDAM",
+     " CHEDAR",
+     " ROQUEFORT",
+     " FONDUE",
+     " BURRATA",
+     " MASCARPONE",
+     " LANCHE",
+     " TIPO SUICO",
+     " SUICO"
+    ],
+    "padrao": "duvida",
+    "padrao_ncm": {
+     "040610": "sim"
+    },
+    "sim": "queijo de um dos tipos do Anexo I (cream cheese e petit suisse são queijos frescos não maturados: IN MAPA 71/2020 e 53/2000; a subposição 0406.10 é a de queijos frescos)",
+    "nao": "o Anexo I só lista mozarela, minas, prato, coalho, ricota, requeijão, provolone, parmesão, fresco não maturado e reino"
+   },
+   {
+    "id": "horticolas",
+    "codigos": [
+     "200014"
+    ],
+    "ncm": [
+     "07"
+    ],
+    "padrao": "sim",
+    "sim": "hortícola das posições 07.01 a 07.10 (Anexo XV)"
+   },
+   {
+    "id": "frutas_frescas",
+    "codigos": [
+     "200014"
+    ],
+    "ncm": [
+     "0803",
+     "0804",
+     "0805",
+     "0806",
+     "0807",
+     "0808",
+     "0809",
+     "0810"
+    ],
+    "padrao": "sim",
+    "sim": "fruta fresca das posições 08.03 a 08.10 (Anexo XV)"
+   },
+   {
+    "id": "frutas_congeladas",
+    "codigos": [
+     "200014"
+    ],
+    "ncm": [
+     "0811"
+    ],
+    "rejeitar": [
+     " GUARANA",
+     " LEITINHO",
+     " ACUCAR",
+     " ADOCAD",
+     " XAROPE",
+     " ZERO",
+     " DIET",
+     " PICOLE",
+     " SORVETE",
+     " CHOCOLATE",
+     " NUTELLA",
+     " LEITE CONDENSADO",
+     " CREME",
+     " MEL ",
+     " GRANOLA"
+    ],
+    "confirmar": [
+     " SEM ACUCAR",
+     " S/ ACUCAR",
+     " POLPA",
+     " IN NATURA",
+     " NATURAL",
+     " PURO",
+     " INTEGRAL",
+     " CONGELADO",
+     " CONGELADA"
+    ],
+    "padrao": "duvida",
+    "sim": "fruta congelada sem açúcar (Anexo XV)",
+    "nao": "fruta congelada com açúcar, xarope, edulcorante ou outros ingredientes não entra no Anexo XV"
+   },
+   {
+    "id": "ovos",
+    "codigos": [
+     "200014"
+    ],
+    "ncm": [
+     "0407"
+    ],
+    "padrao": "sim",
+    "sim": "ovos (Anexo XV)"
+   },
+   {
+    "id": "pele_3005",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "300590"
+    ],
+    "confirmar": [
+     " SUBSTITUTO",
+     " PELE "
+    ],
+    "padrao": "nao",
+    "nao": "no código 3005.90.90 o Anexo IV só alcança o substituto temporário de pele"
+   },
+   {
+    "id": "artigos_3926",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "392690"
+    ],
+    "confirmar": [
+     " COLETOR",
+     " DRENAGEM",
+     " HOSPITALAR",
+     " CIRURGIC",
+     " ESTERIL"
+    ],
+    "padrao": "nao",
+    "nao": "chupetas e utilidades de plástico não são os artigos de uso médico do Anexo IV"
+   },
+   {
+    "id": "acessibilidade",
+    "codigos": [
+     "200031"
+    ],
+    "confirmar": [
+     " BRAILLE",
+     " REGLETE",
+     " DEFICIEN"
+    ],
+    "padrao": "nao",
+    "nao": "régua/material escolar comum não é dispositivo de acessibilidade do Anexo V"
+   },
+   {
+    "id": "lacteos_0403",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "0403"
+    ],
+    "padrao": "sim",
+    "sim": "leite fermentado, iogurte ou bebida láctea (Anexo VII)"
+   },
+   {
+    "id": "bebida_lactea",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "22029900"
+    ],
+    "rejeitar": [
+     " COCO",
+     " SOJA",
+     " AMENDOA",
+     " ARROZ",
+     " AVEIA",
+     " CASTANHA",
+     " VEGETAL",
+     " ADES",
+     " ENERGETICO",
+     " CAFEINA",
+     " ISOTONICO",
+     " REFRIGERANTE",
+     " CHA ",
+     " GUARANA"
+    ],
+    "confirmar": [
+     " LACTEA",
+     " LACTEO",
+     " IOG",
+     " LEITE FERM",
+     " ACHOCOLATADO",
+     " TODDYNHO",
+     " NESCAU",
+     " CHOCOLEITE",
+     " YOPRO",
+     " BATAVINHO",
+     " CHOCO LEITE",
+     " CHOCOMILK",
+     " NESCAUZINHO",
+     " LEITE C/",
+     " LEITE COM",
+     " LEITE ACHOC"
+    ],
+    "duvida": [
+     " LEITE"
+    ],
+    "padrao": "nao",
+    "sim": "bebida ou composto lácteo do código 2202.99.00 (Anexo VII)",
+    "nao": "no código 2202.99.00 o Anexo VII só alcança as bebidas e compostos lácteos"
+   },
+   {
+    "id": "pao_forma",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "19059010"
+    ],
+    "rejeitar": [
+     " BOLO",
+     " BISCOITO",
+     " TORRADA",
+     " BROWNIE",
+     " WAFER",
+     " ROSCA",
+     " CUCA",
+     " PANETONE",
+     " SALGADINHO"
+    ],
+    "padrao": "sim",
+    "sim": "pão de forma do código 1905.90.10 (Anexo VII)",
+    "nao": "não é pão de forma (confira também o NCM)"
+   },
+   {
+    "id": "extrato_tomate",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "20029000"
+    ],
+    "confirmar": [
+     " EXTRATO",
+     " EXT ",
+     " CONCENTRAD",
+     " EXTR "
+    ],
+    "padrao": "nao",
+    "sim": "extrato de tomate (Anexo VII)",
+    "nao": "no código 2002.90.00 o Anexo VII só alcança o extrato de tomate"
+   },
+   {
+    "id": "horticolas_cozidos",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "2004",
+     "2005",
+     "20021000"
+    ],
+    "duvida": [
+     " SEM SAL",
+     " AO VAPOR",
+     " NO VAPOR",
+     " COZIDO EM AGUA",
+     " COZIDA EM AGUA"
+    ],
+    "padrao": "nao",
+    "nao": "o Anexo VII exige hortícola apenas cozido em água ou vapor, sem sal ou qualquer outro ingrediente; conservas, chips, pré-fritos e temperados não entram"
+   },
+   {
+    "id": "sucos",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "2009"
+    ],
+    "rejeitar": [
+     " NECTAR",
+     " REFRESCO",
+     " ADOCAD",
+     " COM ACUCAR",
+     " C/ ACUCAR",
+     " LEITE DE COCO",
+     " LEITE COCO",
+     " BEBIDA",
+     " SABOR",
+     " DEL VALLE",
+     " TANG",
+     " XAROPE"
+    ],
+    "confirmar": [
+     " INTEGRAL",
+     " 100 ",
+     " SEM ACUCAR",
+     " S/ ACUCAR"
+    ],
+    "padrao": "duvida",
+    "sim": "suco integral sem açúcar (Anexo VII)",
+    "nao": "néctar, refresco ou bebida adoçada não é suco sem açúcar do Anexo VII"
+   },
+   {
+    "id": "polpas_castanhas_2008",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "2008"
+    ],
+    "rejeitar": [
+     " EM CALDA",
+     " CALDA ",
+     " JAPONES",
+     " SALGADO",
+     " DOCE",
+     " CARAMEL",
+     " GRANOLA",
+     " BARRA",
+     " NUTS",
+     " PREPARADO",
+     " CRISTALIZ",
+     " CONSERVA",
+     " PALMITO",
+     " PACOCA",
+     " CROCANTE",
+     " CHOCOLATE",
+     " MEL ",
+     " CARA PINA",
+     " TEMPERAD",
+     " AGRIDOCE",
+     " GELEIA",
+     " COBERT",
+     " PIPOCA",
+     " FRITO",
+     " CEBOLA",
+     " SALSA",
+     " SABOR",
+     " PIMENTA",
+     " CHURRASCO",
+     " QUEIJO",
+     " BACON",
+     " CACAU",
+     " MANT",
+     " POPCORN",
+     " MICRO",
+     " CRIST"
+    ],
+    "confirmar": [
+     " SEM SAL",
+     " SEM ACUCAR",
+     " S/ ACUCAR",
+     " S/ SAL"
+    ],
+    "padrao": "duvida",
+    "padrao_ncm": {
+     "20082": "nao",
+     "20083": "nao",
+     "20084": "nao",
+     "20085": "nao",
+     "20086": "nao",
+     "20087": "nao",
+     "20088": "nao"
+    },
+    "sim": "polpa sem açúcar ou amendoim/castanha apenas torrado, sem sal (Anexo VII)",
+    "nao": "fruta em calda, preparados, amendoim salgado/japonês, barras e palmito em conserva não entram no Anexo VII"
+   },
+   {
+    "id": "frutas_vegetais_cap7_8",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "0711",
+     "0712",
+     "0713",
+     "0714",
+     "0801",
+     "0813",
+     "0802"
+    ],
+    "rejeitar": [
+     " ACUCAR",
+     " EM CALDA",
+     " CALDA ",
+     " CRISTALIZ",
+     " CARAMEL",
+     " CHOCOLATE",
+     " GLACE",
+     " DOCE",
+     " ADOCAD",
+     " MEL "
+    ],
+    "padrao": "sim",
+    "sim": "fruta ou produto vegetal sem açúcar dos capítulos 7 e 8 (Anexo VII)",
+    "nao": "com açúcar ou outros ingredientes, não entra no Anexo VII"
+   },
+   {
+    "id": "sementes_plantio",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "1209",
+     "12077010"
+    ],
+    "padrao": "sim",
+    "sim": "a tabela oficial liga a posição 1209 (sementes para semeadura) ao Anexo VII, item 15 (capítulo 12); se for tratada como insumo do Anexo IX, a redução também é de 60%: o imposto é o mesmo"
+   },
+   {
+    "id": "cereais_sementes",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "10",
+     "12"
+    ],
+    "rejeitar": [
+     " CAO",
+     " CAES",
+     " CACHORRO",
+     " GATO",
+     " GATOS",
+     " FELINO",
+     " CANINO",
+     " DOG",
+     " CAT ",
+     " PEDIGREE",
+     " PED ",
+     " WHISKAS",
+     " FRISKIES",
+     " CHAMP",
+     " DREAMIES",
+     " GOLDEN",
+     " PREMIER",
+     " PURINA",
+     " PETISCO",
+     " BIFINHO",
+     " FILEZITOS",
+     " OSSINHO",
+     " AD. ",
+     " ADULTO",
+     " FILHOTE",
+     " PASSARO",
+     " CALOPSITA",
+     " AQUARIO",
+     " ORNAMENTA",
+     " CANARIO",
+     " PERIQUITO",
+     " HAMSTER",
+     " ROEDOR",
+     " ALPISTE",
+     " PALHA",
+     " RACAO",
+     " PAINCO",
+     " NIGER"
+    ],
+    "duvida": [
+     " SEMENTE P/ PLANT",
+     " P/ PLANTIO",
+     " FELTRIN",
+     " ISLA",
+     " TOPSEED",
+     " HORTA"
+    ],
+    "padrao": "sim",
+    "sim": "cereal ou semente/fruto oleaginoso para alimentação humana (Anexo VII)",
+    "nao": "alimento para pássaros/animais ou palha não é alimento humano do Anexo VII"
+   },
+   {
+    "id": "oleos_vegetais",
+    "codigos": [
+     "200034"
+    ],
+    "ncm": [
+     "1507",
+     "1508",
+     "1511",
+     "1512",
+     "1513",
+     "1514",
+     "1515"
+    ],
+    "rejeitar": [
+     " LUBRIF",
+     " INDUSTRIAL",
+     " P/ MOTOR",
+     " MASSAGEM",
+     " CORPORAL",
+     " CABELO"
+    ],
+    "padrao": "sim",
+    "sim": "óleo vegetal comestível (Anexo VII)",
+    "nao": "óleo que não é para consumo como alimento"
+   },
+   {
+    "id": "pele_3005",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "300590"
+    ],
+    "confirmar": [
+     " SUBSTITUTO",
+     " PELE "
+    ],
+    "padrao": "nao",
+    "nao": "no código 3005.90.90 o Anexo IV só alcança o substituto temporário de pele"
+   },
+   {
+    "id": "artigos_3926",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "392690"
+    ],
+    "confirmar": [
+     " COLETOR",
+     " DRENAGEM",
+     " HOSPITALAR",
+     " CIRURGIC",
+     " ESTERIL"
+    ],
+    "padrao": "nao",
+    "nao": "chupetas e utilidades de plástico não são os artigos de uso médico do Anexo IV"
+   },
+   {
+    "id": "acessibilidade",
+    "codigos": [
+     "200031"
+    ],
+    "confirmar": [
+     " BRAILLE",
+     " REGLETE",
+     " DEFICIEN"
+    ],
+    "padrao": "nao",
+    "nao": "régua/material escolar comum não é dispositivo de acessibilidade do Anexo V"
+   },
+   {
+    "id": "absorvente",
+    "codigos": [
+     "200013"
+    ],
+    "ncm": [
+     "9619"
+    ],
+    "confirmar": [
+     " ABSORV",
+     " TAMPAO",
+     " TAMPOES",
+     " COLETOR MENSTR",
+     " CALCINHA MENSTR",
+     " PROTETOR DIARIO"
+    ],
+    "padrao": "nao",
+    "sim": "absorvente/tampão/coletor menstrual (alíquota zero)",
+    "nao": "não é absorvente"
+   },
+   {
+    "id": "fraldas",
+    "codigos": [
+     "200035"
+    ],
+    "ncm": [
+     "9619"
+    ],
+    "padrao": "sim",
+    "sim": "fraldas e artigos higiênicos do código 9619.00.00 (Anexo VIII)"
+   },
+   {
+    "id": "sabonete",
+    "codigos": [
+     "200035"
+    ],
+    "ncm": [
+     "34011190"
+    ],
+    "padrao": "sim",
+    "sim": "a subposição 3401.11 é a de sabões (e papéis impregnados) de toucador: o próprio NCM já é o produto do Anexo VIII"
+   },
+   {
+    "id": "conector_medico",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "391740"
+    ],
+    "confirmar": [
+     " EQUIPO",
+     " CATETER",
+     " SONDA",
+     " HOSPITALAR",
+     " ESTERIL"
+    ],
+    "padrao": "nao",
+    "nao": "conexões e adaptadores hidráulicos não são o conector médico do Anexo IV"
+   },
+   {
+    "id": "luvas",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "4015"
+    ],
+    "rejeitar": [
+     " BOMPACK",
+     " LIMPEZA",
+     " MULTIUSO",
+     " DOMESTIC",
+     " AMARELA",
+     " JARDINAGEM",
+     " FORRADA",
+     " LATEX P/ LIMP"
+    ],
+    "confirmar": [
+     " PROCEDIMENTO",
+     " CIRURGIC",
+     " HOSPITALAR",
+     " ESTERIL"
+    ],
+    "padrao": "duvida",
+    "sim": "luva de procedimento/cirúrgica (Anexo IV)",
+    "nao": "luva doméstica de limpeza não é dispositivo médico"
+   },
+   {
+    "id": "pele_3005",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "300590"
+    ],
+    "confirmar": [
+     " SUBSTITUTO",
+     " PELE "
+    ],
+    "padrao": "nao",
+    "nao": "no código 3005.90.90 o Anexo IV só alcança o substituto temporário de pele"
+   },
+   {
+    "id": "artigos_3926",
+    "codigos": [
+     "200030"
+    ],
+    "ncm": [
+     "392690"
+    ],
+    "confirmar": [
+     " COLETOR",
+     " DRENAGEM",
+     " HOSPITALAR",
+     " CIRURGIC",
+     " ESTERIL"
+    ],
+    "padrao": "nao",
+    "nao": "chupetas e utilidades de plástico não são os artigos de uso médico do Anexo IV"
+   },
+   {
+    "id": "acessibilidade",
+    "codigos": [
+     "200031"
+    ],
+    "confirmar": [
+     " BRAILLE",
+     " REGLETE",
+     " DEFICIEN"
+    ],
+    "padrao": "nao",
+    "nao": "régua/material escolar comum não é dispositivo de acessibilidade do Anexo V"
+   },
+   {
+    "id": "enteral",
+    "codigos": [
+     "200033"
+    ],
+    "confirmar": [
+     " ENTERAL",
+     " PARENTERAL",
+     " TCM",
+     " TRIGLICERID",
+     " FENILALANINA",
+     " FENILCETON",
+     " NUTRISON",
+     " FRESUBIN",
+     " PEPTAMEN",
+     " NOVASOURCE",
+     " ISOSOURCE",
+     " TROPHIC",
+     " NUTREN"
+    ],
+    "padrao": "nao",
+    "sim": "composição para nutrição enteral/parenteral (Anexo VI)",
+    "nao": "produto comum de supermercado (bicarbonato, sal, bebida, adoçante) não é composição para nutrição enteral ou parenteral do Anexo VI"
+   },
+   {
+    "id": "combustiveis",
+    "codigos": [
+     "620001"
+    ],
+    "rejeitar": [
+     " 92,8",
+     " 92 8",
+     " INPM",
+     " DESINFET",
+     " GEL",
+     " LIMPEZA",
+     " ANTISSEPT",
+     " EUCAL",
+     " ALCOOL 70",
+     " ALCOOL 46",
+     " ALCOOL 54",
+     " PERFUM",
+     " FLOPS"
+    ],
+    "confirmar": [
+     " GASOLINA",
+     " DIESEL",
+     " S10",
+     " S500",
+     " GLP",
+     " BOTIJAO",
+     " P13",
+     " P-13",
+     " P45",
+     " ETANOL",
+     " QUEROSENE DE AVIACAO",
+     " BIODIESEL",
+     " OLEO COMBUSTIVEL",
+     " GNV",
+     " GAS NATURAL"
+    ],
+    "padrao_ncm": {
+     "2207": "nao",
+     "271019": "nao"
+    },
+    "padrao": "duvida",
+    "sim": "combustível do art. 172 (monofásico)",
+    "nao": "álcool de limpeza, querosene comum e óleos de uso doméstico não são combustíveis do art. 172"
+   },
+   {
+    "id": "in_natura",
+    "codigos": [
+     "200036"
+    ],
+    "confirmar": [
+     " IN NATURA"
+    ],
+    "padrao": "nao",
+    "sim": "produto in natura",
+    "nao": "produto embalado para venda no varejo passou por industrialização (acondicionamento para apresentação: RIPI, art. 4º, IV): não é in natura"
+   },
+   {
+    "id": "racao",
+    "codigos": [
+     "200038"
+    ],
+    "ncm": [
+     "2309"
+    ],
+    "rejeitar": [
+     " CAO",
+     " CAES",
+     " CACHORRO",
+     " GATO",
+     " GATOS",
+     " FELINO",
+     " CANINO",
+     " DOG",
+     " CAT ",
+     " PEDIGREE",
+     " PED ",
+     " WHISKAS",
+     " FRISKIES",
+     " CHAMP",
+     " DREAMIES",
+     " GOLDEN",
+     " PREMIER",
+     " PURINA",
+     " PETISCO",
+     " BIFINHO",
+     " FILEZITOS",
+     " OSSINHO",
+     " AD. ",
+     " ADULTO",
+     " FILHOTE",
+     " PASSARO",
+     " CALOPSITA",
+     " AQUARIO",
+     " ORNAMENTA",
+     " CANARIO",
+     " PERIQUITO",
+     " HAMSTER",
+     " ROEDOR",
+     " SACHE",
+     " PET"
+    ],
+    "confirmar": [
+     " BOVINO",
+     " BOVINOS",
+     " SUINO",
+     " SUINOS",
+     " EQUINO",
+     " CAVALO",
+     " POSTURA",
+     " POEDEIRA",
+     " CORTE",
+     " GADO",
+     " VACA",
+     " BEZERRO",
+     " OVINO",
+     " CAPRINO",
+     " PEIXES DE CULTIVO",
+     " TILAPIA",
+     " SAL MINERAL"
+    ],
+    "padrao": "duvida",
+    "sim": "ração para animais de produção (Anexo IX)",
+    "nao": "ração e petisco para animal doméstico ficam fora do Anexo IX"
+   },
+   {
+    "id": "insumo_agro",
+    "codigos": [
+     "200038"
+    ],
+    "confirmar": [
+     " AGRICOLA",
+     " AGRO",
+     " HERBICIDA",
+     " GLIFOSATO",
+     " LAVOURA",
+     " PASTAGEM",
+     " FUNGICIDA AGR",
+     " FERTILIZ",
+     " ADUBO",
+     " PECUAR",
+     " CARRAPATICIDA",
+     " BERNICIDA",
+     " SUBSTRATO",
+     " TERRA VEGETAL",
+     " HUMUS",
+     " CALCARIO",
+     " BIOESTIMUL",
+     " BIOINSUMO",
+     " CASCA DE PINUS",
+     " VERMICULITA",
+     " TURFA",
+     " P/ RACAO",
+     " PARA RACAO",
+     " USO ANIMAL",
+     " SAL MINERAL",
+     " BOVINO",
+     " BOVINOS",
+     " SUINOS",
+     " EQUINO",
+     " GADO"
+    ],
+    "padrao": "nao",
+    "sim": "insumo agropecuário (Anexo IX)",
+    "nao": "na embalagem de varejo o produto é de uso doméstico/alimentar, não insumo destinado à agropecuária (Anexo IX)"
    }
   ]
  },
@@ -5821,7 +6920,9 @@
    "1005"
   ],
   "pipoca": [
-   "1005"
+   "1005",
+   "1904",
+   "200819"
   ],
   "fuba": [
    "110220"
@@ -6098,7 +7199,8 @@
    "2104"
   ],
   "achocolatado": [
-   "1806"
+   "1806",
+   "2202"
   ],
   "bolo": [
    "1905"
@@ -6181,9 +7283,11 @@
    "8539"
   ],
   "esponja": [
+   "3921",
    "3924",
    "6805",
-   "3921"
+   "732310",
+   "732393"
   ],
   "pao forma": [
    "1905"

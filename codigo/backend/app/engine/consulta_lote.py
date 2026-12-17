@@ -199,9 +199,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
                 r = aplicar_escolha(r, escolha["cclasstrib"], escolha.get("usuario", ""), escolha.get("criado_em", ""))
             elif r["ncm_valido"]:
                 aviso = alerta_ncm(desc, ncm, base_regras.sinonimos_ncm)
-                if aviso:
-                    r = dict(r, alerta_ncm=aviso, conferir=aviso + " " + r["conferir"],
-                             situacao="CONFERIR" if r["situacao"] == "CERTO" else r["situacao"])
+                if aviso:   # só aviso: não muda a situação do cClassTrib, que segue o NCM informado
+                    r = dict(r, alerta_ncm=aviso)
             cache[k] = r
         return cache[k]
 

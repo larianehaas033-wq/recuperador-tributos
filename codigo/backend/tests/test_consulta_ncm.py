@@ -158,3 +158,27 @@ def test_busca_por_nome_do_comercio():
     assert {"02071412", "02071423"} <= {x["ncm"] for x in r[:3]}
     assert tabela().buscar("picanha", sinonimos=b.sinonimos_ncm)[0]["ncm"].startswith("0201")
     assert tabela().buscar("xyzabc", sinonimos=b.sinonimos_ncm) == []
+
+
+def test_decide_pela_lei_sem_mandar_conferir():
+    from app.rules.loader import carregar
+    b = carregar()
+    casos = [
+        ("19059090", "SALGADINHO ROY CEBOLA 200G", "000001"), ("19059090", "PAO FRANCES KG", "200003"),
+        ("19012010", "MASSA PAO CONG. P/ FRANCES - 75G", "200003"), ("19012090", "MISTURA P/ BOLO NEILAR", "000001"),
+        ("34011190", "SABONETE 90G PHEBO", "200035"), ("04032000", "DANONE 510G POLPA MORANGO", "200034"),
+        ("22029900", "MONSTER LATA 473ML", "000001"), ("22029900", "ACHOCOLATADO FRIMINHO", "200034"),
+        ("20052000", "BATATA CHIPS 50GR", "000001"), ("08072000", "MAMAO FORMOSA KG", "200014"),
+        ("08119000", "PICOLE ACAI COM LEITINHO", "000001"), ("23099010", "WHISKAS AD CARNE 900G", "000001"),
+        ("38089119", "SBP AERO MULTI INSETICIDA", "000001"), ("09062000", "CANELA EM PO 30G", "000001"),
+        ("04061090", "CREAM CHEESE DANUBIO 150GR", "200003"), ("04061090", "QUEIJO COLONIAL KG", "000001"),
+        ("22071090", "ALCOOL ARARAS 92.8% 1L", "000001"), ("12099100", "FELTRIN SEMENTES ALFACE", "200034"),
+        ("07132090", "GRAO DE BICO CALDAO 400G", "200034"), ("10083090", "ALPISTE 500GR", "000001"),
+        ("15092000", "AZEITE ANDORINHA E.V 500ML", "000001"), ("28363000", "BICARBONATO DE SODIO 100G", "000001"),
+    ]
+    for ncm, desc, esperado in casos:
+        r = consultar(ncm, desc, "2027-01-01", b)
+        assert r["situacao"] == "CERTO", (desc, r["situacao"], r["conferir"])
+        assert r["sugestao"]["cclasstrib"] == esperado, (desc, r["sugestao"]["cclasstrib"])
+    duvida = consultar("20098921", "AGUA DE COCO SOCOCO 1L", "2027-01-01", b)
+    assert duvida["situacao"] == "CONFERIR"           # depende do rótulo (açúcar/conservante)

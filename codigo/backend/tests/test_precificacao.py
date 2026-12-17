@@ -98,7 +98,7 @@ def test_cesta_basica_destacada_e_icms_7_em_sc():
     note = p.calcular(c, {"descricao": "NOTEBOOK", "ncm": "84713012", "custo_unit": 20})
     assert not note["cesta_nacional"] and not note["cesta_sc"] and note["percentuais"]["ICMS"] == 17.0
     pr = p.calcular(c, {"descricao": "BATATA PRINGLES", "ncm": "19059090", "custo_unit": 10})
-    assert not pr["cesta_nacional"] and not pr["cesta_sc"] and pr["aviso"]
+    assert not pr["cesta_nacional"] and not pr["cesta_sc"] and pr["cclasstrib"] == "000001"   # só pão francês
     sem = _cli("PRESUMIDO", uf="SC", cesta_sc=0, nome="Sem cesta")
     assert p.calcular(sem, {"descricao": "ARROZ TIPO 1", "ncm": "10063021", "custo_unit": 20})["percentuais"]["ICMS"] == 17.0
 
@@ -145,7 +145,9 @@ def test_combustivel_monofasico_sem_icms_cbs_ibs_na_revenda():
 def test_cesta_nacional_a_conferir_quando_anexo_cita_o_ncm():
     c = _cli("PRESUMIDO", cnpj="33444555000166", nome="Super Cesta")
     leite = p.calcular(c, {"descricao": "LEITE UHT INTEGRAL 1L", "ncm": "04012010", "custo_unit": 4})
-    assert leite["cesta_conferir"] and not leite["cesta_nacional"] and leite["cbs"] == 0
+    assert leite["cesta_nacional"] and leite["cbs"] == 0              # decidido pela lei
+    sal = p.calcular(c, {"descricao": "SAL ROSA SEM IODO 1KG", "ncm": "25010020", "custo_unit": 4})
+    assert sal["cesta_conferir"] and not sal["cesta_nacional"]
     oleo = p.calcular(c, {"descricao": "OLEO DE SOJA 900ML", "ncm": "15079011", "custo_unit": 6})
     assert not oleo["cesta_conferir"] and not oleo["cesta_nacional"]
-    assert p.resumo([leite, oleo])["cesta"] == 1
+    assert p.resumo([leite, oleo, sal])["cesta"] == 2

@@ -192,6 +192,9 @@ def _parse(data: dict, origem: str) -> BaseRegras:
     for r in ibs.get("regras", []):
         r["_palavras"] = tuple(termo(x) for x in r.get("palavras", []))
         r["_excluir"] = tuple(termo(x) for x in r.get("palavras_excluir", []))
+    for r in ibs.get("decisoes", []):
+        for k in ("confirmar", "rejeitar", "duvida"):
+            r["_" + k] = tuple(termo(x) for x in r.get(k, []))
     regras = [
         Regra(
             codigo=r["codigo"], tipo=r["tipo"], grupo=r.get("grupo", ""),

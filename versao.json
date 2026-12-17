@@ -1,11 +1,12 @@
 {
-  "versao": "1.8.4",
+  "versao": "1.9.0",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.8.4.zip",
-  "sha256": "a1c7234d715a21e80ee2f3f999f2f622d1769d11cbe02724fc034dd1cf222ac5",
+  "pacote": "atualizacoes/sistema-1.9.0.zip",
+  "sha256": "e2f05cc067b2c01bf396e2d0bc327a10049e526e2367339fcdde222f8c8adf05",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.17.5",
+  "versao_regras": "2026.12.17.7",
   "notas": [
-    "Cesta básica: itens em que o Anexo I da LC 214 cita o NCM com condição (leite, açúcar, sal) agora aparecem destacados como 'Cesta Nacional · conferir', na Precificação e na Consulta de NCM"
+    "Consulta de NCM aplica a lei pela descrição do produto: só sobra para conferir o que depende de rótulo ou de interpretação (num lote real de 6.979 produtos, de 2.153 para 26)",
+    "Alerta de NCM vira aviso e deixa de marcar sabor/ingrediente como erro"
   ]
 }
