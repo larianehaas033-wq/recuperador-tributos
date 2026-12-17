@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 
 export function Icon({ name, className = 'h-4 w-4' }) {
   const p = {
@@ -89,6 +89,42 @@ export function Vazio({ titulo, texto, acao }) {
       <div className="text-base font-semibold text-navy">{titulo}</div>
       <p className="mt-1 max-w-md text-sm text-muted">{texto}</p>
       {acao && <div className="mt-5">{acao}</div>}
+    </div>
+  )
+}
+
+
+// Tabela larga com barra de rolagem lateral que acompanha a leitura: fica grudada no pé da tela enquanto a
+// tabela está à vista, sem precisar descer até o fim da lista para mexer para os lados.
+export function TabelaRolavel({ children, className = '' }) {
+  const caixa = useRef(null)
+  const barra = useRef(null)
+  const [largura, setLargura] = useState(0)
+  const [precisa, setPrecisa] = useState(false)
+  const sincronizando = useRef(false)
+  useEffect(() => {
+    const el = caixa.current
+    if (!el) return undefined
+    const medir = () => { setLargura(el.scrollWidth); setPrecisa(el.scrollWidth > el.clientWidth + 1) }
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [children])
+  const seguir = (de, para) => {
+    if (sincronizando.current) { sincronizando.current = false; return }
+    if (para.current && de.current) { sincronizando.current = true; para.current.scrollLeft = de.current.scrollLeft }
+  }
+  return (
+    <div className={className}>
+      <div ref={caixa} className="sem-barra-x overflow-x-auto" onScroll={() => seguir(caixa, barra)}>{children}</div>
+      {precisa && (
+        <div ref={barra} className="sticky bottom-0 z-20 overflow-x-auto border-t border-line bg-white/95" onScroll={() => seguir(barra, caixa)}
+          title="Arraste para ver as outras colunas">
+          <div style={{ width: largura, height: 1 }} />
+        </div>
+      )}
     </div>
   )
 }

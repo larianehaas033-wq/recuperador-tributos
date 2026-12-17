@@ -212,3 +212,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 ## 2.0.6 — Sugerir NCM e tabela com rolagem própria
 - `sugerir_ncm` (POST /api/ncm/sugerir): catálogo, NCMs vigentes com o mesmo começo do NCM informado (quando inválido) e busca pela descrição; cada sugestão com descrição (com o "pai" quando é "Outros"), motivo e tratamento de IBS/CBS. Botão "Sugerir NCM" nas linhas com NCM inválido ou suspeito e dentro da edição de NCM.
 - Tabelas da Consulta e da Precificação ficam numa área com altura da tela e cabeçalho fixo: a barra horizontal aparece sem precisar descer até o fim da lista.
+
+## 2.0.8 — Barra lateral que acompanha a leitura
+- `ui.TabelaRolavel`: a tabela rola para os lados com uma barra própria grudada no pé da tela (sticky bottom dentro do `main`), sincronizada com a tabela; a barra nativa da tabela fica escondida. Usada na Consulta de NCM (vários produtos) e nas entradas da Precificação. A rolagem vertical volta a ser a da página.

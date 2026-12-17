@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api, brl } from '../api'
-import { Aviso, Icon, Kpi, Titulo } from '../ui'
+import { Aviso, Icon, Kpi, TabelaRolavel, Titulo } from '../ui'
 
 const fmtNcm = (n) => (n && n.length === 8 ? `${n.slice(0, 4)}.${n.slice(4, 6)}.${n.slice(6)}` : n || '')
 const pct = (v) => `${Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
@@ -263,9 +263,9 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-navy" checked={soCesta} onChange={(e) => setSoCesta(e.target.checked)} />Só itens da cesta básica ({res.resumo.cesta || 0})</label>
             <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha</button>
           </div>
-          <div className="max-h-[calc(100vh-160px)] min-h-[320px] overflow-auto rounded-md border border-line">
+          <TabelaRolavel className="rounded-md border border-line">
             <table className="w-full">
-              <thead className="sticky top-0 z-10 bg-navy-50 shadow-[0_1px_0_#E2E8F0]"><tr>{['Produto', 'NCM', 'Grupo', 'Margem %', 'Custo líquido', 'Preço sem IBS/CBS', 'Preço final', 'Impostos', 'Lucro', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+              <thead className="bg-navy-50"><tr>{['Produto', 'NCM', 'Grupo', 'Margem %', 'Custo líquido', 'Preço sem IBS/CBS', 'Preço final', 'Impostos', 'Lucro', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
               <tbody>
                 {res.linhas.map((l, i) => (soCesta && !l.cesta_nacional && !l.cesta_conferir && !l.cesta_sc) ? null : (
                   <React.Fragment key={i}>
@@ -286,7 +286,7 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TabelaRolavel>
         </>
       )}
     </div>

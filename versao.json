@@ -1,11 +1,11 @@
 {
-  "versao": "2.0.7",
+  "versao": "2.0.8",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.7.zip",
-  "sha256": "bf5a028fa0797b4d0ea9f264977bde0474dd5080492a7ee08dea4f9293bd49f4",
+  "pacote": "atualizacoes/sistema-2.0.8.zip",
+  "sha256": "3ef72de9b9d79df69105b8261da14a9c5a99b63ea2ac50cb0c173d253e3e5c21",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Planilha do cliente: reconhece a coluna do número/código do produto com vários nomes (Cód. interno, Nº do produto, Ref., PLU...) e, sem ela, usa o código de barras"
+    "Barra para mexer a tabela para os lados fica grudada no pé da tela e acompanha a leitura (não precisa descer até o fim da lista)"
   ]
 }

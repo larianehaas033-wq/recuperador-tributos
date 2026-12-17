@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { aguardar, api, brl } from '../api'
-import { Aviso, Icon, Kpi, Progresso, Titulo } from '../ui'
+import { Aviso, Icon, Kpi, Progresso, TabelaRolavel, Titulo } from '../ui'
 
 const SIT = {
   CERTO: ['Certo', 'bg-green-50 text-ok'],
@@ -485,9 +485,9 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
             {msgEscolha && <Aviso tipo={msgEscolha.tipo}>{msgEscolha.texto}</Aviso>}
             {paraCliente && <ParaCliente r={paraCliente} remoto={remoto} />}
             <p className="text-xs text-muted">Escolha o cClassTrib certo na coluna da tabela (ou clique no NCM para corrigir) e salve. A escolha fica gravada para este cliente, e a planilha para o cliente traz o que ele precisa mudar no sistema dele.</p>
-            <div className="max-h-[calc(100vh-160px)] min-h-[320px] overflow-auto rounded-md border border-line">
+            <TabelaRolavel className="rounded-md border border-line">
               <table className="w-full">
-                <thead className="sticky top-0 z-10 bg-navy-50 shadow-[0_1px_0_#E2E8F0]"><tr>
+                <thead className="bg-navy-50"><tr>
                   <th className="th">Código</th><th className="th">Descrição</th><th className="th">NCM</th><th className="th">Situação</th>
                   <th className="th">cClassTrib</th><th className="th">Tratamento</th>{res.notas > 0 && <th className="th">Na nota</th>}<th className="th">O que conferir</th>
                 </tr></thead>
@@ -569,8 +569,8 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                   ))}
                 </tbody>
               </table>
-              {res.produtos > res.linhas.length && <div className="p-3 text-xs text-muted">Mostrando {res.linhas.length} de {res.produtos} produtos. A lista completa está na planilha.</div>}
-            </div>
+            </TabelaRolavel>
+            {res.produtos > res.linhas.length && <div className="p-3 text-xs text-muted">Mostrando {res.linhas.length} de {res.produtos} produtos. A lista completa está na planilha.</div>}
           </>
         )}
       </div>

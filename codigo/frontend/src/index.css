@@ -30,3 +30,6 @@ body { @apply text-ink antialiased; font-feature-settings: 'tnum' 1; }
 .th { @apply px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-muted; }
 .td { @apply px-3 py-2 text-sm border-t border-line; }
 .chip { @apply inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold; }
+
+.sem-barra-x { scrollbar-width: none; }
+.sem-barra-x::-webkit-scrollbar { height: 0; }
