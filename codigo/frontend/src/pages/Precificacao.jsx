@@ -196,22 +196,25 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
   const [novo, setNovo] = useState(null)
   const [aberto, setAberto] = useState(null)
   const [soCesta, setSoCesta] = useState(false)
+  const [porProduto, setPorProduto] = useState(true)
+  const [enviando, setEnviando] = useState(false)
   const input = useRef()
   const enviar = async (files) => {
     if (!files?.length) return
-    setErro(null); setRes(null); setNovo(null)
+    setErro(null); setRes(null); setNovo(null); setEnviando(true)
     const fd = new FormData()
     for (const f of files) fd.append('files', f)
     try {
-      const r = await api.upload(`/api/precificacao/entradas${c ? `?cliente_id=${c.id}` : ''}`, fd)
+      const q = new URLSearchParams({ por_produto: porProduto, ...(c ? { cliente_id: c.id } : {}) })
+      const r = await api.upload(`/api/precificacao/entradas?${q}`, fd)
       if (r.precisa_cliente) setNovo(r); else setRes(r)
-    } catch (e) { setErro(e.message) }
+    } catch (e) { setErro(e.message) } finally { setEnviando(false); if (input.current) input.current.value = '' }
   }
   const criarECalcular = async (regime) => {
     try {
       const cli = await api.post('/api/precificacao/clientes', { nome: novo.nome || 'Cliente', cnpj: novo.cnpj, regime })
       await recarregar(); setEscolhido(cli.id)
-      setRes(await api.post('/api/precificacao/entradas/recalcular', { pasta: novo.pasta, cliente_id: cli.id })); setNovo(null)
+      setRes(await api.post('/api/precificacao/entradas/recalcular', { pasta: novo.pasta, cliente_id: cli.id, por_produto: porProduto })); setNovo(null)
     } catch (e) { setErro(e.message) }
   }
   const remargem = async (i, margem) => {
@@ -227,9 +230,12 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
   return (
     <div className="card space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><div className="font-semibold text-navy">Nota de entrada (XML)</div><div className="text-xs text-muted">Custo, frete, IPI, ST e créditos saem da nota. O cliente é achado pelo CNPJ do destinatário.</div></div>
-        <button className="btn-primary" onClick={() => input.current.click()}><Icon name="arquivo" />Escolher XMLs</button>
-        <input ref={input} type="file" multiple accept=".xml,.zip" className="hidden" onChange={(e) => enviar(e.target.files)} />
+        <div><div className="font-semibold text-navy">Notas de entrada: XML ou SPED Fiscal</div><div className="text-xs text-muted">Custo, frete, IPI, ST e créditos saem das notas de compra. O cliente é achado pelo CNPJ do destinatário (XML) ou do SPED (registro 0000).</div></div>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" className="accent-navy" checked={porProduto} onChange={(e) => setPorProduto(e.target.checked)} />Um preço por produto (última compra)</label>
+          <button className="btn-primary" disabled={enviando} onClick={() => input.current.click()}><Icon name="arquivo" />{enviando ? 'Lendo...' : 'Escolher XMLs ou SPED'}</button>
+        </div>
+        <input ref={input} type="file" multiple accept=".xml,.zip,.txt" className="hidden" onChange={(e) => enviar(e.target.files)} />
       </div>
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
       {novo && (
@@ -250,6 +256,7 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
             <Kpi rotulo="Lucro" valor={brl(res.resumo.lucro)} destaque />
           </div>
           {res.outros_destinos > 0 && <Aviso>{res.outros_destinos} itens de notas de outro destinatário ficaram de fora.</Aviso>}
+          {res.do_sped && <Aviso>Lido do SPED Fiscal: {res.itens_lidos} itens de entrada{res.por_produto ? `, ${res.linhas.length} produtos (última compra de cada um)` : ''}. O SPED Fiscal não traz a CBS e o IBS da compra: o crédito deles não entra no imposto a pagar (e, no Simples, no custo). Para isso, use os XMLs.</Aviso>}
           <div className="flex items-center justify-between">
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-navy" checked={soCesta} onChange={(e) => setSoCesta(e.target.checked)} />Só itens da cesta básica ({res.resumo.cesta || 0})</label>
             <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha</button>

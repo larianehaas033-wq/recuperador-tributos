@@ -101,3 +101,31 @@ def test_cesta_basica_destacada_e_icms_7_em_sc():
     assert not pr["cesta_nacional"] and not pr["cesta_sc"] and pr["aviso"]
     sem = _cli("PRESUMIDO", uf="SC", cesta_sc=0, nome="Sem cesta")
     assert p.calcular(sem, {"descricao": "ARROZ TIPO 1", "ncm": "10063021", "custo_unit": 20})["percentuais"]["ICMS"] == 17.0
+
+
+def test_sped_fiscal_entradas_com_rateio_e_ultima_compra():
+    sped = Path(tempfile.mkdtemp()) / "sped.txt"
+    sped.write_text("\n".join([
+        "|0000|017|0|01012027|31012027|MERCADO SPED LTDA|11222333000144||SC|123||4219200|||A|0|",
+        "|0150|F1|DISTRIBUIDORA NORTE|1058|99888777000166||||||||",
+        "|0200|A1|NOTEBOOK X||||00|84713012||||",
+        "|0200|B2|ARROZ TIPO 1 5KG||||00|10063021||||",
+        # C100 de entrada: frete 10, seguro 0, outras 0 (rateados pelo valor dos itens)
+        "|C100|0|1|F1|55|00|1|100|" + "1" * 44 + "|05012027|05012027|300,00|0|0|0|300,00|0|10,00|0,00|0,00|300,00|"
+        "30,00|0|0|0|0|0|0|0|",
+        "|C170|1|A1|NOTEBOOK X|1|UN|200,00|0|0|000|1102||200,00|12,00|24,00|0|0|0|0|||0|0|0|0|||||||||||||",
+        "|C170|2|B2|ARROZ|10|UN|100,00|0|0|020|1102||100,00|7,00|6,00|0|0|0|0|||0|0|0|0|||||||||||||",
+        "|C100|0|1|F1|55|00|1|101|" + "2" * 44 + "|20012027|20012027|220,00|0|0|0|220,00|0|0|0|0|220,00|"
+        "26,40|0|0|0|0|0|0|0|",
+        "|C170|1|A1|NOTEBOOK X|1|UN|220,00|0|0|000|1102||220,00|12,00|26,40|0|0|0|0|||0|0|0|0|||||||||||||",
+        "|C990|8|", "|9999|10|"]), encoding="latin-1")
+    itens = p.ler_sped(sped)
+    assert len(itens) == 3
+    note = itens[0]
+    assert note["descricao"] == "NOTEBOOK X" and note["ncm"] == "84713012" and abs(note["frete"] - 6.67) < 0.01
+    assert itens[1]["custo_unit"] == 10 and abs(itens[1]["frete"] - 0.333) < 0.01 and itens[1]["credito_icms"] == 0.6
+    _cli("PRESUMIDO", cnpj="11222333000144", nome="Mercado SPED")
+    r = p.precificar_entradas([sped])
+    assert r["do_sped"] and r["itens_lidos"] == 3 and len(r["linhas"]) == 2      # notebook: só a última compra
+    nb = next(l for l in r["linhas"] if l["ncm"] == "84713012")
+    assert nb["custo"] == 220 and nb["nota"] == "101"

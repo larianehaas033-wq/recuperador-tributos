@@ -789,7 +789,7 @@ def prec_calcular(body: PrecItem):
 
 
 @app.post("/api/precificacao/entradas")
-async def prec_entradas(files: list[UploadFile], cliente_id: int | None = None):
+async def prec_entradas(files: list[UploadFile], cliente_id: int | None = None, por_produto: bool | None = None):
     destino = config.DATA_DIR / "uploads" / ("prec-" + uuid.uuid4().hex[:8])
     destino.mkdir(parents=True)
     caminhos = []
@@ -800,7 +800,7 @@ async def prec_entradas(files: list[UploadFile], cliente_id: int | None = None):
                 out.write(chunk)
         caminhos.append(destino / nome)
     try:
-        r = precificacao.precificar_entradas(caminhos, cliente_id)
+        r = precificacao.precificar_entradas(caminhos, cliente_id, por_produto)
     except ValueError as e:
         raise HTTPException(400, str(e))
     r["pasta"] = destino.name
@@ -810,6 +810,7 @@ async def prec_entradas(files: list[UploadFile], cliente_id: int | None = None):
 class PrecPasta(BaseModel):
     pasta: str
     cliente_id: int
+    por_produto: bool | None = None
 
 
 @app.post("/api/precificacao/entradas/recalcular")
@@ -818,7 +819,8 @@ def prec_recalcular(body: PrecPasta):
     if not pasta.is_dir():
         raise HTTPException(404, "Arquivos não encontrados. Envie as notas de novo.")
     try:
-        return dict(precificacao.precificar_entradas(sorted(pasta.iterdir()), body.cliente_id), pasta=pasta.name)
+        return dict(precificacao.precificar_entradas(sorted(pasta.iterdir()), body.cliente_id, body.por_produto),
+                    pasta=pasta.name)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

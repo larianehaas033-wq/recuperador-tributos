@@ -262,10 +262,92 @@ def ler_entradas(paths: list[Path]) -> list[dict]:
     return out
 
 
-def precificar_entradas(paths: list[Path], cliente_id: int | None = None) -> dict:
-    itens = ler_entradas(paths)
+def ler_sped(path: Path) -> list[dict]:
+    """Itens das notas de entrada do SPED Fiscal (EFD ICMS/IPI): C100 + C170, com a descrição e o NCM do cadastro
+    do próprio cliente (0200). Frete, seguro e outras despesas do C100 são rateados pelo valor de cada item."""
+    from ..parsers.sped_common import campo, iter_registros, num, only_digits
+    cnpj = nome = ""
+    produtos: dict = {}
+    participantes: dict = {}
+    nota = None
+    itens_nota: list = []
+    out: list = []
+
+    def fechar():
+        if not nota or not itens_nota:
+            return
+        total = sum(max(i["_vl"], 0) for i in itens_nota) or 1
+        for i in itens_nota:
+            peso = max(i["_vl"], 0) / total
+            q = i["quantidade"] or 1
+            i["frete"] = nota["frete"] * peso / q
+            i["seguro"] = nota["seguro"] * peso / q
+            i["outras"] = nota["outras"] * peso / q
+            i.pop("_vl")
+            out.append(i)
+
+    for f in iter_registros(path):
+        reg = campo(f, 1)
+        if reg == "0000":
+            nome, cnpj = campo(f, 6), only_digits(campo(f, 7))
+        elif reg == "0150":
+            participantes[campo(f, 2)] = campo(f, 3)
+        elif reg == "0200":
+            produtos[campo(f, 2)] = {"descricao": campo(f, 3), "unidade": campo(f, 6), "ncm": only_digits(campo(f, 8))}
+        elif reg == "C100":
+            fechar()
+            itens_nota = []
+            entrada = campo(f, 2) == "0" and campo(f, 6) in ("00", "01", "06", "07", "08")
+            nota = {"numero": campo(f, 8), "data": campo(f, 11) or campo(f, 10), "fornecedor": participantes.get(
+                campo(f, 4), campo(f, 4)), "frete": num(campo(f, 18)), "seguro": num(campo(f, 19)),
+                "outras": num(campo(f, 20))} if entrada else None
+        elif reg == "C170" and nota:
+            pr = produtos.get(campo(f, 3), {})
+            q = num(campo(f, 5)) or 1.0
+            vl, desc = num(campo(f, 7)), num(campo(f, 8))
+            cst = campo(f, 10)
+            d = nota["data"]
+            itens_nota.append({
+                "arquivo": path.name, "nota": nota["numero"], "emissao": f"{d[4:8]}-{d[2:4]}-{d[0:2]}" if len(d) == 8 else "",
+                "fornecedor": nota["fornecedor"], "cnpj_dest": cnpj, "nome_dest": nome, "codigo": campo(f, 3),
+                "descricao": pr.get("descricao") or campo(f, 4), "ncm": pr.get("ncm", ""),
+                "unidade": campo(f, 6) or pr.get("unidade", ""), "quantidade": q,
+                "custo_unit": (vl - desc) / q, "ipi": num(campo(f, 24)) / q, "icms_st": num(campo(f, 18)) / q,
+                "st": cst[-2:] in ("10", "30", "60", "70") or num(campo(f, 18)) > 0,
+                "credito_icms": num(campo(f, 15)) / q, "cbs_compra": 0.0, "ibs_compra": 0.0, "_vl": vl - desc,
+                "origem": "SPED"})
+        elif reg in ("C990", "9999"):
+            fechar()
+            nota, itens_nota = None, []
+    fechar()
+    return out
+
+
+def _ultima_compra(itens: list[dict]) -> list[dict]:
+    """Um preço por produto: fica a compra mais recente de cada código (ou descrição) do produto."""
+    por: dict = {}
+    for i in itens:
+        k = (i.get("cnpj_dest"), i.get("codigo") or norm(i.get("descricao")), i.get("ncm"))
+        if k not in por or (i.get("emissao") or "") >= (por[k].get("emissao") or ""):
+            por[k] = i
+    return list(por.values())
+
+
+def precificar_entradas(paths: list[Path], cliente_id: int | None = None, por_produto: bool | None = None) -> dict:
+    from ..parsers.sped_common import identificar_tipo
+    speds = [p for p in paths if p.suffix.lower() == ".txt" and identificar_tipo(p) == "EFD_ICMS_IPI"]
+    contrib = [p for p in paths if p.suffix.lower() == ".txt" and p not in speds]
+    itens = ler_entradas([p for p in paths if p.suffix.lower() != ".txt"])
+    for sp in speds:
+        itens += ler_sped(sp)
     if not itens:
-        raise ValueError("Nenhuma nota de compra (NF-e) encontrada nos arquivos.")
+        if contrib:
+            raise ValueError("O arquivo é o SPED Contribuições. Para a precificação, use o SPED Fiscal (EFD ICMS/IPI) "
+                             "ou os XMLs das notas de compra.")
+        raise ValueError("Nenhuma nota de compra encontrada (XML de NF-e ou SPED Fiscal com C100/C170 de entrada).")
+    total_itens = len(itens)
+    if por_produto if por_produto is not None else bool(speds):
+        itens = _ultima_compra(itens)
     destinos = {i["cnpj_dest"]: i["nome_dest"] for i in itens}
     c = cliente(cliente_id) if cliente_id else None
     if c is None and len(destinos) == 1:
@@ -285,7 +367,8 @@ def precificar_entradas(paths: list[Path], cliente_id: int | None = None) -> dic
                            "entrada": i, "quantidade": i["quantidade"], "impostos": {}, "custo_liquido": 0,
                            "preco_final": 0, "lucro": 0})
     outros = len(itens) - len(linhas)
-    return {"cliente": c, "linhas": linhas, "outros_destinos": outros,
+    return {"cliente": c, "linhas": linhas, "outros_destinos": outros, "itens_lidos": total_itens,
+            "do_sped": bool(speds), "por_produto": len(itens) != total_itens or bool(speds),
             "arquivo": gerar_excel(c, linhas).name, "resumo": resumo(linhas)}
 
 

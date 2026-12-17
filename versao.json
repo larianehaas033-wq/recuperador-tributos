@@ -1,12 +1,12 @@
 {
-  "versao": "1.8.1",
+  "versao": "1.8.2",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.8.1.zip",
-  "sha256": "f84e53de96abe71172dbeb374ef36b46eec10b52bc66a364a3b1b4f653fccc24",
+  "pacote": "atualizacoes/sistema-1.8.2.zip",
+  "sha256": "d20c37f8ad7c566a20d704f50990a36064cec70656e1159bc91e6e25e352414b",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.5",
   "notas": [
-    "Cesta básica destacada na Precificação e na Consulta de NCM: Cesta Básica Nacional (IBS/CBS zero, LC 214 Anexo I) e cesta básica de SC (ICMS com carga de 7%, RICMS/SC Anexo 2, art. 11-A)",
-    "Precificação aplica sozinha o ICMS de 7% nos itens da cesta básica de SC (opção por cliente) e tem filtro 'Só itens da cesta básica'"
+    "Precificação também pelo SPED Fiscal (EFD ICMS/IPI): notas de entrada do C100/C170, com a descrição e o NCM do cadastro do cliente (0200) e frete, seguro e outras despesas rateados",
+    "Opção 'um preço por produto' usa a última compra de cada produto"
   ]
 }
