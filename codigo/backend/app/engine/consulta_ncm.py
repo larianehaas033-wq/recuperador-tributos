@@ -305,6 +305,31 @@ def candidatos(t: Tabela, ncm: str, data: str, condicionais: list | None = None)
     return {"produto": produto, "operacao": operacao}
 
 
+CONDICOES_PRODUTO = ("CONFORMIDADE", "REQUISITO", "DESTINAD", "QUANDO", "PROPRIO", "USO ", "EX ", "EX-", "EXCETO",
+                     "RESSALVAD", "SEM ADICAO", "IN NATURA", "PRE-COZID", "COZIDO", "REGISTRAD", "INFANTI")
+
+
+def _anexo_cita_o_ncm(ncm: str, itens: list[str]) -> bool:
+    """O texto do anexo cita o código do NCM (posição, subposição ou item) e não põe condição sobre o produto
+    (ex.: carnes de 02.07, arroz de 1006.20 e 1006.30). Exclusões só de outros códigos não contam como condição."""
+    import re
+    if not itens:
+        return False
+    for txt in itens:
+        t = norm(txt.replace("excetofoiesgras", "").replace("exceto foies gras", ""))
+        # "exceto os produtos dos códigos 0207.43.00 e 0207.53.00": exclusão por código, não por produto
+        t = re.sub(r"EXCETO (OS PRODUTOS )?(DOS |DO |NOS |NO |DA |NA |AS |OS )?(CODIGOS?|SUBPOSICO\w*|POSICO\w*)"
+                   r"[ 0-9.,E]*", " ", t)
+        codigos = {re.sub(r"\D", "", c) for c in re.findall(r"\b\d{2}\.\d{2}(?:\.\d{1,2}(?:\.\d{2})?)?\b|"
+                                                         r"\b\d{4}\.\d{1,2}(?:\.\d{2})?\b", txt)}
+        # código residual ("Outros": 3401.11.90, 3004.90.99) junta vários produtos: o nome no anexo restringe
+        validos = [c for c in codigos if len(c) >= 4 and not (len(c) == 8 and (c.endswith("90") or c.endswith("99")
+                                                                               or c[4:6] in ("90", "99")))]
+        if any(ncm.startswith(c) for c in validos) and not any(w in f" {t} " for w in CONDICOES_PRODUTO):
+            return True
+    return False
+
+
 def _romano(n) -> str | None:
     """CLTR_ANEXO vem em algarismo arábico ("15"); o texto dos anexos usa romano ("XV")."""
     if not n or not str(n).isdigit():
@@ -424,6 +449,12 @@ def consultar(ncm: str, descricao: str = "", data: str | None = None, base_regra
         res.update(sugestao=integral, situacao="CERTO",
                    conferir="Nenhuma redução, isenção ou alíquota zero da LC 214/2025 está ligada a este NCM na "
                             "tabela oficial: tributação integral na venda comum.")
+        return res
+    if len(prod) == 1 and _anexo_cita_o_ncm(ncm, prod[0]["itens"]):
+        p = prod[0]
+        res.update(sugestao=p, situacao="CERTO",
+                   conferir="O anexo da lei cita este NCM sem condição sobre o produto: " + "; ".join(p["itens"][:3]))
+        res["alternativas"] = [integral]
         return res
     if len(prod) == 1:
         p = prod[0]

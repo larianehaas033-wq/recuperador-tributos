@@ -1,13 +1,11 @@
 {
-  "versao": "1.5.3",
+  "versao": "1.5.4",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.5.3.zip",
-  "sha256": "a921fc1fcaa349d0b00e647596e6c55dc904775e8dd4ae7191851cad08ec4bd5",
+  "pacote": "atualizacoes/sistema-1.5.4.zip",
+  "sha256": "2387eceef0a2ba7ac6b7a7166863ac16bd9aa7d713d1789a426585b106d4927b",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.3",
   "notas": [
-    "Catálogo de produtos na Consulta de NCM: as planilhas e XMLs consultados ensinam o programa; os produtos novos podem ser salvos (todos, escolhidos ou nenhum) ou salvos automaticamente",
-    "A busca por nome procura primeiro no catálogo (ex.: 'coxa sadia')",
-    "Planilha sem coluna NCM: o programa preenche o NCM dos produtos que já estão no catálogo"
+    "Consulta de NCM: quando o anexo da LC 214 cita o NCM sem condição sobre o produto (ex.: carnes de 02.07, arroz de 1006.20 e 1006.30), a situação sai como Certo em vez de Conferir"
   ]
 }
