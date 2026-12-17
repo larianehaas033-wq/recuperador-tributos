@@ -129,3 +129,14 @@ def test_sped_fiscal_entradas_com_rateio_e_ultima_compra():
     assert r["do_sped"] and r["itens_lidos"] == 3 and len(r["linhas"]) == 2      # notebook: só a última compra
     nb = next(l for l in r["linhas"] if l["ncm"] == "84713012")
     assert nb["custo"] == 220 and nb["nota"] == "101"
+
+
+def test_combustivel_monofasico_sem_icms_cbs_ibs_na_revenda():
+    c = _cli("PRESUMIDO", cnpj="44555666000177", nome="Posto Teste Monofasico")
+    r = p.calcular(c, {"descricao": "GASOLINA COMUM", "ncm": "27101259", "custo_unit": 5.18, "cst_icms": "61"}, 10)
+    assert r["monofasico"] and r["cbs"] == 0 and r["ibs"] == 0 and "ICMS" not in r["impostos"]
+    assert r["preco_final"] < 6.2
+    lub = p.calcular(c, {"descricao": "URANIA 3000 SAE 15W40", "ncm": "27101932", "custo_unit": 20, "st": True})
+    assert not lub["monofasico"] and lub["cbs"] > 0
+    alta = p.calcular(c, {"descricao": "OLEO DIESEL B S500", "ncm": "27101921", "custo_unit": 5.85})
+    assert "Margem de 30" in alta["aviso"]

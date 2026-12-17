@@ -124,6 +124,20 @@ def _icms_ncm(base, uf: str, ncm: str, descricao: str):
 
 
 # ------------------------------------------------------------------------------------------ cálculo
+# Combustíveis do regime monofásico (LC 214/2025, art. 172; ICMS ad rem da LC 192/2022): o imposto é cobrado uma vez
+# só, no produtor/importador. Na revenda (distribuidora e posto) não há ICMS, CBS nem IBS a destacar ou pagar.
+# Lubrificantes (2710.19.3x) ficam fora: não estão na lista do art. 172.
+COMBUSTIVEIS = ("271012", "2710191", "2710192", "271020", "2711", "220710", "220720", "3826")
+PIS_COFINS_DAS = Decimal("15.5")   # parte aproximada de PIS/COFINS (hoje CBS) no DAS do comércio, segregada na monofásica
+
+
+def monofasico(ncm: str, cst_icms: str = "") -> bool:
+    n = so_digitos(ncm)
+    if n.startswith("27101932") or n.startswith("2710193"):
+        return False
+    return any(n.startswith(x) for x in COMBUSTIVEIS) or (cst_icms or "")[-2:] == "61"
+
+
 def calcular(c: dict, item: dict, margem_override=None) -> dict:
     """item: descricao, ncm, quantidade, custo_unit (valor do produto), frete, seguro, outras, ipi, icms_st,
     credito_icms, cbs_compra, ibs_compra (valores unitários), st (bool)."""
@@ -132,7 +146,8 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
     simples = regime == "SIMPLES"
     regular_ibs = regime != "SIMPLES"           # IBS e CBS por fora (híbrido, Presumido, Real)
     ncm = so_digitos(item.get("ncm"))
-    st = bool(item.get("st"))
+    mono = monofasico(ncm, item.get("cst_icms", ""))
+    st = bool(item.get("st")) or mono
     g = grupo_do(c, ncm)
     margem = D(margem_override if margem_override not in (None, "") else g["margem"])
 
@@ -142,7 +157,7 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
         D(item.get("icms_st"))
     cred_icms = D(item.get("credito_icms")) if (not regime.startswith("SIMPLES") and not st) else Decimal(0)
     cbs_ibs_compra = D(item.get("cbs_compra")) + D(item.get("ibs_compra"))
-    cred_cbs_ibs = cbs_ibs_compra if regular_ibs else Decimal(0)
+    cred_cbs_ibs = cbs_ibs_compra if (regular_ibs and not mono) else Decimal(0)
     # no Simples com tudo no DAS, a CBS e o IBS pagos na compra não viram crédito: entram no custo
     custo_liq = custo + acrescimos - cred_icms + (cbs_ibs_compra if simples else Decimal(0))
 
@@ -161,7 +176,7 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
     if regime.startswith("SIMPLES"):
         das = D(c["aliq_das"])
         if st:   # com ST, a parte do ICMS sai do DAS (LC 123/2006, art. 18, § 4º-A)
-            das = das * (1 - D(c["parte_icms_das"]) / 100)
+            das = das * (1 - (D(c["parte_icms_das"]) + (PIS_COFINS_DAS if mono else 0)) / 100)
     irpj = D(c["irpj_csll"]) if regime == "PRESUMIDO" else Decimal(0)
     despesas = D(c["comissao"]) + D(c["cartao"])
     soma = icms_aliq + das + irpj + despesas + margem
@@ -180,12 +195,22 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
         aviso = "NCM inválido: calculado como tributação integral."
     elif r and not corr and r["situacao"] != "CERTO":
         aviso = f"Confira o cClassTrib {cod} na Consulta de NCM: {r['conferir'][:160]}"
+    if cod == "620001" and not mono and not corr:
+        # o 620001 é só para os combustíveis do art. 172; lubrificante e outros derivados têm tributação normal
+        cod, aviso = "000001", "Não é combustível do art. 172 (ex.: lubrificante): calculado com tributação integral."
     cl = t.classificacao(cod, DATA_REF) or t.classificacao("000001", DATA_REF)
     ef = aliquotas_efetivas(t, dict(cl, codigo=cod), DATA_REF)
     icms_valor = preco * icms_aliq / 100
     base_ibs = preco - icms_valor
-    cbs = base_ibs * (ef["CBS"] or 0) / 100 if regular_ibs else Decimal(0)
-    ibs = base_ibs * ((ef["IBSUF"] or 0) + (ef["IBSMun"] or 0)) / 100 if regular_ibs else Decimal(0)
+    cobra_ibs = regular_ibs and not mono
+    cbs = base_ibs * (ef["CBS"] or 0) / 100 if cobra_ibs else Decimal(0)
+    ibs = base_ibs * ((ef["IBSUF"] or 0) + (ef["IBSMun"] or 0)) / 100 if cobra_ibs else Decimal(0)
+    if mono:
+        cod, aviso = "620001", ("Combustível monofásico: o ICMS, a CBS e o IBS já foram cobrados no produtor/importador; "
+                                "na revenda não há imposto sobre o consumo a pagar.")
+        cl = t.classificacao(cod, DATA_REF) or cl
+        if margem >= 20:
+            aviso += f" Margem de {margem}% está alta para combustível: crie um grupo 'Combustíveis' com a margem real do posto."
     preco_final = preco + cbs + ibs
 
     das_valor = preco * das / 100
@@ -194,23 +219,23 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
     ir_real = lucro * D(c["ir_real"]) / 100 if regime == "REAL" else Decimal(0)
     pagar = {
         "ICMS": icms_valor - cred_icms if icms_aliq else Decimal(0),
-        "CBS": cbs - (D(item.get("cbs_compra")) if regular_ibs else 0),
-        "IBS": ibs - (D(item.get("ibs_compra")) if regular_ibs else 0),
+        "CBS": cbs - (D(item.get("cbs_compra")) if cobra_ibs else 0),
+        "IBS": ibs - (D(item.get("ibs_compra")) if cobra_ibs else 0),
         "DAS": das_valor, "IRPJ/CSLL": irpj_valor + ir_real,
     }
     total_imp = sum(pagar.values(), Decimal(0))
     return {
         "descricao": item.get("descricao", ""), "codigo": item.get("codigo", ""), "ncm": ncm,
         "quantidade": float(D(item.get("quantidade") or 1)), "grupo": g["nome"], "margem": float(margem),
-        "st": st, "cclasstrib": cod, "reducao": float(t.reducao(cl, "CBS", DATA_REF)), "aviso": aviso,
+        "st": st, "monofasico": mono, "cclasstrib": cod, "reducao": float(t.reducao(cl, "CBS", DATA_REF)), "aviso": aviso,
         "cesta_nacional": cod == "200003" and (bool(corr) or (r or {}).get("situacao") == "CERTO"), "cesta_sc": cesta,
         "custo": float(r2(custo)), "acrescimos": float(r2(acrescimos)), "creditos": float(r2(cred_icms + cred_cbs_ibs)),
         "custo_liquido": float(r2(custo_liq)), "preco_sugerido": float(r2(preco)), "cbs": float(r2(cbs)),
         "ibs": float(r2(ibs)), "preco_final": float(r2(preco_final)),
         "percentuais": {"ICMS": float(icms_aliq), "DAS": float(r2(das)), "IRPJ/CSLL": float(irpj),
                         "Comissão e cartão": float(despesas), "Margem": float(margem),
-                        "CBS": float(ef["CBS"] or 0) if regular_ibs else 0,
-                        "IBS": float((ef["IBSUF"] or 0) + (ef["IBSMun"] or 0)) if regular_ibs else 0},
+                        "CBS": float(ef["CBS"] or 0) if cobra_ibs else 0,
+                        "IBS": float((ef["IBSUF"] or 0) + (ef["IBSMun"] or 0)) if cobra_ibs else 0},
         "impostos": {k: float(r2(v)) for k, v in pagar.items() if v},
         "total_impostos": float(r2(total_imp)), "lucro": float(r2(lucro - ir_real)),
         "comissao_cartao": float(r2(preco * despesas / 100)),
@@ -254,7 +279,7 @@ def ler_entradas(paths: list[Path]) -> list[dict]:
                 "custo_unit": float(u(D(_t(prod, "vProd")) - D(_t(prod, "vDesc")))),
                 "frete": float(u(_t(prod, "vFrete"))), "seguro": float(u(_t(prod, "vSeg"))),
                 "outras": float(u(_t(prod, "vOutro"))), "ipi": float(u(_t(ipi, "vIPI"))),
-                "icms_st": float(u(st_val)), "st": cst in CST_ST or st_val > 0,
+                "icms_st": float(u(st_val)), "st": cst in CST_ST or st_val > 0, "cst_icms": cst,
                 "credito_icms": float(u(D(_t(icms, "vICMS")) or D(_t(icms, "vCredICMSSN")))),
                 "cbs_compra": float(u(_t(g, "gCBS/vCBS"))),
                 "ibs_compra": float(u(D(_t(g, "gIBSUF/vIBSUF")) + D(_t(g, "gIBSMun/vIBSMun")))),
@@ -313,7 +338,7 @@ def ler_sped(path: Path) -> list[dict]:
                 "descricao": pr.get("descricao") or campo(f, 4), "ncm": pr.get("ncm", ""),
                 "unidade": campo(f, 6) or pr.get("unidade", ""), "quantidade": q,
                 "custo_unit": (vl - desc) / q, "ipi": num(campo(f, 24)) / q, "icms_st": num(campo(f, 18)) / q,
-                "st": cst[-2:] in ("10", "30", "60", "70") or num(campo(f, 18)) > 0,
+                "st": cst[-2:] in ("10", "30", "60", "70") or num(campo(f, 18)) > 0, "cst_icms": cst,
                 "credito_icms": num(campo(f, 15)) / q, "cbs_compra": 0.0, "ibs_compra": 0.0, "_vl": vl - desc,
                 "origem": "SPED"})
         elif reg in ("C990", "9999"):

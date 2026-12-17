@@ -268,7 +268,7 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
                 {res.linhas.map((l, i) => (soCesta && !l.cesta_nacional && !l.cesta_sc) ? null : (
                   <React.Fragment key={i}>
                     <tr className={l.cesta_nacional || l.cesta_sc ? 'bg-green-50/60' : ''}>
-                      <td className="td min-w-[200px]">{l.descricao}<Cesta l={l} /><div className="text-[11px] text-muted">NF {l.nota} · {l.fornecedor}{l.st ? ' · ST' : ''}</div>{l.erro && <div className="text-xs text-bad">{l.erro}</div>}{l.aviso && <div className="text-[11px] text-warn">{l.aviso}</div>}</td>
+                      <td className="td min-w-[200px]">{l.descricao}<Cesta l={l} /><div className="text-[11px] text-muted">NF {l.nota} · {l.fornecedor}{l.monofasico ? ' · Monofásico' : l.st ? ' · ST' : ''}</div>{l.erro && <div className="text-xs text-bad">{l.erro}</div>}{l.aviso && <div className="text-[11px] text-warn">{l.aviso}</div>}</td>
                       <td className="td num">{fmtNcm(l.ncm)}</td>
                       <td className="td text-xs">{l.grupo}</td>
                       <td className="td"><input className="input num !w-20 !px-2 !py-1" defaultValue={l.margem} onBlur={(e) => num(e.target.value) !== l.margem && remargem(i, e.target.value)} /></td>

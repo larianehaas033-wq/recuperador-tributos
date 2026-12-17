@@ -1,12 +1,13 @@
 {
-  "versao": "1.8.2",
+  "versao": "1.8.3",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.8.2.zip",
-  "sha256": "d20c37f8ad7c566a20d704f50990a36064cec70656e1159bc91e6e25e352414b",
+  "pacote": "atualizacoes/sistema-1.8.3.zip",
+  "sha256": "95fb580223ecf4ae5d2dbc4a608730a5070c15ff14744fdd4e5e9bec0336f50d",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.5",
   "notas": [
-    "Precificação também pelo SPED Fiscal (EFD ICMS/IPI): notas de entrada do C100/C170, com a descrição e o NCM do cadastro do cliente (0200) e frete, seguro e outras despesas rateados",
-    "Opção 'um preço por produto' usa a última compra de cada produto"
+    "Combustíveis monofásicos (gasolina, diesel, etanol, GLP, biodiesel, gás natural, querosene de aviação, óleo combustível): sem ICMS, CBS e IBS na revenda",
+    "Lubrificante não usa mais o cClassTrib 620001: tributação integral",
+    "Aviso de margem alta para combustível"
   ]
 }
