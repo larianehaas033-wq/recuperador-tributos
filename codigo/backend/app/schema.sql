@@ -311,3 +311,19 @@ CREATE TABLE IF NOT EXISTS sessoes (
     expira_em     TEXT NOT NULL,
     ip            TEXT
 );
+
+-- Correções de cadastro escolhidas na Consulta de NCM, por cliente (CNPJ do emitente) e produto
+CREATE TABLE IF NOT EXISTS correcoes_produtos (
+    id            INTEGER PRIMARY KEY,
+    cnpj          TEXT NOT NULL DEFAULT '',
+    empresa       TEXT,
+    codigo        TEXT,
+    descricao     TEXT NOT NULL,
+    desc_norm     TEXT NOT NULL,
+    ncm_informado TEXT NOT NULL,
+    ncm_correto   TEXT NOT NULL,
+    cclasstrib    TEXT NOT NULL,
+    usuario       TEXT,
+    criado_em     TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (cnpj, desc_norm, ncm_informado)
+);

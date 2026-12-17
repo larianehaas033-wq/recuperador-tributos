@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.17.3",
+ "versao": "2026.12.17.4",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -6041,6 +6041,164 @@
   ],
   "parafuso": [
    "7318"
+  ],
+  "picole": [
+   "2105"
+  ],
+  "sorvete": [
+   "2105"
+  ],
+  "pringles": [
+   "200520"
+  ],
+  "batata chips": [
+   "200520"
+  ],
+  "batata palha": [
+   "200520"
+  ],
+  "chips": [
+   "200520",
+   "1904"
+  ],
+  "batata frita": [
+   "200410",
+   "200520"
+  ],
+  "salgadinho": [
+   "1904",
+   "200520"
+  ],
+  "molho": [
+   "2103"
+  ],
+  "extrato tomate": [
+   "2002"
+  ],
+  "polpa tomate": [
+   "2002"
+  ],
+  "ketchup": [
+   "210320"
+  ],
+  "catchup": [
+   "210320"
+  ],
+  "maionese": [
+   "210390"
+  ],
+  "mostarda": [
+   "210330"
+  ],
+  "tempero": [
+   "2103",
+   "0910"
+  ],
+  "caldo": [
+   "2104"
+  ],
+  "achocolatado": [
+   "1806"
+  ],
+  "bolo": [
+   "1905"
+  ],
+  "torrada": [
+   "1905"
+  ],
+  "pao queijo": [
+   "1905",
+   "1901"
+  ],
+  "pizza": [
+   "1905",
+   "2106"
+  ],
+  "lasanha": [
+   "1902"
+  ],
+  "nuggets": [
+   "160232"
+  ],
+  "empanado": [
+   "1602"
+  ],
+  "hamburguer": [
+   "1602",
+   "0201",
+   "0202"
+  ],
+  "almondega": [
+   "1602"
+  ],
+  "refresco": [
+   "2106"
+  ],
+  "gelatina": [
+   "2106",
+   "3503"
+  ],
+  "doce leite": [
+   "190190"
+  ],
+  "leite fermentado": [
+   "0403"
+  ],
+  "bebida lactea": [
+   "0403",
+   "2202"
+  ],
+  "energetico": [
+   "2202"
+  ],
+  "isotonico": [
+   "2202"
+  ],
+  "cafe soluvel": [
+   "2101"
+  ],
+  "capsula cafe": [
+   "0901",
+   "2101"
+  ],
+  "amaciante": [
+   "3809",
+   "3402"
+  ],
+  "saco lixo": [
+   "3923"
+  ],
+  "vela": [
+   "3406"
+  ],
+  "fosforo": [
+   "3605"
+  ],
+  "pilha": [
+   "8506"
+  ],
+  "lampada": [
+   "8539"
+  ],
+  "esponja": [
+   "3924",
+   "6805",
+   "3921"
+  ],
+  "pao forma": [
+   "1905"
+  ],
+  "pao frances": [
+   "1905"
+  ],
+  "linguica calabresa": [
+   "1601"
+  ],
+  "queijo ralado": [
+   "0406"
+  ],
+  "creme dental infantil": [
+   "330610"
   ]
  },
  "programa_minimo": "1.4.21",

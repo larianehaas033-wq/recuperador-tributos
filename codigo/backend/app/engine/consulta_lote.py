@@ -18,7 +18,8 @@ from ..parsers.nfe_xml import _strip_ns, iter_xml_sources
 from ..rules.loader import carregar
 from . import catalogo
 from .comum import norm
-from .consulta_ncm import arred2, calcular, consultar, so_digitos, tabela
+from . import correcoes
+from .consulta_ncm import alerta_ncm, aplicar_escolha, arred2, calcular, consultar, opcoes, so_digitos, tabela
 
 SITUACAO = {"CERTO": "Certo", "CONFERIR": "Conferir descrição", "AMBIGUO": "Escolher entre opções",
             "NCM_INVALIDO": "NCM inválido"}
@@ -174,15 +175,34 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
             if achado:
                 it["ncm"], it["ncm_catalogo"] = achado, True
 
+    # correções já escolhidas pelo escritório para o cliente e o produto: NCM e cClassTrib confirmados
+    ja_corr: dict = {}
+    for it in itens:
+        it["ncm_informado"] = it["ncm"]
+        k = (it.get("emitente", ""), catalogo.chave(it["descricao"]), it["ncm"])
+        if k not in ja_corr:
+            ja_corr[k] = correcoes.buscar(*k) if it["descricao"] else None
+        if ja_corr[k]:
+            it["escolha"] = ja_corr[k]
+            it["ncm"] = ja_corr[k]["ncm_correto"]
+
     hoje = date.today().isoformat()
     # ano de referência: 2027 enquanto 2026 não acabou (a CBS passa a ser cobrada em 2027)
     ref = data_ref or (hoje if hoje >= "2027-01-01" else "2027-01-01")
     cache: dict = {}
 
-    def consulta(ncm, desc, data):
-        k = (ncm, norm(desc), data)
+    def consulta(ncm, desc, data, escolha=None):
+        k = (ncm, norm(desc), data, (escolha or {}).get("cclasstrib"))
         if k not in cache:
-            cache[k] = consultar(ncm, desc, data, base_regras)
+            r = consultar(ncm, desc, data, base_regras)
+            if escolha:
+                r = aplicar_escolha(r, escolha["cclasstrib"], escolha.get("usuario", ""), escolha.get("criado_em", ""))
+            elif r["ncm_valido"]:
+                aviso = alerta_ncm(desc, ncm, base_regras.sinonimos_ncm)
+                if aviso:
+                    r = dict(r, alerta_ncm=aviso, conferir=aviso + " " + r["conferir"],
+                             situacao="CONFERIR" if r["situacao"] == "CERTO" else r["situacao"])
+            cache[k] = r
         return cache[k]
 
     produtos: dict = {}
@@ -191,10 +211,10 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     for i, it in enumerate(itens):
         if i % 500 == 0:
             progress("Consultando a tabela oficial", 0.1 + 0.8 * i / total)
-        r = consulta(it["ncm"], it["descricao"], ref)
+        r = consulta(it["ncm"], it["descricao"], ref, it.get("escolha"))
         data = it.get("data") or ref          # nos XMLs, a comparação com a nota usa a data de emissão
-        rn = consulta(it["ncm"], it["descricao"], data) if data != ref else r
-        chave = (it.get("emitente", ""), it["codigo"] or norm(it["descricao"]), it["ncm"])
+        rn = consulta(it["ncm"], it["descricao"], data, it.get("escolha")) if data != ref else r
+        chave = (it.get("emitente", ""), it["codigo"] or norm(it["descricao"]), it["ncm_informado"])
         p = produtos.get(chave)
         if p is None:
             p = produtos[chave] = {"r": r, "codigo": it["codigo"], "descricao": it["descricao"], "ncm": it["ncm"],
@@ -202,7 +222,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
                                    "base": Decimal(0), "nota": Decimal(0), "calc_nota": Decimal(0),
                                    "calc_certo": Decimal(0), "sem_grupo": 0, "valor": it.get("valor"),
                                    "ref_base": Decimal(0), "ref_cbs": Decimal(0), "ref_ibs": Decimal(0), "ref_ok": False,
-                                   "ncm_catalogo": it.get("ncm_catalogo", False), "origem": it.get("origem", "")}
+                                   "ncm_catalogo": it.get("ncm_catalogo", False), "origem": it.get("origem", ""),
+                                   "cnpj": it.get("emitente", ""), "ncm_informado": it["ncm_informado"]}
         p["itens"] += 1
         # projeção no ano de referência com o cClassTrib correto (planilha com valor ou base da nota)
         base_ref = it.get("vbc") if it.get("vbc") is not None else it.get("valor")
@@ -259,12 +280,14 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     tem_xml = bool(xmls)
     arquivo = gerar_excel(linhas, divergentes, tem_xml, notas, ref)
     resumo = Counter(p["r"]["situacao"] for p in linhas)
+    lote_id = _guardar_lote(linhas, ref)
     progress("Concluído", 1.0)
     return {
         "arquivo": arquivo.name, "produtos": len(linhas), "itens": total, "notas": notas,
         "por_situacao": {SITUACAO[k]: v for k, v in resumo.items()},
         "divergentes": len(divergentes), "tabela": f"{t.versao} de {_br(t.data_versao)}",
-        "linhas": [_linha_json(p) for p in linhas[:300]],
+        "lote": lote_id,
+        "linhas": [_linha_json(p, i) for i, p in enumerate(linhas[:5000])],
         "diferenca_total": float(sum(p["calc_certo"] - p["nota"] for p in linhas)) if tem_xml else None,
         "ano_referencia": ref[:4], "aliquotas": t.aliquotas_do_ano(ref),
         "catalogo": {"novos": len(novos), "salvos_auto": salvos_auto, "lote": lote_cat,
@@ -288,13 +311,16 @@ def _br(d):
     return f"{d[8:10]}/{d[5:7]}/{d[:4]}" if d and len(d) >= 10 else d
 
 
-def _linha_json(p):
+def _linha_json(p, idx=None):
     r, s = p["r"], p["r"]["sugestao"] or {}
     usado = p["usados"].most_common(1)[0][0] if p["usados"] else ""
+    extra = {"idx": idx, "opcoes": opcoes(r) if r["ncm_valido"] else [], "alerta_ncm": r.get("alerta_ncm", ""),
+             "confirmado": bool(r.get("confirmado")), "ncm_informado": p.get("ncm_informado", r["ncm"]),
+             "emitente": p.get("emitente", "")}
     return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
             "ncm_catalogo": p["ncm_catalogo"],
             "cclasstrib": s.get("cclasstrib", ""), "cst": s.get("cst", ""), "reducao": s.get("reducao_cbs"),
-            "usado": usado, "confere": (not usado) or usado == s.get("cclasstrib"), "conferir": r["conferir"]}
+            "usado": usado, "confere": (not usado) or usado == s.get("cclasstrib"), "conferir": r["conferir"], **extra}
 
 
 # ------------------------------------------------------------------------------------------- Excel
@@ -487,3 +513,170 @@ def _red(a):
 
 def _fmt_ncm(n):
     return f"{n[:4]}.{n[4:6]}.{n[6:]}" if len(n or "") == 8 else (n or "")
+
+
+# --------------------------------------------------------------------------- escolhas e planilha para o cliente
+LOTES = config.DATA_DIR / "uploads" / "lotes"
+
+
+def _guardar_lote(linhas, ref: str) -> str:
+    import json
+    import uuid
+    LOTES.mkdir(parents=True, exist_ok=True)
+    lote = uuid.uuid4().hex[:12]
+    dados = {"ref": ref, "produtos": [{
+        "cnpj": p.get("cnpj", ""), "emitente": p.get("emitente", ""), "codigo": p["codigo"],
+        "descricao": p["descricao"], "ncm_informado": p.get("ncm_informado", p["ncm"]), "ncm": p["r"]["ncm"],
+        "usado": p["usados"].most_common(1)[0][0] if p["usados"] else "",
+        "situacao": p["r"]["situacao"], "conferir": p["r"]["conferir"], "alerta_ncm": p["r"].get("alerta_ncm", ""),
+        "confirmado": bool(p["r"].get("confirmado")), "sugestao": p["r"]["sugestao"],
+    } for p in linhas]}
+    (LOTES / f"{lote}.json").write_text(json.dumps(dados, ensure_ascii=False, default=str), encoding="utf-8")
+    return lote
+
+
+def _ler_lote(lote: str) -> tuple[dict, Path]:
+    import json
+    p = LOTES / f"{''.join(c for c in lote if c.isalnum())}.json"
+    if not p.exists():
+        raise ValueError("Consulta não encontrada. Consulte os arquivos de novo.")
+    return json.loads(p.read_text(encoding="utf-8")), p
+
+
+def salvar_escolhas(lote: str, escolhas: list[dict], usuario: str) -> list[dict]:
+    """Grava o NCM e o cClassTrib escolhidos para cada produto e devolve as linhas atualizadas."""
+    import json
+    dados, arq = _ler_lote(lote)
+    base_regras = carregar()
+    t = tabela()
+    saida = []
+    for e in escolhas:
+        i = int(e["idx"])
+        if not 0 <= i < len(dados["produtos"]):
+            continue
+        p = dados["produtos"][i]
+        ncm = so_digitos(e.get("ncm") or p["ncm"])
+        if not t.ncm_vigente(ncm, dados["ref"]):
+            raise ValueError(f"{p['descricao']}: o NCM {ncm} não existe ou não está vigente.")
+        r = consultar(ncm, p["descricao"], dados["ref"], base_regras)
+        validos = {o["cclasstrib"] for o in opcoes(r)}
+        cod = e.get("cclasstrib") or (r["sugestao"] or {}).get("cclasstrib")
+        if not cod:
+            raise ValueError(f"{p['descricao']}: escolha o cClassTrib (o NCM {ncm} tem mais de uma opção).")
+        if cod not in validos:
+            raise ValueError(f"{p['descricao']}: o cClassTrib {cod} não vale para o NCM {ncm}.")
+        correcoes.salvar(p["cnpj"], p["emitente"], p["codigo"], p["descricao"], p["ncm_informado"], ncm, cod, usuario)
+        catalogo.salvar([{"codigo": p["codigo"], "descricao": p["descricao"], "ncm": ncm, "cclasstrib": cod,
+                          "origem": "correção", "empresa": p["emitente"]}])
+        r = aplicar_escolha(r, cod, usuario, date.today().isoformat())
+        p.update(ncm=ncm, situacao="CERTO", conferir=r["conferir"], alerta_ncm="", confirmado=True,
+                 sugestao=r["sugestao"])
+        s = r["sugestao"]
+        saida.append({"idx": i, "ncm": ncm, "situacao": SITUACAO["CERTO"], "cclasstrib": cod, "cst": s["cst"],
+                      "reducao": s["reducao_cbs"], "conferir": r["conferir"], "confirmado": True, "alerta_ncm": "",
+                      "confere": (not p["usado"]) or p["usado"] == cod, "opcoes": opcoes(r)})
+    arq.write_text(json.dumps(dados, ensure_ascii=False, default=str), encoding="utf-8")
+    return saida
+
+
+def _a_corrigir(p: dict) -> bool:
+    s = p.get("sugestao") or {}
+    certo = p["situacao"] == "CERTO" or p.get("confirmado")
+    muda_ncm = p["ncm"] != p["ncm_informado"]
+    muda_cc = bool(certo and s.get("cclasstrib") and p.get("usado") and p["usado"] != s["cclasstrib"])
+    return muda_ncm or muda_cc
+
+
+def planilha_cliente(lote: str) -> dict:
+    """Planilha com o que o cliente (ou o suporte do sistema dele) precisa mudar no cadastro de cada produto."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    from ..reports.relatorios import NAVY, _livre
+    dados, _ = _ler_lote(lote)
+    prods = dados["produtos"]
+    corrigir = [p for p in prods if _a_corrigir(p)]
+    pendentes = [p for p in prods if not _a_corrigir(p) and p["situacao"] in ("AMBIGUO", "CONFERIR", "NCM_INVALIDO")
+                 and not p.get("confirmado")]
+    if not corrigir:
+        raise ValueError("Nenhum produto a corrigir: escolha os códigos certos e salve antes de gerar a planilha.")
+    empresas = sorted({p["emitente"] for p in corrigir if p["emitente"]})
+    wb = Workbook()
+    head, fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=NAVY)
+    destaque = PatternFill("solid", fgColor="FFF8E1")
+
+    ws = wb.active
+    ws.title = "Correções"
+    ws["A1"] = "Correção do cadastro tributário dos produtos"
+    ws["A1"].font = Font(bold=True, size=14, color=NAVY)
+    ws["A2"] = (f"{', '.join(empresas) or 'Cliente'} · {len(corrigir)} produtos · gerado em "
+                f"{date.today().strftime('%d/%m/%Y')}")
+    ws["A3"] = ("Atualize no cadastro de cada produto os campos destacados. Assim as próximas notas fiscais saem com "
+                "a tributação certa. As notas já emitidas não são alteradas.")
+    ws["A3"].alignment = Alignment(wrap_text=True)
+    ws.merge_cells("A3:L3")
+    ws.row_dimensions[3].height = 30
+    cols = ["Código do produto", "Descrição", "NCM atual", "NCM correto", "cClassTrib atual", "cClassTrib correto",
+            "CST IBS/CBS", "Tratamento", "Redução IBS/CBS (%)", "O que mudar", "Base legal", "Empresa"]
+    larg = [16, 42, 12, 12, 13, 13, 10, 40, 12, 34, 22, 30]
+    ws.append([])
+    ws.append(cols)
+    for i, w in enumerate(larg, 1):
+        c = ws.cell(row=5, column=i)
+        c.font, c.fill = head, fill
+        c.alignment = Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[c.column_letter].width = w
+    ws.freeze_panes = "C6"
+    row = 5
+    for p in sorted(corrigir, key=lambda x: (x["emitente"], x["descricao"])):
+        s = p.get("sugestao") or {}
+        mudar = []
+        if p["ncm"] != p["ncm_informado"]:
+            mudar.append("NCM")
+        if p.get("usado") and p["usado"] != s.get("cclasstrib"):
+            mudar.append("cClassTrib e CST do IBS/CBS")
+        fund = s.get("fundamento", "")
+        ws.append([p["codigo"], p["descricao"], _fmt_ncm(p["ncm_informado"]), _fmt_ncm(p["ncm"]), p.get("usado") or "",
+                   s.get("cclasstrib", ""), s.get("cst", ""), s.get("descricao", ""), s.get("reducao_cbs"),
+                   " e ".join(mudar), fund if fund.startswith("LC") else (f"LC 214/2025, {fund}" if fund else ""),
+                   p["emitente"]])
+        row += 1
+        if p["ncm"] != p["ncm_informado"]:
+            ws.cell(row=row, column=4).fill = destaque
+        if p.get("usado") and p["usado"] != s.get("cclasstrib"):
+            ws.cell(row=row, column=6).fill = destaque
+            ws.cell(row=row, column=7).fill = destaque
+    ws.auto_filter.ref = f"A5:L{row}"
+
+    if pendentes:
+        wp = wb.create_sheet("A definir")
+        wp.append(["Produtos que o escritório ainda vai confirmar (não alterar por enquanto)"])
+        wp["A1"].font = Font(bold=True, color=NAVY)
+        wp.append(["Código", "Descrição", "NCM", "Situação", "O que falta definir"])
+        for i, w in enumerate([16, 42, 12, 20, 80], 1):
+            wp.cell(row=2, column=i).font, wp.cell(row=2, column=i).fill = head, fill
+            wp.column_dimensions[wp.cell(row=2, column=i).column_letter].width = w
+        for p in pendentes:
+            wp.append([p["codigo"], p["descricao"], _fmt_ncm(p["ncm"]), SITUACAO[p["situacao"]], p["conferir"][:500]])
+
+    nome = "".join(ch for ch in (empresas[0] if len(empresas) == 1 else "clientes") if ch.isalnum() or ch in " -_")
+    out = _livre(config.DATA_DIR / "relatorios" /
+                 f"Correcao_cadastro_{nome[:40].strip().replace(' ', '_')}_{date.today().strftime('%Y-%m-%d')}.xlsx")
+    wb.save(out)
+    n_ncm = sum(1 for p in corrigir if p["ncm"] != p["ncm_informado"])
+    n_cc = sum(1 for p in corrigir if p.get("usado") and p["usado"] != (p.get("sugestao") or {}).get("cclasstrib"))
+    partes = []
+    if n_cc:
+        partes.append(f"{n_cc} com a classificação do IBS/CBS (cClassTrib) errada")
+    if n_ncm:
+        partes.append(f"{n_ncm} com o NCM errado")
+    mensagem = (
+        "Olá! Revisamos o cadastro tributário dos produtos de vocês para a Reforma Tributária (o IBS e a CBS "
+        "passam a ser cobrados em janeiro de 2027).\n\n"
+        f"Encontramos {len(corrigir)} produtos para corrigir: {' e '.join(partes)}.\n\n"
+        "Segue a planilha com o que precisa mudar em cada produto, com o código correto e a base legal. Por favor, "
+        "atualizem o cadastro no sistema de vocês (se preferirem, encaminhem a planilha ao suporte do sistema). "
+        "Assim as próximas notas já saem certas.\n\n"
+        "Qualquer dúvida, estamos à disposição.")
+    return {"arquivo": out.name, "produtos": len(corrigir), "pendentes": len(pendentes), "mensagem": mensagem,
+            "empresas": empresas}

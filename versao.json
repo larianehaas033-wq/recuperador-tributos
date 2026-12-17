@@ -1,11 +1,13 @@
 {
-  "versao": "1.6.1",
+  "versao": "1.7.0",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.6.1.zip",
-  "sha256": "3fc5c8ba0fe214fb9eceb6ba27ab22e539f22b421068fc04fe5440d0ecb9bb8a",
+  "pacote": "atualizacoes/sistema-1.7.0.zip",
+  "sha256": "0eb70b2e87a6d3a7306d5df13f98d7cd6b0c71bb1321f03b3d87083a3bb03da5",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.17.3",
+  "versao_regras": "2026.12.17.4",
   "notas": [
-    "Novo nome: Fiscal - TekHaas (antes Recuperador de Tributos). O atalho da Área de Trabalho troca de nome sozinho; dados e recuperação de tributos continuam iguais"
+    "Consulta de NCM: escolha do cClassTrib certo e correção do NCM produto a produto, gravadas por cliente (na próxima importação já vêm como Certo)",
+    "Planilha de correção para o cliente atualizar o cadastro no sistema dele, com mensagem pronta para WhatsApp ou e-mail",
+    "Aviso de NCM que não combina com a descrição (ex.: picolé em fruta congelada, Pringles em produto de padaria)"
   ]
 }

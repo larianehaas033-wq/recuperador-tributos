@@ -490,3 +490,63 @@ def info() -> dict:
 
 def _termos(lista):
     return tuple(termo(x) for x in lista)
+
+
+# ------------------------------------------------------------------------------- escolha e conferência do NCM
+def opcoes(res: dict) -> list[dict]:
+    """Códigos que podem ser escolhidos para o produto: a sugestão, as alternativas e a tributação integral."""
+    vistos, out = set(), []
+    for a in ([res["sugestao"]] if res.get("sugestao") else []) + res.get("alternativas", []) + res.get("operacao", []):
+        if a and a["cclasstrib"] not in vistos:
+            vistos.add(a["cclasstrib"])
+            red = a.get("reducao_cbs") or 0
+            trat = "integral" if not red else ("alíquota zero" if red >= 100 else f"redução de {red:g}%")
+            extra = " (só em operação específica)" if a.get("condicao") else ""
+            out.append({"cclasstrib": a["cclasstrib"], "rotulo": f"{a['cclasstrib']} · {trat}{extra}",
+                        "descricao": a.get("descricao", "")})
+    if "000001" not in vistos:
+        out.append({"cclasstrib": "000001", "rotulo": "000001 · integral", "descricao": "Tributação integral"})
+    return out
+
+
+def aplicar_escolha(res: dict, cclasstrib: str, quem: str = "", quando: str = "") -> dict:
+    """Resultado com o código escolhido pelo escritório, marcado como confirmado."""
+    t = tabela()
+    c = t.classificacao(cclasstrib, res["data"])
+    if not c:
+        return res
+    escolhido = _resumo_classif(t, dict(c, codigo=cclasstrib), res["data"])
+    escolhido["cclasstrib"] = cclasstrib
+    antes = [a for a in ([res["sugestao"]] if res.get("sugestao") else []) + res.get("alternativas", [])
+             if a["cclasstrib"] != cclasstrib]
+    quando_br = f" em {quando[8:10]}/{quando[5:7]}/{quando[:4]}" if quando and len(quando) >= 10 else ""
+    return dict(res, sugestao=escolhido, situacao="CERTO", alternativas=antes, confirmado=True,
+                conferir=f"Confirmado pelo escritório{(' (' + quem + ')') if quem else ''}{quando_br}.")
+
+
+def alerta_ncm(descricao: str, ncm: str, sinonimos: dict | None) -> str:
+    """Avisa quando a descrição indica um produto que a NCM classifica em outro código (ex.: picolé em 0811)."""
+    if not descricao or not sinonimos or len(ncm or "") != 8:
+        return ""
+    termos = [_raiz(x) for x in norm(descricao).split() if x not in PALAVRAS_VAZIAS and len(x) > 1]
+    achados = []
+    for k, prefixos in sinonimos.items():
+        ch = [_raiz(x) for x in norm(k).split()]
+        if ch and all(any(x == t or t.startswith(x) for t in termos) for x in ch):
+            achados.append((len(ch), k, prefixos))
+    if not achados:
+        return ""
+    if any(ncm.startswith(p) for _, _, pre in achados for p in pre):
+        return ""
+    maior = max(n for n, _, _ in achados)
+    sugeridos = [(k, pre) for n, k, pre in achados if n == maior]
+    txt = "; ".join(f"{k}: {', '.join(_fmt(p) for p in pre[:3])}" for k, pre in sugeridos[:3])
+    return f"A descrição não combina com o NCM {_fmt(ncm)}. NCM esperado ({txt}). Confira a classificação."
+
+
+def _fmt(n: str) -> str:
+    if len(n) == 8:
+        return f"{n[:4]}.{n[4:6]}.{n[6:]}"
+    if len(n) == 6:
+        return f"{n[:4]}.{n[4:]}"
+    return n

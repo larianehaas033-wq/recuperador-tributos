@@ -156,6 +156,27 @@ function baixarArquivo(nome) {
   document.body.appendChild(a); a.click(); a.remove()
 }
 
+function ParaCliente({ r, remoto }) {
+  const [copiado, setCopiado] = useState(false)
+  const copiar = async () => { try { await navigator.clipboard.writeText(r.mensagem); setCopiado(true) } catch { /* sem permissão */ } }
+  const abrir = async () => {
+    try { const x = await api.post('/api/relatorios/abrir', { nome: r.arquivo }); if (!x.aberto) baixarArquivo(r.arquivo) }
+    catch { baixarArquivo(r.arquivo) }
+  }
+  return (
+    <div className="rounded-md border border-gold bg-gold-100/40 p-4 text-sm">
+      <div className="font-semibold text-navy">Planilha para o cliente: {r.produtos} produtos a corrigir{r.empresas?.length ? ` · ${r.empresas.join(', ')}` : ''}</div>
+      {r.pendentes > 0 && <div className="mt-1 text-xs text-warn">{r.pendentes} produtos ainda sem definição foram para a aba "A definir" (o cliente não mexe neles por enquanto).</div>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="btn-primary" onClick={abrir}><Icon name="excel" />{remoto ? 'Baixar planilha' : 'Abrir planilha'}</button>
+        <button className="btn-ghost" onClick={copiar}>{copiado ? 'Mensagem copiada' : 'Copiar mensagem para o cliente'}</button>
+      </div>
+      <textarea readOnly className="input mt-3 h-40 text-xs" value={r.mensagem} />
+      <p className="mt-1 text-xs text-muted">Mande a planilha e a mensagem pelo WhatsApp ou e-mail do cliente. A mesma planilha serve para ajustar o cadastro no Domínio, se for o caso.</p>
+    </div>
+  )
+}
+
 function CartaoCatalogo({ cat, aoSalvar, admin }) {
   const [escolher, setEscolher] = useState(false)
   const [marcados, setMarcados] = useState(() => new Set(cat.amostra.map((_, i) => i)))
@@ -255,8 +276,38 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const [erro, setErro] = useState(null)
   const [arrastando, setArrastando] = useState(false)
   const [filtro, setFiltro] = useState('')
+  const [escolhas, setEscolhas] = useState({})
+  const [salvando, setSalvando] = useState(false)
+  const [msgEscolha, setMsgEscolha] = useState(null)
+  const [paraCliente, setParaCliente] = useState(null)
+  const [editaNcm, setEditaNcm] = useState({})
   const input = useRef()
   const inputPasta = useRef()
+  const mudar = (idx, campo, valor) => setEscolhas((e) => {
+    const atual = { ...(e[idx] || {}), [campo]: valor }
+    if (campo === 'ncm') delete atual.cclasstrib      // NCM novo: o código sai das opções dele
+    return { ...e, [idx]: atual }
+  })
+  const salvarEscolhas = async () => {
+    setSalvando(true); setMsgEscolha(null)
+    try {
+      const lista = Object.entries(escolhas).map(([idx, v]) => ({ idx: Number(idx), ...v, ncm: v.ncm ? v.ncm.replace(/\D/g, '') : undefined }))
+      const r = await api.post('/api/ncm/escolhas', { lote: res.lote, escolhas: lista })
+      const porIdx = Object.fromEntries(r.linhas.map((x) => [x.idx, x]))
+      setRes((old) => ({ ...old, linhas: old.linhas.map((l) => (porIdx[l.idx] ? { ...l, ...porIdx[l.idx] } : l)) }))
+      setEscolhas({}); setEditaNcm({})
+      setMsgEscolha({ tipo: 'ok', texto: `${r.linhas.length} produtos confirmados. Ficam gravados para este cliente: na próxima importação já aparecem como Certo.` })
+    } catch (e) { setMsgEscolha({ tipo: 'erro', texto: e.message }) } finally { setSalvando(false) }
+  }
+  const gerarParaCliente = async () => {
+    setMsgEscolha(null)
+    try {
+      if (Object.keys(escolhas).length) await salvarEscolhas()
+      const r = await api.post('/api/ncm/planilha-cliente', { lote: res.lote })
+      setParaCliente(r)
+      if (remoto) baixarArquivo(r.arquivo)
+    } catch (e) { setMsgEscolha({ tipo: 'erro', texto: e.message }) }
+  }
 
   const rodar = async (promessa) => {
     setErro(null); setRes(null)
@@ -282,7 +333,10 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
       if (!r.aberto) baixarArquivo(res.arquivo)
     } catch { baixarArquivo(res.arquivo) }
   }
-  const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)) : []
+  const aCorrigir = (l) => (l.ncm !== l.ncm_informado) || (l.usado && !l.confere && (l.situacao === 'Certo' || l.confirmado))
+  const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)
+    || (filtro === 'alerta' && l.alerta_ncm) || (filtro === 'cliente' && aCorrigir(l))) : []
+  const nEscolhas = Object.keys(escolhas).length
 
   return (
     <div className="card p-5">
@@ -321,12 +375,19 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5 text-xs">
-                {[['', 'Todos'], ['Escolher entre opções', 'Escolher'], ['Conferir descrição', 'Conferir'], ['NCM inválido', 'NCM inválido'], ['Certo', 'Certo']].concat(res.notas ? [['nao', 'cClassTrib diferente na nota']] : []).map(([k, t]) => (
+                {[['', 'Todos'], ['Escolher entre opções', 'Escolher'], ['Conferir descrição', 'Conferir'], ['alerta', 'NCM suspeito'], ['NCM inválido', 'NCM inválido'], ['Certo', 'Certo']].concat(res.notas ? [['nao', 'cClassTrib diferente na nota']] : []).concat([['cliente', 'A corrigir no cliente']]).map(([k, t]) => (
                   <button key={k} onClick={() => setFiltro(k)} className={`rounded border px-2.5 py-1 ${filtro === k ? 'border-navy bg-navy text-white' : 'border-line bg-white'}`}>{t}</button>
                 ))}
               </div>
-              <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha completa</button>
+              <div className="flex flex-wrap gap-2">
+                <button className="btn-primary" disabled={!nEscolhas || salvando} onClick={salvarEscolhas}>{salvando ? 'Salvando...' : `Salvar escolhas${nEscolhas ? ` (${nEscolhas})` : ''}`}</button>
+                <button className="btn-ghost" onClick={gerarParaCliente}><Icon name="excel" />Gerar planilha para o cliente</button>
+                <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha completa</button>
+              </div>
             </div>
+            {msgEscolha && <Aviso tipo={msgEscolha.tipo}>{msgEscolha.texto}</Aviso>}
+            {paraCliente && <ParaCliente r={paraCliente} remoto={remoto} />}
+            <p className="text-xs text-muted">Escolha o cClassTrib certo na coluna da tabela (ou clique no NCM para corrigir) e salve. A escolha fica gravada para este cliente, e a planilha para o cliente traz o que ele precisa mudar no sistema dele.</p>
             <div className="overflow-x-auto rounded-md border border-line">
               <table className="w-full">
                 <thead className="bg-navy-50"><tr>
@@ -337,13 +398,30 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                   {linhas.map((l, i) => (
                     <tr key={i}>
                       <td className="td num">{l.codigo}</td>
-                      <td className="td">{l.descricao}</td>
-                      <td className="td num">{fmtNcm(l.ncm)}{l.ncm_catalogo && <div className="text-[10px] text-muted">do catálogo</div>}</td>
-                      <td className="td"><span className={`chip ${SIT_TXT[l.situacao]}`}>{l.situacao}</span></td>
-                      <td className="td num font-semibold">{l.cclasstrib || '—'}</td>
+                      <td className="td min-w-[180px]">{l.descricao}</td>
+                      <td className={`td num ${l.alerta_ncm ? 'text-bad' : ''}`}>
+                        {editaNcm[l.idx]
+                          ? <input className="input num !w-28 !px-2 !py-1" autoFocus placeholder="NCM certo" value={escolhas[l.idx]?.ncm ?? ''}
+                              onChange={(e) => mudar(l.idx, 'ncm', e.target.value)} />
+                          : <button className="num underline decoration-dotted hover:text-navy" title="Corrigir o NCM" onClick={() => setEditaNcm((x) => ({ ...x, [l.idx]: true }))}>{fmtNcm(l.ncm)}</button>}
+                        {l.ncm !== l.ncm_informado && <div className="text-[10px] text-muted">era {fmtNcm(l.ncm_informado)}</div>}
+                        {l.ncm_catalogo && <div className="text-[10px] text-muted">do catálogo</div>}
+                      </td>
+                      <td className="td"><span className={`chip ${SIT_TXT[l.situacao]}`}>{l.situacao}</span>{l.confirmado && <div className="mt-1 text-[10px] text-ok">confirmado</div>}</td>
+                      <td className="td num">
+                        {escolhas[l.idx]?.ncm
+                          ? <span className="text-xs text-muted">pelo NCM novo</span>
+                          : l.opcoes?.length
+                            ? <select className={`max-w-[190px] rounded border px-1 py-1 text-sm font-semibold ${escolhas[l.idx]?.cclasstrib ? 'border-gold bg-gold-100' : 'border-line'}`}
+                                value={escolhas[l.idx]?.cclasstrib ?? l.cclasstrib ?? ''} onChange={(e) => mudar(l.idx, 'cclasstrib', e.target.value)}>
+                                {!l.cclasstrib && <option value="">escolher...</option>}
+                                {l.opcoes.map((o) => <option key={o.cclasstrib} value={o.cclasstrib} title={o.descricao}>{o.rotulo}</option>)}
+                              </select>
+                            : <span className="font-semibold">{l.cclasstrib || '—'}</span>}
+                      </td>
                       <td className="td text-xs">{l.reducao == null ? '' : red({ reducao_cbs: l.reducao })}</td>
                       {res.notas > 0 && <td className={`td num ${l.confere ? '' : 'font-semibold text-bad'}`}>{l.usado || '—'}</td>}
-                      <td className="td text-xs text-muted">{l.conferir}</td>
+                      <td className="td min-w-[280px] text-xs text-muted">{l.conferir}</td>
                     </tr>
                   ))}
                 </tbody>

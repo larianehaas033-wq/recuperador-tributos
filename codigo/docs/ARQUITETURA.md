@@ -159,3 +159,8 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
   com o Windows (atalho em Inicializar do usuário) e com a porta liberada no Firewall só para rede privada/domínio
   (o Windows pede confirmação de administrador). O atalho do programa no servidor abre a janela no servidor que
   já está rodando; fechar a janela não derruba o servidor. Não fica exposto à internet.
+- 1.7.0: escolha do código certo na Consulta de NCM (cClassTrib e NCM por produto), gravada por cliente
+  (`engine/correcoes.py`, tabela `correcoes_produtos`: CNPJ do emitente + descrição + NCM informado). Na próxima
+  consulta o produto vem como Certo/confirmado. "Gerar planilha para o cliente" monta o que muda no cadastro (NCM,
+  cClassTrib e CST, base legal) e a mensagem pronta. Aviso de NCM que não combina com a descrição pelo dicionário
+  `sinonimos_ncm`. O XML da nota nunca é alterado (assinatura digital e cópia da SEFAZ).

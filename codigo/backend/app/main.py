@@ -33,7 +33,7 @@ PUBLICAS = {"/api/auth/estado", "/api/auth/login", "/api/auth/logout"}
 # só o administrador
 ADMIN = [("POST", "/api/configuracoes"), ("POST", "/api/agendar-atualizacao"), ("POST", "/api/atualizar-programa"),
          ("POST", "/api/reiniciar"), ("POST", "/api/fontes/revisada"), ("DELETE", "/api/empresas/"),
-         ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("*", "/api/usuarios"), ("*", "/api/rede/")]
+         ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("DELETE", "/api/ncm/correcoes/"), ("*", "/api/usuarios"), ("*", "/api/rede/")]
 # mexem em pastas ou programas do computador onde o Recuperador roda: só nele mesmo
 SO_LOCAL = ["/api/selecionar", "/api/importar", "/api/ncm/lote/caminhos", "/api/abrir-pasta", "/api/rede/ativar",
             "/api/rede/desativar"]
@@ -710,6 +710,45 @@ def ncm_buscar(q: str):
                                     "caminho": " > ".join(c["descricao"][:60] for c in t.caminho(x["ncm"])[:-1])})
     vistos = {x["ncm"] for x in do_catalogo}
     return do_catalogo + [x for x in t.buscar(q, sinonimos=carregar().sinonimos_ncm) if x["ncm"] not in vistos]
+
+
+class Escolhas(BaseModel):
+    lote: str
+    escolhas: list[dict]
+
+
+@app.post("/api/ncm/escolhas")
+def ncm_escolhas(body: Escolhas, request: Request):
+    u = request.state.usuario
+    try:
+        return {"linhas": consulta_lote.salvar_escolhas(body.lote, body.escolhas, u.get("nome") or "")}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class LoteRef(BaseModel):
+    lote: str
+
+
+@app.post("/api/ncm/planilha-cliente")
+def ncm_planilha_cliente(body: LoteRef):
+    try:
+        return consulta_lote.planilha_cliente(body.lote)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/ncm/correcoes")
+def ncm_correcoes():
+    from .engine import correcoes
+    return correcoes.listar()
+
+
+@app.delete("/api/ncm/correcoes/{item_id}")
+def ncm_correcoes_excluir(item_id: int):
+    from .engine import correcoes
+    correcoes.excluir(item_id)
+    return {"ok": True}
 
 
 class SalvarCatalogo(BaseModel):
