@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.3",
+  "versao": "1.9.4",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.3.zip",
-  "sha256": "1ea7691a7582338191541709ade3d50d1b121c6b7caf8b3294a4eb5a035fab8a",
+  "pacote": "atualizacoes/sistema-1.9.4.zip",
+  "sha256": "01f8aab0ec9c202edcab9242313011f02a9ba16b2e8f47ce18bc9d08f1629259",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Servidor da rede: regras e tabelas atualizadas todo dia e versão nova do programa instalada sozinha de madrugada"
+    "Servidor: versão nova do programa instalada de segunda a sexta entre 8h e 9h, com até 3 tentativas (8h00, 8h20, 8h40)"
   ]
 }

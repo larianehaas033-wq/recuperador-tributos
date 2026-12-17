@@ -61,7 +61,7 @@ export default function Configuracoes({ status, sessao, admin }) {
           <label className="mt-3 flex items-start gap-3 text-sm">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-navy" checked={cfg.programa_automatico !== false}
               onChange={(e) => salvar({ programa_automatico: e.target.checked })} />
-            <span>No servidor da rede, instalar a versão nova do programa sozinho de madrugada (entre 2h e 5h)<span className="block text-xs text-muted">Os outros computadores não precisam de nada: eles usam o programa do servidor.</span></span>
+            <span>No servidor da rede, instalar a versão nova do programa sozinho de segunda a sexta, entre 8h e 9h (até 3 tentativas: 8h00, 8h20 e 8h40)<span className="block text-xs text-muted">Os outros computadores não precisam de nada: eles usam o programa do servidor.</span></span>
           </label>
           <div className="mt-5 border-t border-line pt-4">
             <div className="text-sm font-medium">Atualizar todo dia, mesmo com o programa fechado</div>

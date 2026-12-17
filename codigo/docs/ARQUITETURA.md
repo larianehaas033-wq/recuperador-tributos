@@ -183,3 +183,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 1.9.3 — Servidor se atualiza sozinho
 - `launcher._auto_atualizar(porta, servidor)`: além de verificar a versão a cada 30 min, renova regras/tabelas uma vez por dia com o programa aberto (antes só ao abrir). No modo servidor, se houver versão nova, baixa e reinicia sozinho entre 2h e 5h (config `programa_automatico`, padrão ligado). Os computadores da rede usam o programa do servidor pelo navegador, então não precisam atualizar.
+
+## 1.9.4 — Janela de atualização do servidor
+- Versão nova do programa no servidor: seg a sex, entre 8h e 9h, até 3 tentativas (8h00, 8h20, 8h40) se a anterior falhar (`launcher.hora_de_tentar`). O laço roda a cada 5 min; a verificação de versão e a renovação diária das regras seguem a cada 30 min.

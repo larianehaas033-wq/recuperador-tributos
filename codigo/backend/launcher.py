@@ -221,6 +221,16 @@ def servidor_rede(porta: int) -> None:
             pass
 
 
+def hora_de_tentar(agora: time.struct_time, tentativas: dict) -> bool:
+    """Seg a sex, entre 8h e 9h: 1ª tentativa às 8h00, 2ª a partir de 8h20, 3ª a partir de 8h40, se a anterior falhou."""
+    dia = time.strftime("%Y-%m-%d", agora)
+    if tentativas.get("dia") != dia:
+        tentativas.update(dia=dia, feitas=0, ok=False)
+    if agora.tm_wday > 4 or agora.tm_hour != 8 or tentativas["ok"] or tentativas["feitas"] >= 3:
+        return False
+    return agora.tm_min >= 20 * tentativas["feitas"]
+
+
 def _auto_atualizar(porta: int | None = None, servidor: bool = False):
     from app import updater
 
@@ -238,29 +248,44 @@ def _auto_atualizar(porta: int | None = None, servidor: bool = False):
         regras_do_dia()
     except Exception as e:  # sem internet, segue sem atualizar
         print("Atualização automática falhou:", e)
-    while True:  # com o programa aberto, procura versão nova a cada 30 minutos
-        time.sleep(30 * 60)
-        try:
-            estado = updater.verificar_versao()
-        except Exception:
-            estado = {}
-        try:  # servidor fica ligado direto: as regras e tabelas são renovadas uma vez por dia
-            regras_do_dia()
-        except Exception:
-            pass
-        # no servidor, a versão nova do programa entra sozinha de madrugada (ninguém usando)
-        if servidor and porta and estado.get("nova") and 2 <= time.localtime().tm_hour < 5 \
-                and updater.configuracoes().get("programa_automatico", True):
+    # no servidor, a versão nova do programa entra sozinha de segunda a sexta, entre 8h e 9h:
+    # até 3 tentativas (8h00, 8h20, 8h40) caso a primeira falhe (sem internet, GitHub fora etc.)
+    tentativas = {"dia": None, "feitas": 0, "ok": False}
+    ultima_verificacao = time.time()
+    while True:
+        time.sleep(5 * 60)
+        agora = time.localtime()
+        estado = {}
+        if time.time() - ultima_verificacao >= 30 * 60:   # procura versão nova a cada 30 minutos
+            ultima_verificacao = time.time()
             try:
-                r = updater.baixar_versao()
-                if r.get("reiniciar"):
-                    import subprocess
-                    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--reiniciar", str(porta),
-                                      "--servidor"], cwd=str(Path(__file__).resolve().parent.parent))
-                    time.sleep(1)
-                    os._exit(0)
-            except Exception as e:
-                print("Atualização do programa falhou:", e)
+                estado = updater.verificar_versao()
+            except Exception:
+                estado = {}
+            try:  # servidor fica ligado o dia todo: regras e tabelas renovadas uma vez por dia
+                regras_do_dia()
+            except Exception:
+                pass
+        if not servidor or not porta or not updater.configuracoes().get("programa_automatico", True):
+            continue
+        if not hora_de_tentar(agora, tentativas):
+            continue
+        tentativas["feitas"] += 1
+        try:
+            estado = estado or updater.verificar_versao()
+            if not estado.get("nova"):
+                tentativas["ok"] = True                  # nada novo hoje
+                continue
+            r = updater.baixar_versao()
+            if r.get("reiniciar"):
+                tentativas["ok"] = True
+                import subprocess
+                subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--reiniciar", str(porta),
+                                  "--servidor"], cwd=str(Path(__file__).resolve().parent.parent))
+                time.sleep(1)
+                os._exit(0)
+        except Exception as e:
+            print(f"Atualização do programa falhou (tentativa {tentativas['feitas']} de 3):", e)
 
 
 def main() -> None:
