@@ -9,7 +9,7 @@ import csv
 import io
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -223,7 +223,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
                                    "calc_certo": Decimal(0), "sem_grupo": 0, "valor": it.get("valor"),
                                    "ref_base": Decimal(0), "ref_cbs": Decimal(0), "ref_ibs": Decimal(0), "ref_ok": False,
                                    "ncm_catalogo": it.get("ncm_catalogo", False), "origem": it.get("origem", ""),
-                                   "cnpj": it.get("emitente", ""), "ncm_informado": it["ncm_informado"]}
+                                   "cnpj": it.get("emitente", ""), "ncm_informado": it["ncm_informado"],
+                                   "enviado_em": (it.get("escolha") or {}).get("enviado_em"), "ultimo_errado": None}
         p["itens"] += 1
         # projeção no ano de referência com o cClassTrib correto (planilha com valor ou base da nota)
         base_ref = it.get("vbc") if it.get("vbc") is not None else it.get("valor")
@@ -258,6 +259,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
         p["calc_certo"] += calc_certo if calc_certo is not None else (calc_nota or Decimal(0))
         dif_calc = (calc_nota - declarado) if calc_nota is not None else None
         dif_cad = (calc_certo - calc_nota) if (calc_certo is not None and calc_nota is not None) else None
+        if it.get("data") and ((cod_certo and it["cclasstrib_atual"] != cod_certo) or it["ncm_informado"] != it["ncm"]):
+            p["ultimo_errado"] = max(p["ultimo_errado"] or "", it["data"])
         if (dif_calc and abs(dif_calc) >= Decimal("0.01")) or (dif_cad and abs(dif_cad) >= Decimal("0.01")) \
                 or (cod_certo and it["cclasstrib_atual"] != cod_certo):
             divergentes.append({**it, "cclasstrib_certo": cod_certo or "", "declarado": declarado,
@@ -315,6 +318,7 @@ def _linha_json(p, idx=None):
     r, s = p["r"], p["r"]["sugestao"] or {}
     usado = p["usados"].most_common(1)[0][0] if p["usados"] else ""
     extra = {"idx": idx, "opcoes": opcoes(r) if r["ncm_valido"] else [], "alerta_ncm": r.get("alerta_ncm", ""),
+             "enviado_em": p.get("enviado_em"), "ultimo_errado": p.get("ultimo_errado"),
              "confirmado": bool(r.get("confirmado")), "ncm_informado": p.get("ncm_informado", r["ncm"]),
              "emitente": p.get("emitente", "")}
     return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
@@ -530,6 +534,7 @@ def _guardar_lote(linhas, ref: str) -> str:
         "usado": p["usados"].most_common(1)[0][0] if p["usados"] else "",
         "situacao": p["r"]["situacao"], "conferir": p["r"]["conferir"], "alerta_ncm": p["r"].get("alerta_ncm", ""),
         "confirmado": bool(p["r"].get("confirmado")), "sugestao": p["r"]["sugestao"],
+        "enviado_em": p.get("enviado_em"), "ultimo_errado": p.get("ultimo_errado"),
     } for p in linhas]}
     (LOTES / f"{lote}.json").write_text(json.dumps(dados, ensure_ascii=False, default=str), encoding="utf-8")
     return lote
@@ -579,12 +584,22 @@ def salvar_escolhas(lote: str, escolhas: list[dict], usuario: str) -> list[dict]
     return saida
 
 
-def _a_corrigir(p: dict) -> bool:
+def _precisa_mudar(p: dict) -> bool:
     s = p.get("sugestao") or {}
     certo = p["situacao"] == "CERTO" or p.get("confirmado")
     muda_ncm = p["ncm"] != p["ncm_informado"]
     muda_cc = bool(certo and s.get("cclasstrib") and p.get("usado") and p["usado"] != s["cclasstrib"])
     return muda_ncm or muda_cc
+
+
+def _reenviar(p: dict) -> bool:
+    """Já foi para o cliente, mas há nota emitida depois do envio ainda errada: o cliente não corrigiu."""
+    return bool(p.get("enviado_em") and p.get("ultimo_errado") and p["ultimo_errado"] > p["enviado_em"][:10])
+
+
+def _a_corrigir(p: dict) -> bool:
+    """Vai para a planilha do cliente: precisa mudar e ainda não foi enviado (ou foi e voltou a sair errado)."""
+    return _precisa_mudar(p) and (not p.get("enviado_em") or _reenviar(p))
 
 
 def planilha_cliente(lote: str) -> dict:
@@ -598,7 +613,13 @@ def planilha_cliente(lote: str) -> dict:
     corrigir = [p for p in prods if _a_corrigir(p)]
     pendentes = [p for p in prods if not _a_corrigir(p) and p["situacao"] in ("AMBIGUO", "CONFERIR", "NCM_INVALIDO")
                  and not p.get("confirmado")]
+    ja_enviados = [p for p in prods if _precisa_mudar(p) and not _a_corrigir(p)]
     if not corrigir:
+        if ja_enviados:
+            datas = sorted({p["enviado_em"][:10] for p in ja_enviados})
+            raise ValueError(f"Nada novo para o cliente: os {len(ja_enviados)} produtos a corrigir já foram enviados "
+                             f"({', '.join(_br(d) for d in datas)}) e nenhuma nota emitida depois disso saiu errada. "
+                             "A planilha enviada está na pasta de relatórios.")
         raise ValueError("Nenhum produto a corrigir: escolha os códigos certos e salve antes de gerar a planilha.")
     empresas = sorted({p["emitente"] for p in corrigir if p["emitente"]})
     wb = Workbook()
@@ -614,11 +635,11 @@ def planilha_cliente(lote: str) -> dict:
     ws["A3"] = ("Atualize no cadastro de cada produto os campos destacados. Assim as próximas notas fiscais saem com "
                 "a tributação certa. As notas já emitidas não são alteradas.")
     ws["A3"].alignment = Alignment(wrap_text=True)
-    ws.merge_cells("A3:L3")
+    ws.merge_cells("A3:M3")
     ws.row_dimensions[3].height = 30
     cols = ["Código do produto", "Descrição", "NCM atual", "NCM correto", "cClassTrib atual", "cClassTrib correto",
-            "CST IBS/CBS", "Tratamento", "Redução IBS/CBS (%)", "O que mudar", "Base legal", "Empresa"]
-    larg = [16, 42, 12, 12, 13, 13, 10, 40, 12, 34, 22, 30]
+            "CST IBS/CBS", "Tratamento", "Redução IBS/CBS (%)", "O que mudar", "Base legal", "Empresa", "Observação"]
+    larg = [16, 42, 12, 12, 13, 13, 10, 40, 12, 34, 22, 30, 44]
     ws.append([])
     ws.append(cols)
     for i, w in enumerate(larg, 1):
@@ -639,14 +660,16 @@ def planilha_cliente(lote: str) -> dict:
         ws.append([p["codigo"], p["descricao"], _fmt_ncm(p["ncm_informado"]), _fmt_ncm(p["ncm"]), p.get("usado") or "",
                    s.get("cclasstrib", ""), s.get("cst", ""), s.get("descricao", ""), s.get("reducao_cbs"),
                    " e ".join(mudar), fund if fund.startswith("LC") else (f"LC 214/2025, {fund}" if fund else ""),
-                   p["emitente"]])
+                   p["emitente"],
+                   (f"Já enviado em {_br(p['enviado_em'][:10])}, mas a nota de {_br(p['ultimo_errado'])} ainda saiu "
+                    "com o cadastro antigo." if _reenviar(p) else "")])
         row += 1
         if p["ncm"] != p["ncm_informado"]:
             ws.cell(row=row, column=4).fill = destaque
         if p.get("usado") and p["usado"] != s.get("cclasstrib"):
             ws.cell(row=row, column=6).fill = destaque
             ws.cell(row=row, column=7).fill = destaque
-    ws.auto_filter.ref = f"A5:L{row}"
+    ws.auto_filter.ref = f"A5:M{row}"
 
     if pendentes:
         wp = wb.create_sheet("A definir")
@@ -663,6 +686,18 @@ def planilha_cliente(lote: str) -> dict:
     out = _livre(config.DATA_DIR / "relatorios" /
                  f"Correcao_cadastro_{nome[:40].strip().replace(' ', '_')}_{date.today().strftime('%Y-%m-%d')}.xlsx")
     wb.save(out)
+    import json
+    n_reenv = sum(1 for p in corrigir if _reenviar(p))
+    agora = datetime.now().isoformat(sep=" ", timespec="seconds")
+    for p in corrigir:   # grava como enviado (e como correção, se foi o programa que achou sozinho)
+        s = p.get("sugestao") or {}
+        correcoes.salvar(p["cnpj"], p["emitente"], p["codigo"], p["descricao"], p["ncm_informado"], p["ncm"],
+                         s.get("cclasstrib", ""), "")
+        correcoes.marcar_enviado(p["cnpj"], p["descricao"], p["ncm_informado"], agora)
+        p["enviado_em"] = agora
+        p["ultimo_errado"] = None
+    _, arq = _ler_lote(lote)
+    arq.write_text(json.dumps(dados, ensure_ascii=False, default=str), encoding="utf-8")
     n_ncm = sum(1 for p in corrigir if p["ncm"] != p["ncm_informado"])
     n_cc = sum(1 for p in corrigir if p.get("usado") and p["usado"] != (p.get("sugestao") or {}).get("cclasstrib"))
     partes = []
@@ -674,9 +709,11 @@ def planilha_cliente(lote: str) -> dict:
         "Olá! Revisamos o cadastro tributário dos produtos de vocês para a Reforma Tributária (o IBS e a CBS "
         "passam a ser cobrados em janeiro de 2027).\n\n"
         f"Encontramos {len(corrigir)} produtos para corrigir: {' e '.join(partes)}.\n\n"
+        + (f"Atenção: {n_reenv} desses produtos já tinham sido enviados antes, mas as notas mais recentes ainda saíram "
+           "com o cadastro antigo (veja a coluna Observação).\n\n" if n_reenv else "") +
         "Segue a planilha com o que precisa mudar em cada produto, com o código correto e a base legal. Por favor, "
         "atualizem o cadastro no sistema de vocês (se preferirem, encaminhem a planilha ao suporte do sistema). "
         "Assim as próximas notas já saem certas.\n\n"
         "Qualquer dúvida, estamos à disposição.")
     return {"arquivo": out.name, "produtos": len(corrigir), "pendentes": len(pendentes), "mensagem": mensagem,
-            "empresas": empresas}
+            "empresas": empresas, "ja_enviados": len(ja_enviados), "reenviados": n_reenv}

@@ -1,13 +1,11 @@
 {
-  "versao": "1.7.0",
+  "versao": "1.7.1",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.7.0.zip",
-  "sha256": "0eb70b2e87a6d3a7306d5df13f98d7cd6b0c71bb1321f03b3d87083a3bb03da5",
+  "pacote": "atualizacoes/sistema-1.7.1.zip",
+  "sha256": "7592be0b827cd50dd15fd429fd1fa501d21c8f128c6855ce1bea89a463ab02aa",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.4",
   "notas": [
-    "Consulta de NCM: escolha do cClassTrib certo e correção do NCM produto a produto, gravadas por cliente (na próxima importação já vêm como Certo)",
-    "Planilha de correção para o cliente atualizar o cadastro no sistema dele, com mensagem pronta para WhatsApp ou e-mail",
-    "Aviso de NCM que não combina com a descrição (ex.: picolé em fruta congelada, Pringles em produto de padaria)"
+    "Planilha para o cliente: produto já enviado não entra de novo, a não ser que uma nota emitida depois do envio volte a sair com o cadastro errado (aí entra com a observação 'já enviado em')"
   ]
 }

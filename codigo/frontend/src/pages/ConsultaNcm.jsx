@@ -166,6 +166,8 @@ function ParaCliente({ r, remoto }) {
   return (
     <div className="rounded-md border border-gold bg-gold-100/40 p-4 text-sm">
       <div className="font-semibold text-navy">Planilha para o cliente: {r.produtos} produtos a corrigir{r.empresas?.length ? ` · ${r.empresas.join(', ')}` : ''}</div>
+      {r.ja_enviados > 0 && <div className="mt-1 text-xs text-muted">{r.ja_enviados} produtos já enviados antes ficaram de fora (as notas depois do envio não saíram erradas).</div>}
+      {r.reenviados > 0 && <div className="mt-1 text-xs font-semibold text-bad">{r.reenviados} produtos voltaram: já tinham sido enviados, mas notas emitidas depois do envio ainda saíram erradas.</div>}
       {r.pendentes > 0 && <div className="mt-1 text-xs text-warn">{r.pendentes} produtos ainda sem definição foram para a aba "A definir" (o cliente não mexe neles por enquanto).</div>}
       <div className="mt-3 flex flex-wrap gap-2">
         <button className="btn-primary" onClick={abrir}><Icon name="excel" />{remoto ? 'Baixar planilha' : 'Abrir planilha'}</button>
@@ -304,6 +306,8 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
     try {
       if (Object.keys(escolhas).length) await salvarEscolhas()
       const r = await api.post('/api/ncm/planilha-cliente', { lote: res.lote })
+      const agora = new Date().toISOString().slice(0, 19).replace('T', ' ')
+      setRes((old) => ({ ...old, linhas: old.linhas.map((l) => (aCorrigir(l) ? { ...l, enviado_em: agora, ultimo_errado: null, confirmado: true } : l)) }))
       setParaCliente(r)
       if (remoto) baixarArquivo(r.arquivo)
     } catch (e) { setMsgEscolha({ tipo: 'erro', texto: e.message }) }
@@ -333,7 +337,9 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
       if (!r.aberto) baixarArquivo(res.arquivo)
     } catch { baixarArquivo(res.arquivo) }
   }
-  const aCorrigir = (l) => (l.ncm !== l.ncm_informado) || (l.usado && !l.confere && (l.situacao === 'Certo' || l.confirmado))
+  const precisa = (l) => (l.ncm !== l.ncm_informado) || (l.usado && !l.confere && (l.situacao === 'Certo' || l.confirmado))
+  const reenviar = (l) => l.enviado_em && l.ultimo_errado && l.ultimo_errado > l.enviado_em.slice(0, 10)
+  const aCorrigir = (l) => precisa(l) && (!l.enviado_em || reenviar(l))
   const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)
     || (filtro === 'alerta' && l.alerta_ncm) || (filtro === 'cliente' && aCorrigir(l))) : []
   const nEscolhas = Object.keys(escolhas).length
@@ -407,7 +413,8 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                         {l.ncm !== l.ncm_informado && <div className="text-[10px] text-muted">era {fmtNcm(l.ncm_informado)}</div>}
                         {l.ncm_catalogo && <div className="text-[10px] text-muted">do catálogo</div>}
                       </td>
-                      <td className="td"><span className={`chip ${SIT_TXT[l.situacao]}`}>{l.situacao}</span>{l.confirmado && <div className="mt-1 text-[10px] text-ok">confirmado</div>}</td>
+                      <td className="td"><span className={`chip ${SIT_TXT[l.situacao]}`}>{l.situacao}</span>{l.confirmado && <div className="mt-1 text-[10px] text-ok">confirmado</div>}
+                        {l.enviado_em && <div className={`mt-1 text-[10px] ${reenviar(l) ? 'font-semibold text-bad' : 'text-muted'}`}>{reenviar(l) ? 'enviado, mas voltou errado' : `enviado ${l.enviado_em.slice(8, 10)}/${l.enviado_em.slice(5, 7)}`}</div>}</td>
                       <td className="td num">
                         {escolhas[l.idx]?.ncm
                           ? <span className="text-xs text-muted">pelo NCM novo</span>

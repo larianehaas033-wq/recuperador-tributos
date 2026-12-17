@@ -23,7 +23,11 @@ def salvar(cnpj: str, empresa: str, codigo: str, descricao: str, ncm_informado: 
         con.execute(
             "INSERT INTO correcoes_produtos (cnpj, empresa, codigo, descricao, desc_norm, ncm_informado, ncm_correto, "
             "cclasstrib, usuario) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(cnpj, desc_norm, ncm_informado) DO UPDATE SET "
-            "ncm_correto=excluded.ncm_correto, cclasstrib=excluded.cclasstrib, usuario=excluded.usuario, "
+            # correção diferente da que foi enviada: precisa ir de novo para o cliente
+            "enviado_em=CASE WHEN ncm_correto=excluded.ncm_correto AND cclasstrib=excluded.cclasstrib "
+            "THEN enviado_em ELSE NULL END, "
+            "ncm_correto=excluded.ncm_correto, cclasstrib=excluded.cclasstrib, "
+            "usuario=COALESCE(NULLIF(excluded.usuario, ''), usuario), "
             "codigo=excluded.codigo, criado_em=CURRENT_TIMESTAMP",
             (cnpj or "", empresa or "", codigo or "", descricao, chave(descricao), ncm_informado, ncm_correto,
              cclasstrib, usuario or ""))
@@ -39,3 +43,9 @@ def listar(cnpj: str | None = None) -> list[dict]:
 def excluir(item_id: int) -> None:
     with db.tx() as con:
         con.execute("DELETE FROM correcoes_produtos WHERE id=?", (item_id,))
+
+
+def marcar_enviado(cnpj: str, descricao: str, ncm_informado: str, quando: str) -> None:
+    with db.tx() as con:
+        con.execute("UPDATE correcoes_produtos SET enviado_em=? WHERE cnpj=? AND desc_norm=? AND ncm_informado=?",
+                    (quando, cnpj or "", chave(descricao), ncm_informado))

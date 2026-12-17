@@ -80,3 +80,33 @@ def test_correcao_vale_so_para_o_cliente(pasta):
     _xml(outro, 2, [("9", "BATATA PRINGLES CHURRASCO 109G", "19059090", "15.00", "200003")], cnpj="99888777000166")
     r2 = processar([outro])
     assert not r2["linhas"][0]["confirmado"]
+
+
+def test_enviado_nao_volta_a_menos_que_nota_nova_saia_errada(pasta):
+    r = processar([pasta])
+    lin = {x["codigo"]: x for x in r["linhas"]}
+    salvar_escolhas(r["lote"], [{"idx": lin["2824"]["idx"], "cclasstrib": "000001"}], "Lariane")
+    pl = planilha_cliente(r["lote"])
+    assert pl["produtos"] >= 1
+    with pytest.raises(ValueError, match="já foram enviados"):     # mesma consulta: nada novo
+        planilha_cliente(r["lote"])
+    # importação de novo com as mesmas notas (emitidas antes do envio): não volta
+    r2 = processar([pasta])
+    lin2 = {x["codigo"]: x for x in r2["linhas"]}
+    assert lin2["2824"]["enviado_em"]
+    with pytest.raises(ValueError, match="já foram enviados"):
+        planilha_cliente(r2["lote"])
+    # nota nova, emitida depois do envio, ainda com o código antigo: volta, com observação
+    nova = Path(tempfile.mkdtemp())
+    _xml(nova, 3, [("2824", "BATATA PRINGLES CHURRASCO 109G", "19059090", "15.00", "200003")])
+    x = (nova / "3.xml").read_text(encoding="utf-8").replace("2026-12-10T", "2099-01-05T")
+    (nova / "3.xml").write_text(x, encoding="utf-8")
+    r3 = processar([nova])
+    pl3 = planilha_cliente(r3["lote"])
+    assert pl3["produtos"] == 1 and pl3["reenviados"] == 1 and "já tinham sido enviados" in pl3["mensagem"]
+    # cliente corrigiu: nota nova com o código certo não entra
+    ok = Path(tempfile.mkdtemp())
+    _xml(ok, 4, [("2824", "BATATA PRINGLES CHURRASCO 109G", "19059090", "15.00", "000001")])
+    r4 = processar([ok])
+    with pytest.raises(ValueError):
+        planilha_cliente(r4["lote"])

@@ -30,7 +30,8 @@ MIGRACOES = {"itens_nota": [("cst_ibscbs", "TEXT"), ("cclasstrib", "TEXT")],
                                ("vl_cred_sn", "REAL"), ("resumo_pis", "TEXT")],
              "creditos_identificados": [("num_item", "TEXT")],
              "analises": [("desatualizada", "INTEGER DEFAULT 0")],
-             "empresas": [("regime_manual", "TEXT")]}
+             "empresas": [("regime_manual", "TEXT")],
+             "correcoes_produtos": [("enviado_em", "TEXT")]}
 
 
 def init(path: Path | None = None) -> None:

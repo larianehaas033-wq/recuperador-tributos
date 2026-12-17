@@ -325,5 +325,6 @@ CREATE TABLE IF NOT EXISTS correcoes_produtos (
     cclasstrib    TEXT NOT NULL,
     usuario       TEXT,
     criado_em     TEXT DEFAULT CURRENT_TIMESTAMP,
+    enviado_em    TEXT,                      -- quando foi para o cliente na planilha de correção
     UNIQUE (cnpj, desc_norm, ncm_informado)
 );
