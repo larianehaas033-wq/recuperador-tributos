@@ -88,3 +88,16 @@ def test_xml_de_entrada_e_cliente_pelo_cnpj():
     assert r["cliente"]["id"] == c["id"] and l["custo"] == 10 and l["acrescimos"] == 1
     assert l["creditos"] == round(1.70 + 1.04, 2)
     assert r["resumo"]["produtos"] == 1 and r["arquivo"].startswith("Precificacao_")
+
+
+def test_cesta_basica_destacada_e_icms_7_em_sc():
+    c = _cli("PRESUMIDO", uf="SC")
+    arroz = p.calcular(c, {"descricao": "ARROZ TIPO 1 5KG", "ncm": "10063021", "custo_unit": 20})
+    assert arroz["cesta_nacional"] and arroz["cesta_sc"] and arroz["percentuais"]["ICMS"] == 7.0
+    assert arroz["cbs"] == 0
+    note = p.calcular(c, {"descricao": "NOTEBOOK", "ncm": "84713012", "custo_unit": 20})
+    assert not note["cesta_nacional"] and not note["cesta_sc"] and note["percentuais"]["ICMS"] == 17.0
+    pr = p.calcular(c, {"descricao": "BATATA PRINGLES", "ncm": "19059090", "custo_unit": 10})
+    assert not pr["cesta_nacional"] and not pr["cesta_sc"] and pr["aviso"]
+    sem = _cli("PRESUMIDO", uf="SC", cesta_sc=0, nome="Sem cesta")
+    assert p.calcular(sem, {"descricao": "ARROZ TIPO 1", "ncm": "10063021", "custo_unit": 20})["percentuais"]["ICMS"] == 17.0

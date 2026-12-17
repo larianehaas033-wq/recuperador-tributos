@@ -110,6 +110,8 @@ function UmProduto({ tabela }) {
               <span className="num text-lg font-bold text-navy">{fmtNcm(res.ncm)}</span>
               <span className={`chip ${SIT[res.situacao]?.[1]}`}>{SIT[res.situacao]?.[0]}</span>
               {res.imposto_seletivo && <span className="chip bg-red-50 text-bad">Imposto Seletivo a partir de 2027</span>}
+              {res.cesta_nacional && <span className="chip bg-green-100 text-ok">Cesta Básica Nacional</span>}
+              {res.cesta_sc && <span className="chip bg-gold-100 text-navy" title={`${res.cesta_sc.fundamento}. ${res.cesta_sc.vigencia}`}>Cesta básica SC · ICMS 7%</span>}
             </div>
             <div className="mt-1 text-xs text-muted">{res.caminho.map((c) => c.descricao).join(' > ')}</div>
           </div>
@@ -341,7 +343,8 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const reenviar = (l) => l.enviado_em && l.ultimo_errado && l.ultimo_errado > l.enviado_em.slice(0, 10)
   const aCorrigir = (l) => precisa(l) && (!l.enviado_em || reenviar(l))
   const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)
-    || (filtro === 'alerta' && l.alerta_ncm) || (filtro === 'cliente' && aCorrigir(l))) : []
+    || (filtro === 'alerta' && l.alerta_ncm) || (filtro === 'cliente' && aCorrigir(l))
+    || (filtro === 'cesta' && (l.cesta_nacional || l.cesta_sc))) : []
   const nEscolhas = Object.keys(escolhas).length
 
   return (
@@ -381,7 +384,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5 text-xs">
-                {[['', 'Todos'], ['Escolher entre opções', 'Escolher'], ['Conferir descrição', 'Conferir'], ['alerta', 'NCM suspeito'], ['NCM inválido', 'NCM inválido'], ['Certo', 'Certo']].concat(res.notas ? [['nao', 'cClassTrib diferente na nota']] : []).concat([['cliente', 'A corrigir no cliente']]).map(([k, t]) => (
+                {[['', 'Todos'], ['cesta', 'Cesta básica'], ['Escolher entre opções', 'Escolher'], ['Conferir descrição', 'Conferir'], ['alerta', 'NCM suspeito'], ['NCM inválido', 'NCM inválido'], ['Certo', 'Certo']].concat(res.notas ? [['nao', 'cClassTrib diferente na nota']] : []).concat([['cliente', 'A corrigir no cliente']]).map(([k, t]) => (
                   <button key={k} onClick={() => setFiltro(k)} className={`rounded border px-2.5 py-1 ${filtro === k ? 'border-navy bg-navy text-white' : 'border-line bg-white'}`}>{t}</button>
                 ))}
               </div>
@@ -404,7 +407,11 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                   {linhas.map((l, i) => (
                     <tr key={i}>
                       <td className="td num">{l.codigo}</td>
-                      <td className="td min-w-[180px]">{l.descricao}</td>
+                      <td className="td min-w-[180px]">{l.descricao}
+                        {(l.cesta_nacional || l.cesta_sc) && <div className="mt-1 flex flex-wrap gap-1">
+                          {l.cesta_nacional && <span className="chip bg-green-100 text-ok">Cesta Básica Nacional</span>}
+                          {l.cesta_sc && <span className="chip bg-gold-100 text-navy" title={l.cesta_sc}>Cesta SC · ICMS 7%</span>}
+                        </div>}</td>
                       <td className={`td num ${l.alerta_ncm ? 'text-bad' : ''}`}>
                         {editaNcm[l.idx]
                           ? <input className="input num !w-28 !px-2 !py-1" autoFocus placeholder="NCM certo" value={escolhas[l.idx]?.ncm ?? ''}

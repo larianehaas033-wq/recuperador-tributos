@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.17.4",
+ "versao": "2026.12.17.5",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -6199,6 +6199,137 @@
   ],
   "creme dental infantil": [
    "330610"
+  ]
+ },
+ "icms_cesta_basica": {
+  "uf": "SC",
+  "carga": 7.0,
+  "reducao_base": 41.667,
+  "vigencia": "RICMS/SC-01, Anexo 2, art. 11-A: até 31/12/2026. Prorrogação até 2031 aprovada pela Alesc em 01/12/2026 (PL 726/2026), com condições para a empresa; confira a sanção e as condições antes de aplicar em 2027.",
+  "itens": [
+   {
+    "inciso": "I",
+    "item": "Farinha de trigo, de milho ou de mandioca",
+    "ncm_prefixos": [
+     "11010010",
+     "11010020",
+     "11022000",
+     "11062000"
+    ]
+   },
+   {
+    "inciso": "II",
+    "item": "Massa alimentícia seca, não cozida nem recheada (exceto grano duro)",
+    "ncm_prefixos": [
+     "19021100",
+     "19021900"
+    ],
+    "excluir": [
+     "GRANO DURO",
+     "SEMOLA"
+    ]
+   },
+   {
+    "inciso": "III",
+    "item": "Pão francês, de trigo ou de sal",
+    "ncm_prefixos": [
+     "19059090",
+     "19059010"
+    ],
+    "palavras": [
+     "PAO FRANCES",
+     "PAO DE SAL",
+     "PAO DE TRIGO",
+     "PAO FRANC",
+     "CACETINHO"
+    ]
+   },
+   {
+    "inciso": "V",
+    "item": "Feijão",
+    "ncm_prefixos": [
+     "071331",
+     "071332",
+     "071333",
+     "071335",
+     "071339"
+    ]
+   },
+   {
+    "inciso": "VII",
+    "item": "Mel",
+    "ncm_prefixos": [
+     "04090000"
+    ]
+   },
+   {
+    "inciso": "VIII",
+    "item": "Farinha de arroz",
+    "ncm_prefixos": [
+     "11029000"
+    ],
+    "palavras": [
+     "ARROZ"
+    ]
+   },
+   {
+    "inciso": "IX",
+    "item": "Arroz polido, parboilizado ou integral (sem temperos)",
+    "ncm_prefixos": [
+     "100620",
+     "100630"
+    ],
+    "excluir": [
+     "TEMPER",
+     "PRONTO",
+     "COM ALHO",
+     "SABOR"
+    ]
+   },
+   {
+    "inciso": "X",
+    "item": "Carnes e miudezas de aves domésticas e de suíno (frescas, resfriadas ou congeladas)",
+    "ncm_prefixos": [
+     "0203",
+     "0207",
+     "020630",
+     "020641",
+     "020649"
+    ]
+   },
+   {
+    "inciso": "XI",
+    "item": "Erva-mate beneficiada",
+    "ncm_prefixos": [
+     "0903"
+    ]
+   },
+   {
+    "inciso": "XII",
+    "item": "Leite esterilizado longa vida (UHT)",
+    "ncm_prefixos": [
+     "04011010",
+     "04012010",
+     "04014010",
+     "04015010"
+    ]
+   },
+   {
+    "inciso": "XIII",
+    "item": "Pastas de farinha de trigo para padaria",
+    "ncm_prefixos": [
+     "19012010",
+     "19012020",
+     "19012090"
+    ],
+    "palavras": [
+     "PASTA",
+     "MASSA PARA",
+     "PRE-MISTURA",
+     "PREMISTURA",
+     "PRE MISTURA"
+    ]
+   }
   ]
  }
 }

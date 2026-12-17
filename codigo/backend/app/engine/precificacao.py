@@ -22,7 +22,7 @@ from ..parsers.nfe_xml import _strip_ns, iter_xml_sources
 from ..rules.loader import carregar
 from . import correcoes
 from .comum import contem, norm
-from .consulta_ncm import aliquotas_efetivas, consultar, so_digitos, tabela
+from .consulta_ncm import aliquotas_efetivas, cesta_nacional, cesta_sc, consultar, so_digitos, tabela
 
 DATA_REF = "2027-01-01"
 REGIMES = {"SIMPLES": "Simples Nacional (IBS e CBS no DAS)",
@@ -30,7 +30,7 @@ REGIMES = {"SIMPLES": "Simples Nacional (IBS e CBS no DAS)",
            "PRESUMIDO": "Lucro Presumido", "REAL": "Lucro Real"}
 CST_ST = {"10", "30", "60", "70", "201", "202", "203", "500"}
 CAMPOS = ("nome", "cnpj", "uf", "regime", "aliq_das", "parte_icms_das", "icms_interno", "irpj_csll", "ir_real",
-          "comissao", "cartao", "margem_padrao")
+          "comissao", "cartao", "margem_padrao", "cesta_sc")
 
 
 def D(v) -> Decimal:
@@ -148,10 +148,15 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
 
     # impostos por dentro
     base = carregar()
+    cesta = cesta_sc(base, ncm, item.get("descricao", ""), c.get("uf") or "SC")
     icms_aliq = Decimal(0)
     if not st and not regime.startswith("SIMPLES"):
-        icms_aliq = D(g["icms"] if g.get("icms") is not None else
-                      (_icms_ncm(base, c.get("uf") or "SC", ncm, item.get("descricao", "")) or c["icms_interno"]))
+        if g.get("icms") is not None:
+            icms_aliq = D(g["icms"])
+        elif cesta and c.get("cesta_sc", 1):
+            icms_aliq = D(cesta["carga"])          # cesta básica de SC: carga efetiva de 7%
+        else:
+            icms_aliq = D(_icms_ncm(base, c.get("uf") or "SC", ncm, item.get("descricao", "")) or c["icms_interno"])
     das = Decimal(0)
     if regime.startswith("SIMPLES"):
         das = D(c["aliq_das"])
@@ -173,6 +178,8 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
         aviso = "cClassTrib não definido para o NCM (várias opções): calculado como tributação integral."
     elif r and not r["ncm_valido"]:
         aviso = "NCM inválido: calculado como tributação integral."
+    elif r and not corr and r["situacao"] != "CERTO":
+        aviso = f"Confira o cClassTrib {cod} na Consulta de NCM: {r['conferir'][:160]}"
     cl = t.classificacao(cod, DATA_REF) or t.classificacao("000001", DATA_REF)
     ef = aliquotas_efetivas(t, dict(cl, codigo=cod), DATA_REF)
     icms_valor = preco * icms_aliq / 100
@@ -196,6 +203,7 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
         "descricao": item.get("descricao", ""), "codigo": item.get("codigo", ""), "ncm": ncm,
         "quantidade": float(D(item.get("quantidade") or 1)), "grupo": g["nome"], "margem": float(margem),
         "st": st, "cclasstrib": cod, "reducao": float(t.reducao(cl, "CBS", DATA_REF)), "aviso": aviso,
+        "cesta_nacional": cod == "200003" and (bool(corr) or (r or {}).get("situacao") == "CERTO"), "cesta_sc": cesta,
         "custo": float(r2(custo)), "acrescimos": float(r2(acrescimos)), "creditos": float(r2(cred_icms + cred_cbs_ibs)),
         "custo_liquido": float(r2(custo_liq)), "preco_sugerido": float(r2(preco)), "cbs": float(r2(cbs)),
         "ibs": float(r2(ibs)), "preco_final": float(r2(preco_final)),
@@ -288,7 +296,17 @@ def resumo(linhas: list[dict]) -> dict:
         for k, v in l["impostos"].items():
             imp[k] = round(imp.get(k, 0) + v * l["quantidade"], 2)
     return {"produtos": len(linhas), "custo": tot("custo_liquido"), "venda": tot("preco_final"),
+            "cesta": sum(1 for l in linhas if l.get("cesta_nacional") or l.get("cesta_sc")),
             "impostos": round(sum(imp.values()), 2), "por_imposto": imp, "lucro": tot("lucro")}
+
+
+def _cesta_txt(l: dict) -> str:
+    partes = []
+    if l.get("cesta_nacional"):
+        partes.append("Cesta Básica Nacional: IBS/CBS zero (LC 214, Anexo I)")
+    if l.get("cesta_sc"):
+        partes.append(f"Cesta básica SC: ICMS 7% ({l['cesta_sc']['fundamento']})")
+    return "; ".join(partes)
 
 
 # ------------------------------------------------------------------------------------------ Excel
@@ -310,11 +328,11 @@ def gerar_excel(c: dict, linhas: list[dict]) -> Path:
     ws.row_dimensions[2].height = 32
     cols = ["Nota", "Fornecedor", "Código", "Descrição", "NCM", "Qtd", "Grupo", "Margem %", "ST", "cClassTrib",
             "Custo", "Frete/IPI/ST/outros", "Créditos", "Custo líquido", "Preço sugerido", "CBS", "IBS",
-            "Preço final", "Impostos a pagar", "Carga %", "Lucro", "Aviso"]
+            "Preço final", "Impostos a pagar", "Carga %", "Lucro", "Cesta básica", "Aviso"]
     ws.append([])
     ws.append(cols)
     head, fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=NAVY)
-    for i, w in enumerate([9, 26, 12, 40, 11, 7, 14, 9, 5, 10, 11, 12, 11, 12, 12, 9, 9, 12, 12, 8, 11, 40], 1):
+    for i, w in enumerate([9, 26, 12, 40, 11, 7, 14, 9, 5, 10, 11, 12, 11, 12, 12, 9, 9, 12, 12, 8, 11, 34, 40], 1):
         cel = ws.cell(row=4, column=i)
         cel.font, cel.fill = head, fill
         cel.alignment = Alignment(wrap_text=True, vertical="center")
@@ -324,7 +342,10 @@ def gerar_excel(c: dict, linhas: list[dict]) -> Path:
         ws.append([l.get("nota", ""), l.get("fornecedor", ""), l["codigo"], l["descricao"], l["ncm"], l["quantidade"],
                    l["grupo"], l["margem"], "Sim" if l["st"] else "", l["cclasstrib"], l["custo"], l["acrescimos"],
                    l["creditos"], l["custo_liquido"], l["preco_sugerido"], l["cbs"], l["ibs"], l["preco_final"],
-                   l["total_impostos"], l["carga"], l["lucro"], l["aviso"]])
+                   l["total_impostos"], l["carga"], l["lucro"], _cesta_txt(l), l["aviso"]])
+        if l.get("cesta_nacional") or l.get("cesta_sc"):
+            for cel in ws[ws.max_row]:
+                cel.fill = PatternFill("solid", fgColor="E8F5E9")
     for row in ws.iter_rows(min_row=5, min_col=11, max_col=21):
         for cel in row:
             cel.number_format = '#,##0.00'

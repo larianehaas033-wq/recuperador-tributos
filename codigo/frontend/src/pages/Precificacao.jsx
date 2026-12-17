@@ -74,6 +74,13 @@ function Configurar({ lista, regimes, recarregar, escolhido, setEscolhido }) {
           <Campo rotulo="Taxa de cartão" valor={c.cartao} onChange={m('cartao')} />
           <Campo rotulo="Margem padrão" valor={c.margem_padrao} onChange={m('margem_padrao')} ajuda="Sem grupo" />
         </div>
+        {!simples && (c.uf || 'SC') === 'SC' && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1 accent-navy" checked={c.cesta_sc == null ? true : !!c.cesta_sc} onChange={(e) => m('cesta_sc')(e.target.checked ? 1 : 0)} />
+            <span>Aplicar ICMS com carga de 7% nos produtos da cesta básica de SC (RICMS/SC-01, Anexo 2, art. 11-A)
+              <span className="block text-xs text-muted">O artigo vale até 31/12/2026. A prorrogação até 2031 foi aprovada pela Alesc em 01/12/2026 (PL 726/2026), com condições para a empresa: confira a sanção e se o cliente cumpre as condições.</span></span>
+          </label>
+        )}
         <div>
           <div className="mb-2 flex items-center justify-between">
             <div><div className="font-semibold text-navy">Margens por grupo de produto</div><div className="text-xs text-muted">O produto cai no grupo pelo começo do NCM (o mais específico vence). Ex.: 22 = bebidas; 2203 = cervejas.</div></div>
@@ -116,6 +123,8 @@ function Detalhe({ r }) {
         <Linha t="Custo líquido" v={brl(r.custo_liquido)} forte />
         <div className="pt-2 text-xs text-muted">Percentuais sobre o preço: {Object.entries(r.percentuais).filter(([, v]) => v).map(([k, v]) => `${k} ${pct(v)}`).join(' · ')}</div>
         {r.aviso && <div className="pt-1 text-xs text-warn">{r.aviso}</div>}
+        {r.cesta_nacional && <div className="pt-1 text-xs text-ok">Cesta Básica Nacional (LC 214/2025, Anexo I): IBS e CBS com alíquota zero.</div>}
+        {r.cesta_sc && <div className="pt-1 text-xs text-navy">Cesta básica de SC: ICMS com carga de 7% ({r.cesta_sc.fundamento}). {r.cesta_sc.vigencia}</div>}
       </div>
       <div className="space-y-1 text-sm">
         <Linha t="Preço sem IBS/CBS" v={brl(r.preco_sugerido)} />
@@ -129,6 +138,15 @@ function Detalhe({ r }) {
         <Linha t="Lucro" v={brl(r.lucro)} forte />
       </div>
     </div>
+  )
+}
+function Cesta({ l }) {
+  if (!l.cesta_nacional && !l.cesta_sc) return null
+  return (
+    <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
+      {l.cesta_nacional && <span className="chip bg-green-100 text-ok" title="LC 214/2025, Anexo I: IBS e CBS com alíquota zero">Cesta Básica Nacional</span>}
+      {l.cesta_sc && <span className="chip bg-gold-100 text-navy" title={`${l.cesta_sc.fundamento}. ${l.cesta_sc.vigencia}`}>Cesta SC · ICMS 7%</span>}
+    </span>
   )
 }
 const Linha = ({ t, v, forte }) => <div className={`flex justify-between border-b border-line/60 py-0.5 ${forte ? 'font-semibold text-navy' : ''}`}><span>{t}</span><span className="num">{v}</span></div>
@@ -167,7 +185,7 @@ function Digitar({ c }) {
       </div>
       <button className="btn-primary" onClick={calcular} disabled={!it.custo_unit}>Calcular preço</button>
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
-      {r && <div className="rounded-md border border-line p-4"><div className="mb-3 text-sm text-muted">Grupo <b>{r.grupo}</b> · margem {pct(r.margem)} · cClassTrib {r.cclasstrib}{r.reducao ? ` (redução de ${r.reducao}%)` : ''}{r.st ? ' · com ST' : ''}</div><Detalhe r={r} /></div>}
+      {r && <div className="rounded-md border border-line p-4"><div className="mb-3 text-sm text-muted"><Cesta l={r} /> Grupo <b>{r.grupo}</b> · margem {pct(r.margem)} · cClassTrib {r.cclasstrib}{r.reducao ? ` (redução de ${r.reducao}%)` : ''}{r.st ? ' · com ST' : ''}</div><Detalhe r={r} /></div>}
     </div>
   )
 }
@@ -177,6 +195,7 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
   const [erro, setErro] = useState(null)
   const [novo, setNovo] = useState(null)
   const [aberto, setAberto] = useState(null)
+  const [soCesta, setSoCesta] = useState(false)
   const input = useRef()
   const enviar = async (files) => {
     if (!files?.length) return
@@ -231,15 +250,18 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
             <Kpi rotulo="Lucro" valor={brl(res.resumo.lucro)} destaque />
           </div>
           {res.outros_destinos > 0 && <Aviso>{res.outros_destinos} itens de notas de outro destinatário ficaram de fora.</Aviso>}
-          <div className="flex justify-end"><button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha</button></div>
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-navy" checked={soCesta} onChange={(e) => setSoCesta(e.target.checked)} />Só itens da cesta básica ({res.resumo.cesta || 0})</label>
+            <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha</button>
+          </div>
           <div className="overflow-x-auto rounded-md border border-line">
             <table className="w-full">
               <thead className="bg-navy-50"><tr>{['Produto', 'NCM', 'Grupo', 'Margem %', 'Custo líquido', 'Preço sem IBS/CBS', 'Preço final', 'Impostos', 'Lucro', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
               <tbody>
-                {res.linhas.map((l, i) => (
+                {res.linhas.map((l, i) => (soCesta && !l.cesta_nacional && !l.cesta_sc) ? null : (
                   <React.Fragment key={i}>
-                    <tr>
-                      <td className="td min-w-[200px]">{l.descricao}<div className="text-[11px] text-muted">NF {l.nota} · {l.fornecedor}{l.st ? ' · ST' : ''}</div>{l.erro && <div className="text-xs text-bad">{l.erro}</div>}{l.aviso && <div className="text-[11px] text-warn">{l.aviso}</div>}</td>
+                    <tr className={l.cesta_nacional || l.cesta_sc ? 'bg-green-50/60' : ''}>
+                      <td className="td min-w-[200px]">{l.descricao}<Cesta l={l} /><div className="text-[11px] text-muted">NF {l.nota} · {l.fornecedor}{l.st ? ' · ST' : ''}</div>{l.erro && <div className="text-xs text-bad">{l.erro}</div>}{l.aviso && <div className="text-[11px] text-warn">{l.aviso}</div>}</td>
                       <td className="td num">{fmtNcm(l.ncm)}</td>
                       <td className="td text-xs">{l.grupo}</td>
                       <td className="td"><input className="input num !w-20 !px-2 !py-1" defaultValue={l.margem} onBlur={(e) => num(e.target.value) !== l.margem && remargem(i, e.target.value)} /></td>

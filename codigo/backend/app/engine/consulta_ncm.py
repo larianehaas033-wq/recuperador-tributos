@@ -407,7 +407,15 @@ def _regra_provavel(base_regras, ncm: str, codigos: set) -> dict | None:
 
 
 def consultar(ncm: str, descricao: str = "", data: str | None = None, base_regras=None) -> dict:
-    """Tributação de IBS/CBS (e IS) de um NCM na data, com o grau de certeza e o que conferir."""
+    """Tributação de IBS/CBS (e IS) de um NCM na data, com o grau de certeza e o que conferir, e se o produto é
+    da cesta básica (nacional: IBS/CBS zero; SC: ICMS de 7%)."""
+    res = _consultar(ncm, descricao, data, base_regras)
+    res["cesta_nacional"] = cesta_nacional(res)
+    res["cesta_sc"] = cesta_sc(base_regras, res["ncm"], descricao) if base_regras is not None else None
+    return res
+
+
+def _consultar(ncm: str, descricao: str = "", data: str | None = None, base_regras=None) -> dict:
     t = tabela()
     data = data or date.today().isoformat()
     ncm = so_digitos(ncm)
@@ -520,8 +528,10 @@ def aplicar_escolha(res: dict, cclasstrib: str, quem: str = "", quando: str = ""
     antes = [a for a in ([res["sugestao"]] if res.get("sugestao") else []) + res.get("alternativas", [])
              if a["cclasstrib"] != cclasstrib]
     quando_br = f" em {quando[8:10]}/{quando[5:7]}/{quando[:4]}" if quando and len(quando) >= 10 else ""
-    return dict(res, sugestao=escolhido, situacao="CERTO", alternativas=antes, confirmado=True,
+    novo = dict(res, sugestao=escolhido, situacao="CERTO", alternativas=antes, confirmado=True,
                 conferir=f"Confirmado pelo escritório{(' (' + quem + ')') if quem else ''}{quando_br}.")
+    novo["cesta_nacional"] = cesta_nacional(novo)
+    return novo
 
 
 def alerta_ncm(descricao: str, ncm: str, sinonimos: dict | None) -> str:
@@ -550,3 +560,29 @@ def _fmt(n: str) -> str:
     if len(n) == 6:
         return f"{n[:4]}.{n[4:]}"
     return n
+
+
+# ------------------------------------------------------------------------------------------ cesta básica
+def cesta_sc(base_regras, ncm: str, descricao: str, uf: str = "SC") -> dict | None:
+    """Produto da cesta básica com ICMS reduzido na UF (SC: RICMS/SC-01, Anexo 2, art. 11-A, carga de 7%)."""
+    cfg = getattr(base_regras, "cesta_icms", None) or {}
+    if not cfg or (uf or "SC").upper() != cfg.get("uf") or len(ncm or "") != 8:
+        return None
+    desc = f" {norm(descricao)} "
+    for it in cfg.get("itens", []):
+        if not any(ncm.startswith(p) for p in it["ncm_prefixos"]):
+            continue
+        if it.get("palavras") and not any(f" {norm(w)}" in desc or norm(w) in desc for w in it["palavras"]):
+            continue
+        if any(norm(w) in desc for w in it.get("excluir", [])):
+            continue
+        return {"item": it["item"], "inciso": it["inciso"], "carga": cfg.get("carga", 7.0),
+                "fundamento": f"RICMS/SC-01, Anexo 2, art. 11-A, {it['inciso']}", "vigencia": cfg.get("vigencia", "")}
+    return None
+
+
+def cesta_nacional(res: dict | None) -> bool:
+    """Cesta Básica Nacional de Alimentos (LC 214/2025, Anexo I): IBS e CBS com alíquota zero."""
+    s = (res or {}).get("sugestao") or {}
+    certo = (res or {}).get("situacao") == "CERTO" or (res or {}).get("confirmado")
+    return bool(certo and (s.get("cclasstrib") == "200003" or str(s.get("anexo") or "") == "1"))

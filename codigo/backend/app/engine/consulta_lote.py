@@ -323,6 +323,7 @@ def _linha_json(p, idx=None):
              "emitente": p.get("emitente", "")}
     return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
             "ncm_catalogo": p["ncm_catalogo"],
+            "cesta_nacional": bool(r.get("cesta_nacional")), "cesta_sc": (r.get("cesta_sc") or {}).get("item"),
             "cclasstrib": s.get("cclasstrib", ""), "cst": s.get("cst", ""), "reducao": s.get("reducao_cbs"),
             "usado": usado, "confere": (not usado) or usado == s.get("cclasstrib"), "conferir": r["conferir"], **extra}
 

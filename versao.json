@@ -1,13 +1,12 @@
 {
-  "versao": "1.8.0",
+  "versao": "1.8.1",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.8.0.zip",
-  "sha256": "178a657068f0b0933b3108e0d675afa22673a59e8b45438592633db0deb030b9",
+  "pacote": "atualizacoes/sistema-1.8.1.zip",
+  "sha256": "f84e53de96abe71172dbeb374ef36b46eec10b52bc66a364a3b1b4f653fccc24",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.17.4",
+  "versao_regras": "2026.12.17.5",
   "notas": [
-    "Precificação: preço de venda sugerido a partir da nota de entrada (XML) ou do custo digitado, com os impostos de 2027 (CBS 10,4% e IBS 0,1% por fora) e o que fica a pagar depois da venda",
-    "Regime escolhido por cliente: Simples (IBS/CBS no DAS), Simples híbrido, Lucro Presumido ou Lucro Real",
-    "Aba de margens por cliente e grupo de produto (pelo começo do NCM), com comissão, taxa de cartão e ICMS por grupo"
+    "Cesta básica destacada na Precificação e na Consulta de NCM: Cesta Básica Nacional (IBS/CBS zero, LC 214 Anexo I) e cesta básica de SC (ICMS com carga de 7%, RICMS/SC Anexo 2, art. 11-A)",
+    "Precificação aplica sozinha o ICMS de 7% nos itens da cesta básica de SC (opção por cliente) e tem filtro 'Só itens da cesta básica'"
   ]
 }

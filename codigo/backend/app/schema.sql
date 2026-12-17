@@ -344,6 +344,7 @@ CREATE TABLE IF NOT EXISTS prec_clientes (
     comissao        REAL DEFAULT 0,
     cartao          REAL DEFAULT 0,
     margem_padrao   REAL DEFAULT 30,
+    cesta_sc        INTEGER DEFAULT 1,                -- aplica a carga de 7% da cesta básica de SC (art. 11-A)
     criado_em       TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
