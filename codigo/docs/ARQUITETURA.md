@@ -215,3 +215,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 2.0.8 — Barra lateral que acompanha a leitura
 - `ui.TabelaRolavel`: a tabela rola para os lados com uma barra própria grudada no pé da tela (sticky bottom dentro do `main`), sincronizada com a tabela; a barra nativa da tabela fica escondida. Usada na Consulta de NCM (vários produtos) e nas entradas da Precificação. A rolagem vertical volta a ser a da página.
+
+## 2.0.9 — Tabela cabe na tela
+- A coluna "O que conferir" (texto longo, deixava as linhas altas e a tabela larga) virou um "o que conferir / base legal" embaixo de cada produto, que abre o texto na largura toda. A tabela da Consulta de NCM cabe em telas de 1280 px sem rolar para os lados.

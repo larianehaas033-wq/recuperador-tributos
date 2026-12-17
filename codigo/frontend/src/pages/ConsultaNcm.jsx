@@ -335,6 +335,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const [editaNcm, setEditaNcm] = useState({})
   const [previas, setPrevias] = useState({})
   const [abreNotas, setAbreNotas] = useState({})
+  const [abreMotivo, setAbreMotivo] = useState({})
   const [sugestoes, setSugestoes] = useState({})
   const sugerir = async (idx) => {
     setEditaNcm((x) => ({ ...x, [idx]: true }))
@@ -489,11 +490,12 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
               <table className="w-full">
                 <thead className="bg-navy-50"><tr>
                   <th className="th">Código</th><th className="th">Descrição</th><th className="th">NCM</th><th className="th">Situação</th>
-                  <th className="th">cClassTrib</th><th className="th">Tratamento</th>{res.notas > 0 && <th className="th">Na nota</th>}<th className="th">O que conferir</th>
+                  <th className="th">cClassTrib</th><th className="th">Tratamento</th>{res.notas > 0 && <th className="th">Na nota</th>}
                 </tr></thead>
                 <tbody>
                   {linhas.map((l, i) => (
-                    <tr key={i}>
+                    <React.Fragment key={i}>
+                    <tr>
                       <td className="td num">{l.codigo}</td>
                       <td className="td min-w-[180px]">{l.descricao}
                         {l.notas_total > 0 && <div className="mt-1">
@@ -564,8 +566,15 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                       </td>
                       <td className="td text-xs">{l.reducao == null ? '' : red({ reducao_cbs: l.reducao })}</td>
                       {res.notas > 0 && <td className={`td num ${l.confere ? '' : 'font-semibold text-bad'}`}>{l.usado || '—'}</td>}
-                      <td className="td min-w-[280px] text-xs text-muted">{l.conferir}</td>
                     </tr>
+                    {l.conferir && (
+                      <tr><td colSpan={res.notas > 0 ? 7 : 6} className="border-0 px-3 pb-2.5 pt-0 text-xs text-muted">
+                        <button className="text-navy underline decoration-dotted" onClick={() => setAbreMotivo((x) => ({ ...x, [l.idx]: !x[l.idx] }))}>
+                          {abreMotivo[l.idx] ? 'esconder o que conferir' : 'o que conferir / base legal'}</button>
+                        {abreMotivo[l.idx] && <div className="mt-1 rounded bg-slate-50 p-2 leading-5">{l.conferir}</div>}
+                      </td></tr>
+                    )}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>

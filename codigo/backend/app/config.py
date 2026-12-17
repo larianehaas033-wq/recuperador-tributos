@@ -7,7 +7,7 @@ from pathlib import Path
 
 APP_NAME = "RecuperadorTributos"   # nome interno (pasta de dados): não mudar
 NOME_SISTEMA = "Fiscal - TekHaas"   # nome que aparece para as pessoas
-VERSION = "2.0.8"
+VERSION = "2.0.9"
 
 REPO_RAW = "https://raw.githubusercontent.com/larianehaas033-wq/recuperador-tributos/main"
 URL_VERSAO = f"{REPO_RAW}/versao.json"
