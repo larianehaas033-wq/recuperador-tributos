@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.1",
+  "versao": "1.9.2",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.1.zip",
-  "sha256": "8e7491001df2c0c61fb3351a01a825b315d8c68923124818de168308364d3d46",
+  "pacote": "atualizacoes/sistema-1.9.2.zip",
+  "sha256": "ffba2077b3670550a136dc43110bff745020404c6088c9b237d085f2c09b183b",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Consulta de NCM: lista das planilhas já analisadas, com 'Analisar de novo' (sem importar outra vez) e 'Excluir'"
+    "Rótulos mais claros: 'IBS/CBS: alíquota zero' (federal, reforma) separado de 'ICMS SC: 7%' (estadual)"
   ]
 }

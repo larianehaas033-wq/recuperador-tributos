@@ -125,7 +125,7 @@ function Detalhe({ r }) {
         {r.aviso && <div className="pt-1 text-xs text-warn">{r.aviso}</div>}
         {r.cesta_nacional && <div className="pt-1 text-xs text-ok">Cesta Básica Nacional (LC 214/2025, Anexo I): IBS e CBS com alíquota zero.</div>}
         {r.cesta_conferir && <div className="pt-1 text-xs text-ok">Cesta Básica Nacional (LC 214/2025, Anexo I), a conferir: o anexo cita este NCM com condição de produto próprio para consumo. IBS e CBS calculados com alíquota zero.</div>}
-        {r.cesta_sc && <div className="pt-1 text-xs text-navy">Cesta básica de SC: ICMS com carga de 7% ({r.cesta_sc.fundamento}). {r.cesta_sc.vigencia}</div>}
+        {r.cesta_sc && <div className="pt-1 text-xs text-navy">Cesta básica de SC: o ICMS (imposto estadual, que continua até 2032) fica com carga de 7% ({r.cesta_sc.fundamento}). {r.cesta_sc.vigencia}</div>}
       </div>
       <div className="space-y-1 text-sm">
         <Linha t="Preço sem IBS/CBS" v={brl(r.preco_sugerido)} />
@@ -147,7 +147,7 @@ function Cesta({ l }) {
     <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
       {l.cesta_nacional && <span className="chip bg-green-100 text-ok" title="LC 214/2025, Anexo I: IBS e CBS com alíquota zero">Cesta Básica Nacional</span>}
       {l.cesta_conferir && <span className="chip bg-green-50 text-ok border border-green-200" title="O Anexo I da LC 214 cita este NCM, com uma condição de produto (próprio para consumo). Confira e confirme a escolha.">Cesta Nacional · conferir</span>}
-      {l.cesta_sc && <span className="chip bg-gold-100 text-navy" title={`${l.cesta_sc.fundamento}. ${l.cesta_sc.vigencia}`}>Cesta SC · ICMS 7%</span>}
+      {l.cesta_sc && <span className="chip bg-gold-100 text-navy" title={`${l.cesta_sc.fundamento}. ${l.cesta_sc.vigencia}`}>ICMS SC: 7%</span>}
     </span>
   )
 }
