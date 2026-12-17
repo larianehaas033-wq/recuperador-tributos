@@ -1,6 +1,6 @@
 """Acesso pela rede do escritório: o Recuperador roda num computador (o servidor) e os outros entram pelo navegador.
 
-- Porta fixa (8765), aberta só para a rede privada no Firewall do Windows (o Windows pede confirmação).
+- Porta fixa (8765), aberta no Firewall do Windows só para a rede local (LocalSubnet), em qualquer perfil (o Windows pede confirmação).
 - O servidor sobe sozinho quando o Windows inicia (atalho na pasta Inicializar do usuário), sem janela.
 - Um banco só: empresas, análises e catálogo são os mesmos para todos.
 """
@@ -96,8 +96,15 @@ def ativar() -> dict:
             avisos.append("Não consegui criar o início automático com o Windows: " + (r.stderr or "")[:200])
         r = _powershell(
             f"Remove-NetFirewallRule -DisplayName '{NOME_REGRA}' -ErrorAction SilentlyContinue; "
+            # vale em qualquer perfil de rede (servidor com a rede marcada como "Pública" é comum), mas só para
+            # quem está na mesma rede local: de fora (internet) continua fechado
             f"New-NetFirewallRule -DisplayName '{NOME_REGRA}' -Direction Inbound -Action Allow -Protocol TCP "
-            f"-LocalPort {p} -Profile Private,Domain | Out-Null", elevado=True)
+            f"-LocalPort {p} -Profile Any -RemoteAddress LocalSubnet | Out-Null; "
+            # se alguém clicou "Cancelar" no aviso do Windows para o Python, ele criou regras de BLOQUEIO, que
+            # passam por cima da liberação: tira só os bloqueios de entrada do Python deste programa
+            f"Get-NetFirewallApplicationFilter -Program {q(pyw)} -ErrorAction SilentlyContinue | "
+            "Get-NetFirewallRule | Where-Object { $_.Action -eq 'Block' -and $_.Direction -eq 'Inbound' } | "
+            "Remove-NetFirewallRule -ErrorAction SilentlyContinue", elevado=True)
         if r.returncode != 0:
             avisos.append("O Firewall do Windows não foi liberado (a confirmação de administrador foi recusada?). "
                           "Sem isso, os outros computadores não conseguem entrar.")

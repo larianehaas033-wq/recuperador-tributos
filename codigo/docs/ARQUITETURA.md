@@ -189,3 +189,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 1.9.5 — Janela sem tela antiga em cache
 - `abrir_janela` abre `/?v=<versão>`: o Edge não reaproveita o index.html guardado de uma versão anterior (caso real: servidor com backend 1.9.4 mostrando a tela da 1.3.3).
+
+## 1.9.6 — Firewall do servidor
+- Regra de entrada da porta 8765 passa a valer em qualquer perfil de rede, restrita a `-RemoteAddress LocalSubnet` (caso real: servidor com a rede marcada como Pública, outros computadores com página de erro). Remove também regras de BLOQUEIO de entrada do pythonw.exe do programa, criadas quando alguém cancela o aviso do Windows.

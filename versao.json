@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.5",
+  "versao": "1.9.6",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.5.zip",
-  "sha256": "e6e34cd803411bcafd50984ea4a2235fa1a6068cc5508b75bc53cd461ea22ac2",
+  "pacote": "atualizacoes/sistema-1.9.6.zip",
+  "sha256": "37b5459f285d74de58125da17b6db365e0b425a82b16a0e9073f717b9862ead8",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Corrige janela que abria a tela antiga guardada pelo navegador depois de atualizar"
+    "Acesso pela rede: libera o firewall também quando a rede do servidor está como 'Pública' (só para a rede local) e tira bloqueios antigos do Windows"
   ]
 }
