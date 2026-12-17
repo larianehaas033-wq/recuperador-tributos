@@ -335,6 +335,13 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const [editaNcm, setEditaNcm] = useState({})
   const [previas, setPrevias] = useState({})
   const [abreNotas, setAbreNotas] = useState({})
+  const [sugestoes, setSugestoes] = useState({})
+  const sugerir = async (idx) => {
+    setEditaNcm((x) => ({ ...x, [idx]: true }))
+    setSugestoes((x) => ({ ...x, [idx]: null }))
+    try { const lst = await api.post('/api/ncm/sugerir', { lote: res.lote, idx }); setSugestoes((x) => ({ ...x, [idx]: lst })) }
+    catch (e) { setSugestoes((x) => ({ ...x, [idx]: [] })) }
+  }
   const timers = useRef({})
   const input = useRef()
   const inputPasta = useRef()
@@ -359,7 +366,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
     }
   }
   const cancelarNcm = (idx) => {
-    setEditaNcm((x) => ({ ...x, [idx]: false })); setPrevias((p) => ({ ...p, [idx]: null }))
+    setEditaNcm((x) => ({ ...x, [idx]: false })); setPrevias((p) => ({ ...p, [idx]: null })); setSugestoes((x) => { const n = { ...x }; delete n[idx]; return n })
     setEscolhas((e) => { const n = { ...e }; delete n[idx]; return n })
   }
   const salvarEscolhas = async () => {
@@ -369,7 +376,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
       const r = await api.post('/api/ncm/escolhas', { lote: res.lote, escolhas: lista })
       const porIdx = Object.fromEntries(r.linhas.map((x) => [x.idx, x]))
       setRes((old) => ({ ...old, linhas: old.linhas.map((l) => (porIdx[l.idx] ? { ...l, ...porIdx[l.idx] } : l)) }))
-      setEscolhas({}); setEditaNcm({}); setPrevias({})
+      setEscolhas({}); setEditaNcm({}); setPrevias({}); setSugestoes({})
       setMsgEscolha({ tipo: 'ok', texto: `${r.linhas.length} produtos confirmados. Ficam gravados para este cliente: na próxima importação já aparecem como Certo.` })
     } catch (e) { setMsgEscolha({ tipo: 'erro', texto: e.message }) } finally { setSalvando(false) }
   }
@@ -478,9 +485,9 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
             {msgEscolha && <Aviso tipo={msgEscolha.tipo}>{msgEscolha.texto}</Aviso>}
             {paraCliente && <ParaCliente r={paraCliente} remoto={remoto} />}
             <p className="text-xs text-muted">Escolha o cClassTrib certo na coluna da tabela (ou clique no NCM para corrigir) e salve. A escolha fica gravada para este cliente, e a planilha para o cliente traz o que ele precisa mudar no sistema dele.</p>
-            <div className="overflow-x-auto rounded-md border border-line">
+            <div className="max-h-[calc(100vh-160px)] min-h-[320px] overflow-auto rounded-md border border-line">
               <table className="w-full">
-                <thead className="bg-navy-50"><tr>
+                <thead className="sticky top-0 z-10 bg-navy-50 shadow-[0_1px_0_#E2E8F0]"><tr>
                   <th className="th">Código</th><th className="th">Descrição</th><th className="th">NCM</th><th className="th">Situação</th>
                   <th className="th">cClassTrib</th><th className="th">Tratamento</th>{res.notas > 0 && <th className="th">Na nota</th>}<th className="th">O que conferir</th>
                 </tr></thead>
@@ -511,13 +518,28 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                                   onChange={(e) => mudar(l.idx, 'ncm', e.target.value)} />
                                 <button className="text-[11px] text-muted hover:text-bad" onClick={() => cancelarNcm(l.idx)}>cancelar</button>
                               </div>
+                              {sugestoes[l.idx] === undefined
+                                ? <button className="mt-1 text-[11px] font-semibold text-navy underline" onClick={() => sugerir(l.idx)}>Sugerir NCM</button>
+                                : sugestoes[l.idx] === null ? <div className="mt-1 text-[11px] text-muted">procurando...</div>
+                                : sugestoes[l.idx].length === 0 ? <div className="mt-1 text-[11px] text-muted">Sem sugestão pela descrição: digite o NCM.</div>
+                                : <div className="mt-1 max-h-44 overflow-y-auto rounded border border-navy-100 bg-white text-left font-sans">
+                                    <div className="border-b border-line bg-navy-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Sugestões (clique para usar)</div>
+                                    {sugestoes[l.idx].map((g) => (
+                                      <button key={g.ncm} title={g.motivo} onClick={() => mudar(l.idx, 'ncm', g.ncm)}
+                                        className={`block w-full border-b border-line px-2 py-1 text-left text-[11px] leading-4 last:border-0 hover:bg-gold-100 ${escolhas[l.idx]?.ncm === g.ncm ? 'bg-gold-100' : ''}`}>
+                                        <b className="num">{g.ncm_fmt}</b> · {g.descricao}<span className="block text-muted">{g.tratamento} · {g.motivo}</span>
+                                      </button>))}
+                                  </div>}
                               {previas[l.idx] && <div className={`mt-1 rounded border p-1.5 text-left font-sans text-[11px] leading-4 ${previas[l.idx].nivel === 'erro' ? 'border-red-200 bg-red-50 text-bad' : previas[l.idx].nivel === 'atencao' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-green-200 bg-green-50 text-ok'}`}>
                                 {previas[l.idx].nivel === 'atencao' && <div className="mb-0.5 font-semibold">Atenção: confira antes de salvar</div>}
                                 {previas[l.idx].ncm_descricao && <div className="mb-0.5 italic">{previas[l.idx].ncm_descricao}</div>}
                                 {previas[l.idx].avisos.map((a, j) => <div key={j}>• {a}</div>)}
                               </div>}
                             </div>
-                          : <button className="num underline decoration-dotted hover:text-navy" title="Trocar o NCM (mesmo que a análise diga que está certo)" onClick={() => setEditaNcm((x) => ({ ...x, [l.idx]: true }))}>{fmtNcm(l.ncm)} <span className="text-[10px] no-underline">✎</span></button>}
+                          : <div>
+                              <button className="num underline decoration-dotted hover:text-navy" title="Trocar o NCM (mesmo que a análise diga que está certo)" onClick={() => setEditaNcm((x) => ({ ...x, [l.idx]: true }))}>{fmtNcm(l.ncm)} <span className="text-[10px] no-underline">✎</span></button>
+                              {(l.situacao === 'NCM inválido' || l.alerta_ncm) && <button className="mt-1 block rounded bg-navy px-2 py-0.5 font-sans text-[11px] font-semibold text-white hover:bg-navy-700" onClick={() => sugerir(l.idx)}>Sugerir NCM</button>}
+                            </div>}
                         {l.ncm !== l.ncm_informado && <div className="text-[10px] text-muted">era {fmtNcm(l.ncm_informado)}</div>}
                         {l.ncm_catalogo && <div className="text-[10px] text-muted">do catálogo</div>}
                       </td>

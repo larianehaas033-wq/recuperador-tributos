@@ -122,3 +122,18 @@ def test_planilhas_do_excel_xls_xml_html_e_aba_certa():
         assert {l["descricao"]: l["cclasstrib"] for l in r["linhas"]} == esperado, arq.name
     cods = {l["codigo"] for l in cl.processar([xls])["linhas"]}
     assert cods == {"101", "102"}                       # código sem ".0"
+
+
+def test_sugerir_ncm_para_ncm_invalido():
+    pasta = config.DATA_DIR / "uploads" / "ncm-sug01"
+    pasta.mkdir(parents=True, exist_ok=True)
+    arq = pasta / "p.csv"
+    arq.write_text("codigo;descricao;ncm\n1;COXA E SOBRECOXA DE FRANGO CONGELADA KG;02071400\n2;ARROZ BRANCO TIPO 1 5KG;10063099\n",
+                   encoding="utf-8")
+    r = cl.processar([arq])
+    coxa = next(l for l in r["linhas"] if l["codigo"] == "1")
+    assert coxa["situacao"] == "NCM inválido"
+    sug = cl.sugerir_ncm(r["lote"], coxa["idx"])
+    ncms = [s["ncm"] for s in sug]
+    assert ncms and all(n.startswith("0207") for n in ncms[:3]), sug
+    assert sug[0]["tratamento"] and sug[0]["descricao"] and sug[0]["motivo"]

@@ -208,3 +208,7 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 2.0.5 — Planilhas .xls
 - `_linhas_planilha` identifica o arquivo pelo conteúdo: xlsx (PK), xls antigo (xlrd 2.0.1 levado em app/_vendor, puro Python), planilha XML 2003 e tabela HTML salvas como .xls. Usa a aba que tem NCM/Descrição no cabeçalho (não só a primeira).
+
+## 2.0.6 — Sugerir NCM e tabela com rolagem própria
+- `sugerir_ncm` (POST /api/ncm/sugerir): catálogo, NCMs vigentes com o mesmo começo do NCM informado (quando inválido) e busca pela descrição; cada sugestão com descrição (com o "pai" quando é "Outros"), motivo e tratamento de IBS/CBS. Botão "Sugerir NCM" nas linhas com NCM inválido ou suspeito e dentro da edição de NCM.
+- Tabelas da Consulta e da Precificação ficam numa área com altura da tela e cabeçalho fixo: a barra horizontal aparece sem precisar descer até o fim da lista.

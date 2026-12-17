@@ -890,6 +890,19 @@ class PreviaNcm(BaseModel):
     ncm: str
 
 
+class SugerirNcm(BaseModel):
+    lote: str
+    idx: int
+
+
+@app.post("/api/ncm/sugerir")
+def ncm_sugerir(body: SugerirNcm):
+    try:
+        return consulta_lote.sugerir_ncm(body.lote, body.idx)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/ncm/previa")
 def ncm_previa(body: PreviaNcm):
     try:

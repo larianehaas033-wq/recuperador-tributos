@@ -880,6 +880,58 @@ def previa_ncm(lote: str, idx: int, ncm: str) -> dict:
             "opcoes": opcoes(novo), "sugestao": novo["sugestao"], "situacao": SITUACAO[novo["situacao"]]}
 
 
+def sugerir_ncm(lote: str, idx: int) -> list[dict]:
+    """NCMs prováveis para o produto: o que já foi usado para ele no catálogo, os NCMs vigentes com o mesmo começo
+    do NCM informado (quando ele não existe mais) e os achados pela descrição. Cada um com o tratamento de IBS/CBS."""
+    dados, _ = _ler_lote(lote)
+    if not 0 <= idx < len(dados["produtos"]):
+        raise ValueError("Produto não encontrado na lista.")
+    p = dados["produtos"][idx]
+    t = tabela()
+    base_regras = carregar()
+    ref = dados["ref"]
+    desc = p["descricao"]
+    informado = so_digitos(p.get("ncm_informado") or p["ncm"])
+    termos = [x for x in norm(desc).split() if len(x) > 2 and not x.isdigit()]
+    achados: dict[str, dict] = {}
+
+    def add(ncm, motivo, peso):
+        if len(ncm) != 8 or not t.ncm_vigente(ncm, ref):
+            return
+        if ncm in achados:
+            achados[ncm]["peso"] += peso
+            achados[ncm]["motivos"].append(motivo)
+        else:
+            achados[ncm] = {"ncm": ncm, "peso": peso, "motivos": [motivo]}
+
+    cat = catalogo.ncm_de(desc, p.get("codigo", ""))
+    if cat and cat != informado:
+        add(cat, "já usado para este produto (catálogo)", 10)
+    if not t.ncm_vigente(informado, ref):
+        for n in (6, 4):
+            irmaos = [c for c in t.ncm if len(c) == 8 and c.startswith(informado[:n]) and t.ncm_vigente(c, ref)]
+            if irmaos:
+                def casa(c):
+                    alvo = norm(t.ncm[c][0])
+                    return sum(1 for x in termos if x[:5] in alvo)
+                for c in sorted(irmaos, key=lambda c: (-casa(c), c))[:4]:
+                    add(c, f"mesmo começo do NCM informado ({_fmt(informado)[:n + n // 4]})", 4 + casa(c))
+                break
+    for i, b in enumerate(t.buscar(desc, limite=6, sinonimos=base_regras.sinonimos_ncm)):
+        add(b["ncm"], "pela descrição do produto", 5 - i * 0.5)
+    out = []
+    for a in sorted(achados.values(), key=lambda a: -a["peso"])[:6]:
+        r = consultar(a["ncm"], desc, ref, base_regras)
+        d = r["ncm_descricao"]
+        if len(d) < 30:   # "Outros", "Peitos": mostra de onde vem
+            pais = [x["descricao"] for x in t.caminho(a["ncm"])[:-1]]
+            if pais:
+                d = f"{pais[-1].rstrip(':').rstrip('.')[:70]} > {d}"
+        out.append({"ncm": a["ncm"], "ncm_fmt": _fmt(a["ncm"]), "descricao": d,
+                    "motivo": "; ".join(dict.fromkeys(a["motivos"])), "tratamento": _trat(r)})
+    return out
+
+
 def salvar_escolhas(lote: str, escolhas: list[dict], usuario: str) -> list[dict]:
     """Grava o NCM e o cClassTrib escolhidos para cada produto e devolve as linhas atualizadas."""
     import json

@@ -1,11 +1,12 @@
 {
-  "versao": "2.0.5",
+  "versao": "2.0.6",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.5.zip",
-  "sha256": "fac9d0175d87b983d1be259b16cfd3120296cc3ab4d3e8464d3fd8ac0d97c340",
+  "pacote": "atualizacoes/sistema-2.0.6.zip",
+  "sha256": "f1c850f1c840d0f00f88790d330d9aa5abc88d5e50e1f830e896b28f12f8253b",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Consulta de NCM aceita planilhas .xls (Excel antigo e as exportadas por sistemas) e procura a aba que tem o NCM"
+    "Botão 'Sugerir NCM' nos produtos com NCM inválido ou suspeito (e ao trocar o NCM): sugestões com descrição e tratamento, um clique para usar",
+    "Tabelas com barra de rolagem lateral sempre ao alcance (sem precisar descer até o fim da lista) e cabeçalho fixo"
   ]
 }
