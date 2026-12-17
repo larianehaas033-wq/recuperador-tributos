@@ -1,11 +1,11 @@
 {
-  "versao": "2.0.9",
+  "versao": "2.1.0",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.9.zip",
-  "sha256": "fc7e5c3b7fe8d7c101115a5af4a28e1a4473c4dfc8c63a66d1beb0161277c7b4",
+  "pacote": "atualizacoes/sistema-2.1.0.zip",
+  "sha256": "015da29597a1cf49005236096fd0884e61010bf7602a179e03046b38f668cad9",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Consulta de NCM: a tabela cabe na tela (o texto 'o que conferir' abre embaixo de cada produto), linhas mais baixas e sem precisar rolar para os lados"
+    "Tabelas largas: clique e arraste em qualquer parte da tabela para mover para os lados (além da barra grudada no pé da tela)"
   ]
 }

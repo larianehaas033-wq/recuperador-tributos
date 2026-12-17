@@ -218,3 +218,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 2.0.9 — Tabela cabe na tela
 - A coluna "O que conferir" (texto longo, deixava as linhas altas e a tabela larga) virou um "o que conferir / base legal" embaixo de cada produto, que abre o texto na largura toda. A tabela da Consulta de NCM cabe em telas de 1280 px sem rolar para os lados.
+
+## 2.1.0 — Arrastar a tabela para os lados
+- `TabelaRolavel`: com a tabela mais larga que a tela, clicar e arrastar em qualquer ponto (fora de campos, botões e links) move a tabela para os lados (cursor de mãozinha); a barra grudada no pé da tela segue junto.

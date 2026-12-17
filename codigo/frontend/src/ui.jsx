@@ -116,9 +116,36 @@ export function TabelaRolavel({ children, className = '' }) {
     if (sincronizando.current) { sincronizando.current = false; return }
     if (para.current && de.current) { sincronizando.current = true; para.current.scrollLeft = de.current.scrollLeft }
   }
+  // arrastar com o mouse em qualquer parte da tabela (fora de campos e botões) move para os lados
+  const arraste = useRef(null)
+  const [arrastando, setArrastando] = useState(false)
+  const apertar = (e) => {
+    if (!precisa || e.button !== 0 || e.target.closest('input, select, textarea, button, a, label')) return
+    arraste.current = { x: e.clientX, inicio: caixa.current.scrollLeft, moveu: false }
+    const mover = (ev) => {
+      const a = arraste.current
+      if (!a) return
+      const dx = ev.clientX - a.x
+      if (!a.moveu && Math.abs(dx) < 4) return
+      a.moveu = true
+      setArrastando(true)
+      caixa.current.scrollLeft = a.inicio - dx
+      ev.preventDefault()
+    }
+    const soltar = () => {
+      arraste.current = null
+      setArrastando(false)
+      window.removeEventListener('mousemove', mover)
+      window.removeEventListener('mouseup', soltar)
+    }
+    window.addEventListener('mousemove', mover)
+    window.addEventListener('mouseup', soltar)
+  }
   return (
     <div className={className}>
-      <div ref={caixa} className="sem-barra-x overflow-x-auto" onScroll={() => seguir(caixa, barra)}>{children}</div>
+      <div ref={caixa} onMouseDown={apertar}
+        className={`sem-barra-x overflow-x-auto ${precisa ? (arrastando ? 'cursor-grabbing select-none' : 'cursor-grab') : ''}`}
+        onScroll={() => seguir(caixa, barra)}>{children}</div>
       {precisa && (
         <div ref={barra} className="sticky bottom-0 z-20 overflow-x-auto border-t border-line bg-white/95" onScroll={() => seguir(barra, caixa)}
           title="Arraste para ver as outras colunas">
