@@ -58,6 +58,7 @@ class BaseRegras:
     icms_st_dentro: list = field(default_factory=list)
     icms_st_cobertura: dict = field(default_factory=dict)
     reducao_linear: dict = field(default_factory=dict)
+    sinonimos_ncm: dict = field(default_factory=dict)
     origem: str = "embutida"
     _cache: dict = field(default_factory=dict)
 
@@ -213,6 +214,7 @@ def _parse(data: dict, origem: str) -> BaseRegras:
         icms_st_dentro=data.get("icms_st_incluidos", []),
         icms_st_cobertura=data.get("icms_st_cobertura", {}),
         reducao_linear=data.get("reducao_linear", {}),
+        sinonimos_ncm=data.get("sinonimos_ncm", {}),
     )
 
 

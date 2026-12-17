@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.17.2",
+ "versao": "2026.12.17.3",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -5589,5 +5589,458 @@
  ],
  "icms_st_cobertura": {
   "SC": "2021-06-01"
+ },
+ "sinonimos_ncm": {
+  "frango": [
+   "020711",
+   "020712",
+   "020713",
+   "020714"
+  ],
+  "galinha": [
+   "020711",
+   "020712",
+   "020713",
+   "020714"
+  ],
+  "galeto": [
+   "020711",
+   "020712"
+  ],
+  "coxa": [
+   "02071300",
+   "02071412",
+   "02071423",
+   "02071421"
+  ],
+  "sobrecoxa": [
+   "02071300",
+   "02071412",
+   "02071423",
+   "02071421"
+  ],
+  "asa": [
+   "02071300",
+   "02071413"
+  ],
+  "peito frango": [
+   "02071300",
+   "02071411",
+   "02071422"
+  ],
+  "file frango": [
+   "02071300",
+   "02071422"
+  ],
+  "figado frango": [
+   "02071300",
+   "02071431"
+  ],
+  "moela": [
+   "02071300",
+   "02071432"
+  ],
+  "coracao frango": [
+   "02071300",
+   "02071433"
+  ],
+  "pe frango": [
+   "02071300",
+   "02071434"
+  ],
+  "peru": [
+   "020724",
+   "020725",
+   "020726",
+   "020727"
+  ],
+  "carne bovina": [
+   "0201",
+   "0202"
+  ],
+  "boi": [
+   "0201",
+   "0202"
+  ],
+  "picanha": [
+   "0201",
+   "0202"
+  ],
+  "alcatra": [
+   "0201",
+   "0202"
+  ],
+  "patinho": [
+   "0201",
+   "0202"
+  ],
+  "contrafile": [
+   "0201",
+   "0202"
+  ],
+  "acem": [
+   "0201",
+   "0202"
+  ],
+  "musculo": [
+   "0201",
+   "0202"
+  ],
+  "costela": [
+   "0201",
+   "0202",
+   "0203"
+  ],
+  "carne moida": [
+   "0201",
+   "0202"
+  ],
+  "cupim": [
+   "0201",
+   "0202"
+  ],
+  "maminha": [
+   "0201",
+   "0202"
+  ],
+  "porco": [
+   "0203"
+  ],
+  "suino": [
+   "0203"
+  ],
+  "lombo": [
+   "0203"
+  ],
+  "pernil": [
+   "0203"
+  ],
+  "bisteca": [
+   "0203"
+  ],
+  "bacon": [
+   "021012"
+  ],
+  "toucinho": [
+   "021012",
+   "0209"
+  ],
+  "linguica": [
+   "1601"
+  ],
+  "salsicha": [
+   "1601"
+  ],
+  "salame": [
+   "1601"
+  ],
+  "mortadela": [
+   "1601"
+  ],
+  "presunto": [
+   "021011",
+   "160241"
+  ],
+  "apresuntado": [
+   "160241",
+   "160249"
+  ],
+  "peixe": [
+   "0302",
+   "0303",
+   "0304"
+  ],
+  "tilapia": [
+   "0302",
+   "0303",
+   "0304"
+  ],
+  "salmao": [
+   "0302",
+   "0303",
+   "0304"
+  ],
+  "file peixe": [
+   "0304"
+  ],
+  "camarao": [
+   "0306"
+  ],
+  "sardinha": [
+   "0302",
+   "0303",
+   "1604"
+  ],
+  "atum": [
+   "0302",
+   "0303",
+   "1604"
+  ],
+  "leite": [
+   "0401",
+   "0402"
+  ],
+  "leite po": [
+   "0402"
+  ],
+  "leite condensado": [
+   "0402"
+  ],
+  "creme leite": [
+   "0401",
+   "0402"
+  ],
+  "iogurte": [
+   "0403"
+  ],
+  "manteiga": [
+   "040510"
+  ],
+  "queijo": [
+   "0406"
+  ],
+  "requeijao": [
+   "0406"
+  ],
+  "mussarela": [
+   "0406"
+  ],
+  "ovo": [
+   "0407"
+  ],
+  "arroz": [
+   "1006"
+  ],
+  "feijao": [
+   "071333",
+   "071331",
+   "071332",
+   "071339"
+  ],
+  "milho": [
+   "1005"
+  ],
+  "pipoca": [
+   "1005"
+  ],
+  "fuba": [
+   "110220"
+  ],
+  "farinha milho": [
+   "110220"
+  ],
+  "farinha trigo": [
+   "1101"
+  ],
+  "macarrao": [
+   "1902"
+  ],
+  "massa": [
+   "1902"
+  ],
+  "pao": [
+   "1905"
+  ],
+  "biscoito": [
+   "190531",
+   "190590"
+  ],
+  "bolacha": [
+   "190531",
+   "190590"
+  ],
+  "cereal matinal": [
+   "1904"
+  ],
+  "cafe": [
+   "0901"
+  ],
+  "acucar": [
+   "1701"
+  ],
+  "sal": [
+   "2501"
+  ],
+  "oleo soja": [
+   "1507"
+  ],
+  "azeite": [
+   "1509"
+  ],
+  "margarina": [
+   "151710"
+  ],
+  "chocolate": [
+   "1806"
+  ],
+  "bala": [
+   "170490"
+  ],
+  "farinha mandioca": [
+   "110620"
+  ],
+  "mandioca": [
+   "071410"
+  ],
+  "aipim": [
+   "071410"
+  ],
+  "erva mate": [
+   "0903"
+  ],
+  "chimarrao": [
+   "0903"
+  ],
+  "refrigerante": [
+   "220210"
+  ],
+  "suco": [
+   "2009"
+  ],
+  "agua mineral": [
+   "2201"
+  ],
+  "cerveja": [
+   "2203"
+  ],
+  "vinho": [
+   "2204"
+  ],
+  "cachaca": [
+   "220840"
+  ],
+  "batata": [
+   "0701"
+  ],
+  "tomate": [
+   "0702"
+  ],
+  "cebola": [
+   "070310"
+  ],
+  "alho": [
+   "070320"
+  ],
+  "banana": [
+   "0803"
+  ],
+  "maca": [
+   "080810"
+  ],
+  "laranja": [
+   "080510"
+  ],
+  "alface": [
+   "0705"
+  ],
+  "cenoura": [
+   "070610"
+  ],
+  "sabonete": [
+   "3401"
+  ],
+  "shampoo": [
+   "330510"
+  ],
+  "xampu": [
+   "330510"
+  ],
+  "creme dental": [
+   "330610"
+  ],
+  "pasta dente": [
+   "330610"
+  ],
+  "desodorante": [
+   "330720"
+  ],
+  "papel higienico": [
+   "481810"
+  ],
+  "fralda": [
+   "9619"
+  ],
+  "absorvente": [
+   "9619"
+  ],
+  "detergente": [
+   "3402"
+  ],
+  "sabao po": [
+   "3402"
+  ],
+  "lava roupa": [
+   "3402"
+  ],
+  "agua sanitaria": [
+   "282890",
+   "380894"
+  ],
+  "desinfetante": [
+   "380894"
+  ],
+  "gasolina": [
+   "27101259"
+  ],
+  "diesel": [
+   "27101921"
+  ],
+  "etanol": [
+   "220710",
+   "220720"
+  ],
+  "alcool combustivel": [
+   "220710",
+   "220720"
+  ],
+  "racao": [
+   "2309"
+  ],
+  "cigarro": [
+   "2402"
+  ],
+  "remedio": [
+   "3004"
+  ],
+  "medicamento": [
+   "3004"
+  ],
+  "notebook": [
+   "847130"
+  ],
+  "celular": [
+   "851713"
+  ],
+  "smartphone": [
+   "851713"
+  ],
+  "geladeira": [
+   "8418"
+  ],
+  "freezer": [
+   "8418"
+  ],
+  "televisao": [
+   "852872"
+  ],
+  "tv": [
+   "852872"
+  ],
+  "pneu": [
+   "4011"
+  ],
+  "cimento": [
+   "2523"
+  ],
+  "tijolo": [
+   "6904"
+  ],
+  "tinta": [
+   "3208",
+   "3209"
+  ],
+  "parafuso": [
+   "7318"
+  ]
  }
 }

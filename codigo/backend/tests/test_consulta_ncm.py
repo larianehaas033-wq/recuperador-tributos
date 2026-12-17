@@ -150,3 +150,11 @@ def test_planilha_com_valor_calcula_2027():
     r = processar([p])
     assert r["ano_referencia"] == "2027"
     assert abs(r["total_referencia"] - (104.00 + 0.50 + 0.50 + 4.16 + 0.02 + 0.02)) < 1e-9
+
+
+def test_busca_por_nome_do_comercio():
+    b = carregar()
+    r = tabela().buscar("coxa de sobre coxa de galinha", sinonimos=b.sinonimos_ncm)
+    assert {"02071412", "02071423"} <= {x["ncm"] for x in r[:3]}
+    assert tabela().buscar("picanha", sinonimos=b.sinonimos_ncm)[0]["ncm"].startswith("0201")
+    assert tabela().buscar("xyzabc", sinonimos=b.sinonimos_ncm) == []

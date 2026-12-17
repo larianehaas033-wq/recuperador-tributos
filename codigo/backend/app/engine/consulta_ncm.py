@@ -56,6 +56,24 @@ CONDICIONAIS_PADRAO = [
 ]
 
 
+PALAVRAS_VAZIAS = {"DE", "DA", "DO", "DAS", "DOS", "E", "COM", "SEM", "PARA", "EM", "A", "O", "AS", "OS", "KG", "G",
+                   "UN", "ML", "L", "PCT", "CX", "LT", "GR", "UND", "TIPO", "C/", "S/"}
+
+
+def _limpa(t: str) -> str:
+    import re
+    return re.sub(r"<[^>]+>", "", t or "").lstrip("- ").strip()
+
+
+def _raiz(t: str) -> str:
+    """Tira o plural simples para "coxas" achar "coxa" e vice-versa."""
+    if len(t) > 4 and t.endswith("ES") and not t.endswith("TES"):
+        return t[:-2]
+    if len(t) > 3 and t.endswith("S"):
+        return t[:-1]
+    return t
+
+
 def _d(v) -> Decimal:
     return v if isinstance(v, Decimal) else Decimal(str(v))
 
@@ -109,27 +127,43 @@ class Tabela:
         for n in (2, 4, 5, 6, 7, 8):
             x = self.ncm.get(ncm[:n])
             if x and len(ncm) >= n:
-                out.append({"codigo": ncm[:n], "descricao": x[0].lstrip("- ").strip()})
+                out.append({"codigo": ncm[:n], "descricao": _limpa(x[0])})
         return out
 
-    def buscar(self, texto: str, limite: int = 40) -> list[dict]:
-        hoje = date.today().isoformat()
+    def _textos(self) -> dict:
+        if not hasattr(self, "_txt"):
+            hoje = date.today().isoformat()
+            self._txt = {c: " " + norm(" ".join(x["descricao"] for x in self.caminho(c)))
+                         for c in self.ncm if len(c) == 8 and self.ncm_vigente(c, hoje)}
+        return self._txt
+
+    def buscar(self, texto: str, limite: int = 40, sinonimos: dict | None = None) -> list[dict]:
+        """Busca por código ou por palavra. Nomes do comércio (coxa, picanha, sabonete) vêm do dicionário de
+        sinônimos da base de regras, porque a NCM usa termos técnicos ("pedaços de galos e galinhas")."""
+        txt = self._textos()
         dig = so_digitos(texto)
         if dig and len(dig) >= 2 and dig == texto.replace(".", "").replace(" ", ""):
-            achados = [c for c in self.ncm if c.startswith(dig) and len(c) == 8]
+            achados = {c: 1 for c in txt if c.startswith(dig)}
         else:
-            termos = [t for t in norm(texto).split() if len(t) > 1]
+            termos = [_raiz(t) for t in norm(texto).split() if t not in PALAVRAS_VAZIAS and len(t) > 1]
             if not termos:
                 return []
-            achados = []
-            for c, (desc, _i, _f) in self.ncm.items():
-                if len(c) == 8:
-                    alvo = norm(" ".join(x["descricao"] for x in self.caminho(c)))
-                    if all(t in alvo for t in termos):
-                        achados.append(c)
-        achados = [c for c in sorted(achados) if self.ncm_vigente(c, hoje)][:limite]
-        return [{"ncm": c, "descricao": self.ncm[c][0].lstrip("- ").strip(),
-                 "caminho": " > ".join(x["descricao"][:60] for x in self.caminho(c)[:-1])} for c in achados]
+            achados: dict[str, float] = {}
+            for c, alvo in txt.items():
+                n = sum(1 for t in termos if " " + t in alvo)   # começo de palavra: "galo" não acha "regalo"
+                if n:
+                    achados[c] = n
+            for chave, prefixos in (sinonimos or {}).items():
+                ch = [_raiz(x) for x in norm(chave).split()]
+                if ch and all(any(x == t or t.startswith(x) for t in termos) for x in ch):
+                    for c in txt:
+                        if any(c.startswith(p) for p in prefixos):
+                            achados[c] = achados.get(c, 0) + 3 + len(ch)
+            if not achados:
+                return []
+        ordem = sorted(achados, key=lambda c: (-achados[c], c))[:limite]
+        return [{"ncm": c, "descricao": _limpa(self.ncm[c][0]),
+                 "caminho": " > ".join(_limpa(x["descricao"])[:60] for x in self.caminho(c)[:-1])} for c in ordem]
 
     # ------------------------------------------------------------------------------- classificações
     def classificacao(self, codigo: str, data: str, tributo: str = "IBSCBS") -> dict | None:
@@ -362,7 +396,7 @@ def consultar(ncm: str, descricao: str = "", data: str | None = None, base_regra
            "sem_aliquota": t.aliquota_referencia("CBS", data) is None,
            "aliquotas_referencia": t.aliquotas_do_ano(data)}
     if ncm in t.ncm:
-        res["ncm_descricao"] = t.ncm[ncm][0].lstrip("- ").strip()
+        res["ncm_descricao"] = _limpa(t.ncm[ncm][0])
     if not res["ncm_valido"]:
         res["situacao"] = "NCM_INVALIDO"
         res["conferir"] = ("NCM com 8 dígitos obrigatório." if len(ncm) != 8 else

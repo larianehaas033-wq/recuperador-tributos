@@ -534,7 +534,7 @@ def ncm_tabela():
 
 @app.get("/api/ncm/buscar")
 def ncm_buscar(q: str):
-    return consulta_ncm.tabela().buscar(q)
+    return consulta_ncm.tabela().buscar(q, sinonimos=carregar().sinonimos_ncm)
 
 
 @app.get("/api/ncm/consulta")

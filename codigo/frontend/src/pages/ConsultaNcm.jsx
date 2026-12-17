@@ -52,6 +52,7 @@ function UmProduto({ tabela }) {
   const [carregando, setCarregando] = useState(false)
 
   const consultar = async (codigo = ncm) => {
+    if (!codigo.trim() && desc.trim()) codigo = desc   // sem NCM: procura pela descrição
     const so = codigo.replace(/\D/g, '')
     setErro(null); setLista(null)
     if (!so || /[a-zA-Z]/.test(codigo) || so.length < 8) {   // texto ou NCM incompleto: busca na tabela
@@ -88,9 +89,10 @@ function UmProduto({ tabela }) {
 
       {lista && (
         <div className="mt-4 max-h-80 overflow-y-auto rounded-md border border-line">
-          {lista.length === 0 && <div className="p-4 text-sm text-muted">Nenhum NCM encontrado.</div>}
+          {lista.length === 0 && <div className="p-4 text-sm text-muted">Nenhum NCM encontrado com essas palavras. Tente o nome técnico (ex.: "galos e galinhas", "bovina") ou parte do código (ex.: 0207).</div>}
+          {lista.length > 0 && <div className="border-b border-line bg-navy-50 px-4 py-2 text-xs text-muted">Clique no NCM certo para ver a tributação.</div>}
           {lista.map((x) => (
-            <button key={x.ncm} onClick={() => { setNcm(x.ncm); consultar(x.ncm) }}
+            <button key={x.ncm} onClick={() => { setNcm(x.ncm); consultar(x.ncm) }} title={x.caminho}
               className="block w-full border-b border-line px-4 py-2 text-left hover:bg-navy-50">
               <span className="num font-semibold text-navy">{fmtNcm(x.ncm)}</span>
               <span className="ml-3 text-sm">{x.descricao}</span>
