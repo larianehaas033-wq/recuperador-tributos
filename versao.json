@@ -1,11 +1,11 @@
 {
-  "versao": "2.0.4",
+  "versao": "2.0.5",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.4.zip",
-  "sha256": "38e0f2402f6cf3ac03db132bc48fdc1d09468033db61987a5ad6d9a6f44e91c7",
+  "pacote": "atualizacoes/sistema-2.0.5.zip",
+  "sha256": "fac9d0175d87b983d1be259b16cfd3120296cc3ab4d3e8464d3fd8ac0d97c340",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Barras de rolagem azuis sempre visíveis (tela principal, menu lateral e tabelas), para telas menores"
+    "Consulta de NCM aceita planilhas .xls (Excel antigo e as exportadas por sistemas) e procura a aba que tem o NCM"
   ]
 }

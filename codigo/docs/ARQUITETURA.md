@@ -205,3 +205,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 2.0.2 — Atalho com ícone nos outros computadores
 - `GET /api/rede/atalho` (público) devolve "Criar atalho Fiscal - TekHaas.vbs": baixa `/fiscal.ico` do servidor para %LOCALAPPDATA%\FiscalTekHaas e cria na Área de Trabalho um .lnk do Edge em modo app (`--app=http://IP:8765/`) com o ícone; sem Edge, um .url com IconFile. Link na tela de login quando acessado pela rede. Manifest web com ícones 192/512 para "Instalar como aplicativo".
+
+## 2.0.5 — Planilhas .xls
+- `_linhas_planilha` identifica o arquivo pelo conteúdo: xlsx (PK), xls antigo (xlrd 2.0.1 levado em app/_vendor, puro Python), planilha XML 2003 e tabela HTML salvas como .xls. Usa a aba que tem NCM/Descrição no cabeçalho (não só a primeira).

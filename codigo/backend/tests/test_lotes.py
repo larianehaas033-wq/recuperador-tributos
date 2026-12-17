@@ -94,3 +94,31 @@ def test_sped_notas_e_previa_de_ncm():
     wb = load_workbook(config.DATA_DIR / "relatorios" / pc["arquivo"])
     assert "Notas com os produtos" in wb.sheetnames
     assert "NF 100" in str(wb["Correções"]["N6"].value)
+
+
+def test_planilhas_do_excel_xls_xml_html_e_aba_certa():
+    import shutil
+    pasta = config.DATA_DIR / "uploads" / "ncm-xls01"
+    pasta.mkdir(parents=True, exist_ok=True)
+    # .xls de verdade (Excel 97-2003), com a lista na 2ª aba e o cabeçalho na 3ª linha
+    xls = pasta / "cadastro.xls"
+    shutil.copy(Path(__file__).parent / "cadastro_exemplo.xls", xls)
+    # .xls que na verdade é planilha XML 2003
+    xml = pasta / "sistema_xml.xls"
+    xml.write_text('<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" '
+                   'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="P"><Table>'
+                   '<Row><Cell><Data ss:Type="String">Codigo</Data></Cell><Cell><Data ss:Type="String">Descricao</Data></Cell>'
+                   '<Cell><Data ss:Type="String">NCM</Data></Cell></Row>'
+                   '<Row><Cell><Data ss:Type="String">201</Data></Cell><Cell><Data ss:Type="String">PAO FRANCES KG</Data></Cell>'
+                   '<Cell><Data ss:Type="String">1905.90.90</Data></Cell></Row></Table></Worksheet></Workbook>', encoding="utf-8")
+    # .xls que na verdade é tabela HTML
+    html = pasta / "sistema_html.xls"
+    html.write_text("<html><body><table><tr><th>Código</th><th>Descrição</th><th>NCM</th></tr>"
+                    "<tr><td>301</td><td>SALGADINHO ROY 200G</td><td>19059090</td></tr></table></body></html>",
+                    encoding="latin-1")
+    for arq, esperado in ((xls, {"PAO FRANCES KG": "200003", "SALGADINHO ROY 200G": "000001"}),
+                          (xml, {"PAO FRANCES KG": "200003"}), (html, {"SALGADINHO ROY 200G": "000001"})):
+        r = cl.processar([arq])
+        assert {l["descricao"]: l["cclasstrib"] for l in r["linhas"]} == esperado, arq.name
+    cods = {l["codigo"] for l in cl.processar([xls])["linhas"]}
+    assert cods == {"101", "102"}                       # código sem ".0"

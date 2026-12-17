@@ -65,14 +65,108 @@ def _mapear(cab: list) -> dict:
     return m
 
 
+def _escolher_aba(abas: list[list[list]]) -> list[list]:
+    """Usa a aba que tem a coluna NCM (ou descrição) nas primeiras linhas; senão, a primeira."""
+    for linhas in abas:
+        for r in linhas[:30]:
+            if any(isinstance(c, str) and ("NCM" in c.upper() or "DESCRI" in c.upper()) for c in r):
+                return linhas
+    return abas[0] if abas else []
+
+
+def _xml_planilha(texto: str) -> list[list]:
+    """Planilha XML 2003 do Excel (muitos sistemas exportam assim com extensão .xls)."""
+    import xml.etree.ElementTree as ET
+    raiz = ET.fromstring(texto)
+    ns = "{urn:schemas-microsoft-com:office:spreadsheet}"
+    abas = []
+    for ws in raiz.iter(f"{ns}Worksheet"):
+        linhas = []
+        for row in ws.iter(f"{ns}Row"):
+            linha, col = [], 0
+            for cell in row.findall(f"{ns}Cell"):
+                idx = cell.get(f"{ns}Index")
+                if idx:
+                    linha += [None] * (int(idx) - 1 - col)
+                    col = int(idx) - 1
+                dado = cell.find(f"{ns}Data")
+                linha.append(dado.text if dado is not None else None)
+                col += 1
+            linhas.append(linha)
+        abas.append(linhas)
+    return _escolher_aba(abas)
+
+
+def _html_planilha(texto: str) -> list[list]:
+    """Tabela HTML salva como .xls (exportação comum de sistemas)."""
+    from html.parser import HTMLParser
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.abas, self.linha, self.cel = [], None, None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "table":
+                self.abas.append([])
+            elif tag == "tr" and self.abas:
+                self.linha = []
+            elif tag in ("td", "th") and self.linha is not None:
+                self.cel = ""
+
+        def handle_endtag(self, tag):
+            if tag in ("td", "th") and self.cel is not None:
+                self.linha.append(self.cel.strip() or None)
+                self.cel = None
+            elif tag == "tr" and self.linha is not None:
+                self.abas[-1].append(self.linha)
+                self.linha = None
+
+        def handle_data(self, data):
+            if self.cel is not None:
+                self.cel += data
+
+    p = P()
+    p.feed(texto)
+    return _escolher_aba([a for a in p.abas if a])
+
+
 def _linhas_planilha(path: Path) -> list[list]:
-    if path.suffix.lower() in (".xlsx", ".xlsm"):
+    inicio = path.read_bytes()[:8]
+    if inicio.startswith(b"PK"):                                   # .xlsx / .xlsm (mesmo com outra extensão)
         import openpyxl
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-        ws = wb.worksheets[0]
-        linhas = [list(r) for r in ws.iter_rows(values_only=True)]
+        abas = [[list(r) for r in ws.iter_rows(values_only=True)] for ws in wb.worksheets]
         wb.close()
-        return linhas
+        return _escolher_aba(abas)
+    if inicio.startswith(b"\xd0\xcf\x11\xe0"):                  # .xls antigo do Excel (97-2003)
+        from .._vendor import xlrd
+        wb = xlrd.open_workbook(str(path))
+        abas = []
+        for sh in wb.sheets():
+            linhas = []
+            for i in range(sh.nrows):
+                linha = []
+                for c in sh.row(i):
+                    v = c.value
+                    if c.ctype == xlrd.XL_CELL_NUMBER and float(v).is_integer():
+                        v = int(v)                                  # NCM e código sem ".0"
+                    linha.append(v if v != "" else None)
+                linhas.append(linha)
+            abas.append(linhas)
+        return _escolher_aba(abas)
+    if path.suffix.lower() in (".xls", ".xml", ".htm", ".html"):
+        bruto_t = path.read_bytes()
+        for enc in ("utf-8-sig", "latin-1"):
+            try:
+                txt = bruto_t.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        if "urn:schemas-microsoft-com:office:spreadsheet" in txt[:3000]:
+            return _xml_planilha(txt)
+        if "<table" in txt.lower():
+            return _html_planilha(txt)
     bruto = path.read_bytes()
     for enc in ("utf-8-sig", "latin-1"):
         try:
@@ -83,7 +177,7 @@ def _linhas_planilha(path: Path) -> list[list]:
     try:
         dialeto = csv.Sniffer().sniff(texto[:5000], delimiters=";,\t|") if texto.strip() else csv.excel
     except csv.Error:
-        raise ValueError(f"{path.name}: não consegui ler o arquivo. Use planilha .xlsx/.csv com as colunas NCM e "
+        raise ValueError(f"{path.name}: não consegui ler o arquivo. Use planilha do Excel (.xlsx ou .xls) ou .csv com as colunas NCM e "
                          "Descrição, XMLs de NF-e ou o SPED (Fiscal ou Contribuições).") from None
     return [r for r in csv.reader(io.StringIO(texto), dialeto)]
 
@@ -138,6 +232,14 @@ def ler_sped(path: Path) -> list[dict]:
     for it in out:
         it["notas_sped"] = notas.get(it["codigo"], [])
     return out
+
+
+def _eh_planilha_xml(path: Path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return b"urn:schemas-microsoft-com:office:spreadsheet" in f.read(3000)
+    except OSError:
+        return False
 
 
 def _eh_sped(path: Path) -> bool:
@@ -228,7 +330,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None, lot
     progress = progress or (lambda *_: None)
     base_regras = carregar()
     t = tabela()
-    planilhas = [p for p in paths if p.suffix.lower() in (".xlsx", ".xlsm", ".csv", ".txt")]
+    planilhas = [p for p in paths if p.suffix.lower() in (".xlsx", ".xlsm", ".xls", ".csv", ".txt")
+                 or (p.suffix.lower() == ".xml" and _eh_planilha_xml(p))]
     xmls = [p for p in paths if p not in planilhas]
     progress("Lendo os arquivos", 0.05)
     itens, notas = (ler_xmls(xmls) if xmls else ([], 0))
