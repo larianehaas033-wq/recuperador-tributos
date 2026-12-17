@@ -333,13 +333,35 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const [msgEscolha, setMsgEscolha] = useState(null)
   const [paraCliente, setParaCliente] = useState(null)
   const [editaNcm, setEditaNcm] = useState({})
+  const [previas, setPrevias] = useState({})
+  const [abreNotas, setAbreNotas] = useState({})
+  const timers = useRef({})
   const input = useRef()
   const inputPasta = useRef()
-  const mudar = (idx, campo, valor) => setEscolhas((e) => {
-    const atual = { ...(e[idx] || {}), [campo]: valor }
-    if (campo === 'ncm') delete atual.cclasstrib      // NCM novo: o código sai das opções dele
-    return { ...e, [idx]: atual }
-  })
+  const mudar = (idx, campo, valor) => {
+    setEscolhas((e) => {
+      const atual = { ...(e[idx] || {}), [campo]: valor }
+      if (campo === 'ncm') delete atual.cclasstrib      // NCM novo: o código sai das opções dele
+      return { ...e, [idx]: atual }
+    })
+    if (campo === 'ncm') {
+      clearTimeout(timers.current[idx])
+      const n = valor.replace(/\D/g, '')
+      if (n.length !== 8) { setPrevias((p) => ({ ...p, [idx]: null })); return }
+      timers.current[idx] = setTimeout(async () => {
+        try {
+          const pv = await api.post('/api/ncm/previa', { lote: res.lote, idx, ncm: n })
+          setPrevias((p) => ({ ...p, [idx]: pv }))
+          const sug = pv.sugestao?.cclasstrib
+          if (pv.ok && sug && pv.opcoes?.length === 1) setEscolhas((e) => ({ ...e, [idx]: { ...(e[idx] || {}), cclasstrib: sug } }))
+        } catch (e) { setPrevias((p) => ({ ...p, [idx]: { ok: false, nivel: 'erro', avisos: [e.message] } })) }
+      }, 350)
+    }
+  }
+  const cancelarNcm = (idx) => {
+    setEditaNcm((x) => ({ ...x, [idx]: false })); setPrevias((p) => ({ ...p, [idx]: null }))
+    setEscolhas((e) => { const n = { ...e }; delete n[idx]; return n })
+  }
   const salvarEscolhas = async () => {
     setSalvando(true); setMsgEscolha(null)
     try {
@@ -347,7 +369,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
       const r = await api.post('/api/ncm/escolhas', { lote: res.lote, escolhas: lista })
       const porIdx = Object.fromEntries(r.linhas.map((x) => [x.idx, x]))
       setRes((old) => ({ ...old, linhas: old.linhas.map((l) => (porIdx[l.idx] ? { ...l, ...porIdx[l.idx] } : l)) }))
-      setEscolhas({}); setEditaNcm({})
+      setEscolhas({}); setEditaNcm({}); setPrevias({})
       setMsgEscolha({ tipo: 'ok', texto: `${r.linhas.length} produtos confirmados. Ficam gravados para este cliente: na próxima importação já aparecem como Certo.` })
     } catch (e) { setMsgEscolha({ tipo: 'erro', texto: e.message }) } finally { setSalvando(false) }
   }
@@ -467,6 +489,14 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                     <tr key={i}>
                       <td className="td num">{l.codigo}</td>
                       <td className="td min-w-[180px]">{l.descricao}
+                        {l.notas_total > 0 && <div className="mt-1">
+                          <button className="text-[11px] text-navy underline decoration-dotted" onClick={() => setAbreNotas((x) => ({ ...x, [l.idx]: !x[l.idx] }))}>
+                            {abreNotas[l.idx] ? 'esconder notas' : `ver notas (${l.notas_total})`}</button>
+                          {abreNotas[l.idx] && <div className="mt-1 max-h-40 overflow-y-auto rounded border border-line bg-slate-50 p-1.5 text-[11px] leading-5">
+                            {l.notas.map((n, j) => <div key={j}><b>NF {n.numero}</b>{n.serie ? `/${n.serie}` : ''} · {n.tipo} · {n.data ? `${n.data.slice(8, 10)}/${n.data.slice(5, 7)}/${n.data.slice(0, 4)}` : ''} · {n.participante}</div>)}
+                            {l.notas_total > l.notas.length && <div className="text-muted">e mais {l.notas_total - l.notas.length} (todas na planilha para o cliente)</div>}
+                          </div>}
+                        </div>}
                         {['07', '08', '09'].includes(l.tipo_sped) && <div className="mt-1"><span className="chip bg-red-50 text-bad border border-red-200" title="Tipo do item no cadastro do SPED (registro 0200). Se o cliente vende este produto, o tipo certo é 00 - Mercadoria para revenda.">SPED: {l.tipo_sped} - {l.tipo_sped_nome}</span></div>}
                         {(l.cesta_nacional || l.cesta_conferir || l.cesta_sc) && <div className="mt-1 flex flex-wrap gap-1">
                           {l.cesta_nacional && <span className="chip bg-green-100 text-ok">Cesta Básica Nacional</span>}
@@ -475,9 +505,19 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                         </div>}</td>
                       <td className={`td num ${l.alerta_ncm ? 'text-bad' : ''}`}>
                         {editaNcm[l.idx]
-                          ? <input className="input num !w-28 !px-2 !py-1" autoFocus placeholder="NCM certo" value={escolhas[l.idx]?.ncm ?? ''}
-                              onChange={(e) => mudar(l.idx, 'ncm', e.target.value)} />
-                          : <button className="num underline decoration-dotted hover:text-navy" title="Corrigir o NCM" onClick={() => setEditaNcm((x) => ({ ...x, [l.idx]: true }))}>{fmtNcm(l.ncm)}</button>}
+                          ? <div className="min-w-[230px]">
+                              <div className="flex items-center gap-1">
+                                <input className="input num !w-28 !px-2 !py-1" autoFocus placeholder="NCM novo" value={escolhas[l.idx]?.ncm ?? ''}
+                                  onChange={(e) => mudar(l.idx, 'ncm', e.target.value)} />
+                                <button className="text-[11px] text-muted hover:text-bad" onClick={() => cancelarNcm(l.idx)}>cancelar</button>
+                              </div>
+                              {previas[l.idx] && <div className={`mt-1 rounded border p-1.5 text-left font-sans text-[11px] leading-4 ${previas[l.idx].nivel === 'erro' ? 'border-red-200 bg-red-50 text-bad' : previas[l.idx].nivel === 'atencao' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-green-200 bg-green-50 text-ok'}`}>
+                                {previas[l.idx].nivel === 'atencao' && <div className="mb-0.5 font-semibold">Atenção: confira antes de salvar</div>}
+                                {previas[l.idx].ncm_descricao && <div className="mb-0.5 italic">{previas[l.idx].ncm_descricao}</div>}
+                                {previas[l.idx].avisos.map((a, j) => <div key={j}>• {a}</div>)}
+                              </div>}
+                            </div>
+                          : <button className="num underline decoration-dotted hover:text-navy" title="Trocar o NCM (mesmo que a análise diga que está certo)" onClick={() => setEditaNcm((x) => ({ ...x, [l.idx]: true }))}>{fmtNcm(l.ncm)} <span className="text-[10px] no-underline">✎</span></button>}
                         {l.ncm !== l.ncm_informado && <div className="text-[10px] text-muted">era {fmtNcm(l.ncm_informado)}</div>}
                         {l.ncm_catalogo && <div className="text-[10px] text-muted">do catálogo</div>}
                       </td>
@@ -485,7 +525,13 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                         {l.enviado_em && <div className={`mt-1 text-[10px] ${reenviar(l) ? 'font-semibold text-bad' : 'text-muted'}`}>{reenviar(l) ? 'enviado, mas voltou errado' : `enviado ${l.enviado_em.slice(8, 10)}/${l.enviado_em.slice(5, 7)}`}</div>}</td>
                       <td className="td num">
                         {escolhas[l.idx]?.ncm
-                          ? <span className="text-xs text-muted">pelo NCM novo</span>
+                          ? (previas[l.idx]?.ok && previas[l.idx].opcoes?.length
+                            ? <select className="max-w-[190px] rounded border border-gold bg-gold-100 px-1 py-1 text-sm font-semibold"
+                                value={escolhas[l.idx]?.cclasstrib ?? ''} onChange={(e) => mudar(l.idx, 'cclasstrib', e.target.value)}>
+                                {!escolhas[l.idx]?.cclasstrib && <option value="">escolher...</option>}
+                                {previas[l.idx].opcoes.map((o) => <option key={o.cclasstrib} value={o.cclasstrib} title={o.descricao}>{o.rotulo}</option>)}
+                              </select>
+                            : <span className="text-xs text-muted">pelo NCM novo</span>)
                           : l.opcoes?.length
                             ? <select className={`max-w-[190px] rounded border px-1 py-1 text-sm font-semibold ${escolhas[l.idx]?.cclasstrib ? 'border-gold bg-gold-100' : 'border-line'}`}
                                 value={escolhas[l.idx]?.cclasstrib ?? l.cclasstrib ?? ''} onChange={(e) => mudar(l.idx, 'cclasstrib', e.target.value)}>

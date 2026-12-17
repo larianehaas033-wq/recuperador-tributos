@@ -878,6 +878,20 @@ async def ncm_lote(files: list[UploadFile], data: str = ""):
     return {"job": _job(lambda progress: consulta_lote.processar(caminhos, data or None, progress))}
 
 
+class PreviaNcm(BaseModel):
+    lote: str
+    idx: int
+    ncm: str
+
+
+@app.post("/api/ncm/previa")
+def ncm_previa(body: PreviaNcm):
+    try:
+        return consulta_lote.previa_ncm(body.lote, body.idx, body.ncm)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/ncm/lotes")
 def ncm_lotes():
     return consulta_lote.listar_lotes()

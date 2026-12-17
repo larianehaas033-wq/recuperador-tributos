@@ -95,10 +95,14 @@ TIPOS_ITEM = {"00": "Mercadoria para revenda", "01": "Matéria-prima", "02": "Em
 
 def ler_sped(path: Path) -> list[dict]:
     """Cadastro de produtos (registro 0200) do SPED Fiscal ou do SPED Contribuições: código, descrição e NCM do
-    próprio cliente. Lê todos os itens do cadastro, de qualquer tipo (revenda, uso e consumo, ativo, serviço...)."""
+    próprio cliente. Lê todos os itens do cadastro, de qualquer tipo (revenda, uso e consumo, ativo, serviço...).
+    Também junta, por produto, as notas do bloco C (C100 + C170) em que ele aparece."""
     from ..parsers.sped_common import campo, iter_registros
     cnpj = nome = ""
     out = []
+    participantes: dict = {}
+    notas: dict = {}
+    nota = None
     for f in iter_registros(path):
         reg = campo(f, 1)
         if reg == "0000" and not cnpj:
@@ -107,6 +111,8 @@ def ler_sped(path: Path) -> list[dict]:
                 if len(so_digitos(campo(f, i_cnpj))) == 14:
                     nome, cnpj = campo(f, i_nome), so_digitos(campo(f, i_cnpj))
                     break
+        elif reg == "0150":
+            participantes[campo(f, 2)] = campo(f, 3)
         elif reg == "0200":
             ncm = so_digitos(campo(f, 8))
             desc = campo(f, 3).strip()
@@ -115,10 +121,22 @@ def ler_sped(path: Path) -> list[dict]:
             out.append({"origem": path.name, "codigo": campo(f, 2).strip(), "descricao": desc, "ncm": ncm,
                         "emitente": cnpj, "nome_emitente": nome, "cclasstrib_atual": "", "valor": 0.0,
                         "tipo_sped": campo(f, 7)})
-        elif reg in ("C001", "A001", "9999"):   # o cadastro (bloco 0) já acabou: não lê o resto do arquivo
+        elif reg == "C100":
+            d = campo(f, 10)
+            nota = {"numero": campo(f, 8).lstrip("0") or campo(f, 8), "serie": campo(f, 7), "modelo": campo(f, 5),
+                    "data": f"{d[4:8]}-{d[2:4]}-{d[0:2]}" if len(d) == 8 else "",
+                    "tipo": "Entrada" if campo(f, 2) == "0" else "Saída",
+                    "participante": participantes.get(campo(f, 4), campo(f, 4)), "chave": campo(f, 9)}
+        elif reg == "C170" and nota:
+            lst = notas.setdefault(campo(f, 3).strip(), [])
+            if not lst or lst[-1] is not nota:      # a mesma nota uma vez só, mesmo com o produto em vários itens
+                lst.append(nota)
+        elif reg == "C990":                          # depois do bloco C não há mais nada que interesse aqui
             break
     if not out:
         raise ValueError(f"{path.name}: o SPED não tem produtos no cadastro (registro 0200).")
+    for it in out:
+        it["notas_sped"] = notas.get(it["codigo"], [])
     return out
 
 
@@ -277,7 +295,7 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None, lot
                                    "ncm_catalogo": it.get("ncm_catalogo", False), "origem": it.get("origem", ""),
                                    "cnpj": it.get("emitente", ""), "ncm_informado": it["ncm_informado"],
                                    "enviado_em": (it.get("escolha") or {}).get("enviado_em"), "ultimo_errado": None,
-                                   "tipo_sped": it.get("tipo_sped", "")}
+                                   "tipo_sped": it.get("tipo_sped", ""), "notas_sped": it.get("notas_sped") or []}
         p["itens"] += 1
         # projeção no ano de referência com o cClassTrib correto (planilha com valor ou base da nota)
         base_ref = it.get("vbc") if it.get("vbc") is not None else it.get("valor")
@@ -377,6 +395,7 @@ def _linha_json(p, idx=None):
              "enviado_em": p.get("enviado_em"), "ultimo_errado": p.get("ultimo_errado"),
              "confirmado": bool(r.get("confirmado")), "ncm_informado": p.get("ncm_informado", r["ncm"]),
              "emitente": p.get("emitente", ""), "tipo_sped": p.get("tipo_sped", ""),
+             "notas": (p.get("notas_sped") or [])[:30], "notas_total": len(p.get("notas_sped") or []),
              "tipo_sped_nome": TIPOS_ITEM.get(p.get("tipo_sped", ""), "")}
     return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
             "ncm_catalogo": p["ncm_catalogo"],
@@ -624,6 +643,7 @@ def _guardar_lote(linhas, ref: str, lote_id: str | None = None, meta: dict | Non
         "situacao": p["r"]["situacao"], "conferir": p["r"]["conferir"], "alerta_ncm": p["r"].get("alerta_ncm", ""),
         "confirmado": bool(p["r"].get("confirmado")), "sugestao": p["r"]["sugestao"],
         "enviado_em": p.get("enviado_em"), "ultimo_errado": p.get("ultimo_errado"), "tipo_sped": p.get("tipo_sped", ""),
+        "notas_sped": (p.get("notas_sped") or [])[:200],
     } for p in linhas]}
     (LOTES / f"{lote}.json").write_text(json.dumps(dados, ensure_ascii=False, default=str), encoding="utf-8")
     return lote
@@ -657,7 +677,7 @@ def reanalisar(lote: str, progress=None) -> dict:
         return processar(origem, d.get("data_ref"), progress, lote_id=lote, nome=d.get("nome"), sugerir_catalogo=False)
     itens = [{"codigo": p.get("codigo", ""), "descricao": p.get("descricao", ""), "ncm": p.get("ncm_informado") or p.get("ncm", ""),
               "emitente": p.get("cnpj", ""), "nome_emitente": p.get("emitente", ""), "origem": "LISTA",
-              "tipo_sped": p.get("tipo_sped", ""),
+              "tipo_sped": p.get("tipo_sped", ""), "notas_sped": p.get("notas_sped") or [],
               "cclasstrib_atual": p.get("usado", "")} for p in d.get("produtos") or []]
     if not itens:
         raise ValueError("A lista está vazia.")
@@ -683,6 +703,78 @@ def _ler_lote(lote: str) -> tuple[dict, Path]:
     if not p.exists():
         raise ValueError("Consulta não encontrada. Consulte os arquivos de novo.")
     return json.loads(p.read_text(encoding="utf-8")), p
+
+
+def _notas_txt(notas: list) -> str:
+    if not notas:
+        return ""
+    txt = ", ".join(f"NF {n.get('numero')} ({n.get('tipo', '')} {_br(n.get('data'))})".replace(" )", ")")
+                    for n in notas[:8])
+    return txt + (f" e mais {len(notas) - 8}" if len(notas) > 8 else "")
+
+
+def _fmt(n: str) -> str:
+    n = so_digitos(n)
+    return f"{n[:4]}.{n[4:6]}.{n[6:]}" if len(n) == 8 else n
+
+
+def _trat(r: dict) -> str:
+    s = r.get("sugestao") or {}
+    if not s:
+        return "a escolher"
+    red = s.get("reducao_cbs") or 0
+    return f"{s.get('cclasstrib')} ({'integral' if not red else 'alíquota zero' if red >= 100 else f'redução de {red:g}%'})"
+
+
+def previa_ncm(lote: str, idx: int, ncm: str) -> dict:
+    """Antes de gravar a troca de NCM: mostra o que muda e avisa quando o NCM novo parece não ser o do produto."""
+    dados, _ = _ler_lote(lote)
+    if not 0 <= idx < len(dados["produtos"]):
+        raise ValueError("Produto não encontrado na lista.")
+    p = dados["produtos"][idx]
+    ncm = so_digitos(ncm)
+    if len(ncm) != 8:
+        return {"ok": False, "nivel": "erro", "avisos": ["O NCM tem 8 dígitos."]}
+    t = tabela()
+    if not t.ncm_vigente(ncm, dados["ref"]):
+        return {"ok": False, "nivel": "erro", "avisos": [f"O NCM {_fmt(ncm)} não existe ou não está vigente: a nota "
+                                                         "com ele é rejeitada."]}
+    base_regras = carregar()
+    desc = p["descricao"]
+    novo = consultar(ncm, desc, dados["ref"], base_regras)
+    informado = so_digitos(p.get("ncm_informado") or p["ncm"])
+    antes = consultar(informado, desc, dados["ref"], base_regras) if t.ncm_vigente(informado, dados["ref"]) else None
+    avisos, nivel = [], "ok"
+    if ncm == informado:
+        return {"ok": True, "nivel": "ok", "avisos": ["É o mesmo NCM que o cliente já usa."], "ncm": ncm,
+                "ncm_descricao": novo["ncm_descricao"], "opcoes": opcoes(novo), "sugestao": novo["sugestao"],
+                "situacao": SITUACAO[novo["situacao"]]}
+    alerta = alerta_ncm(desc, ncm, base_regras.sinonimos_ncm)
+    if alerta:
+        avisos.append(alerta)
+        nivel = "atencao"
+    if antes and antes["situacao"] == "CERTO" and not antes.get("ncm_valido") is False:
+        if not alerta_ncm(desc, informado, base_regras.sinonimos_ncm):
+            avisos.append(f"Pela análise, o NCM atual {_fmt(informado)} ({antes['ncm_descricao'].rstrip('.')}) já estava certo "
+                          "para esta descrição. Só troque se tiver certeza do que o produto é.")
+            nivel = "atencao"
+    if informado[:2] != ncm[:2]:
+        avisos.append(f"Muda de capítulo da NCM ({informado[:2]} → {ncm[:2]}): é outro tipo de produto. "
+                      f"Antes: {(antes['ncm_descricao'] if antes else _fmt(informado)).rstrip('.')}. "
+                      f"Agora: {novo['ncm_descricao'].rstrip('.')}.")
+        nivel = "atencao"
+    elif informado[:4] != ncm[:4]:
+        avisos.append(f"Muda de posição da NCM ({informado[:4]} → {ncm[:4]}): confira se o produto é mesmo "
+                      f"\"{novo['ncm_descricao']}\".")
+        nivel = "atencao"
+    if antes and _trat(antes) != _trat(novo):
+        avisos.append(f"Muda o IBS/CBS: de {_trat(antes)} para {_trat(novo)}.")
+    if novo["situacao"] in ("CONFERIR", "AMBIGUO"):
+        avisos.append(novo["conferir"])
+    if not avisos:
+        avisos.append(f"NCM {_fmt(ncm)}: {novo['ncm_descricao']}. Tratamento: {_trat(novo)}.")
+    return {"ok": True, "nivel": nivel, "avisos": avisos, "ncm": ncm, "ncm_descricao": novo["ncm_descricao"],
+            "opcoes": opcoes(novo), "sugestao": novo["sugestao"], "situacao": SITUACAO[novo["situacao"]]}
 
 
 def salvar_escolhas(lote: str, escolhas: list[dict], usuario: str) -> list[dict]:
@@ -775,8 +867,9 @@ def planilha_cliente(lote: str) -> dict:
     ws.merge_cells("A3:M3")
     ws.row_dimensions[3].height = 30
     cols = ["Código do produto", "Descrição", "NCM atual", "NCM correto", "cClassTrib atual", "cClassTrib correto",
-            "CST IBS/CBS", "Tratamento", "Redução IBS/CBS (%)", "O que mudar", "Base legal", "Empresa", "Observação"]
-    larg = [16, 42, 12, 12, 13, 13, 10, 40, 12, 34, 22, 30, 44]
+            "CST IBS/CBS", "Tratamento", "Redução IBS/CBS (%)", "O que mudar", "Base legal", "Empresa", "Observação",
+            "Notas com o produto (SPED)"]
+    larg = [16, 42, 12, 12, 13, 13, 10, 40, 12, 34, 22, 30, 44, 50]
     ws.append([])
     ws.append(cols)
     for i, w in enumerate(larg, 1):
@@ -799,14 +892,29 @@ def planilha_cliente(lote: str) -> dict:
                    " e ".join(mudar), fund if fund.startswith("LC") else (f"LC 214/2025, {fund}" if fund else ""),
                    p["emitente"],
                    (f"Já enviado em {_br(p['enviado_em'][:10])}, mas a nota de {_br(p['ultimo_errado'])} ainda saiu "
-                    "com o cadastro antigo." if _reenviar(p) else "")])
+                    "com o cadastro antigo." if _reenviar(p) else ""),
+                   _notas_txt(p.get("notas_sped") or [])])
         row += 1
         if p["ncm"] != p["ncm_informado"]:
             ws.cell(row=row, column=4).fill = destaque
         if p.get("usado") and p["usado"] != s.get("cclasstrib"):
             ws.cell(row=row, column=6).fill = destaque
             ws.cell(row=row, column=7).fill = destaque
-    ws.auto_filter.ref = f"A5:M{row}"
+    ws.auto_filter.ref = f"A5:N{row}"
+    com_notas = [p for p in corrigir if p.get("notas_sped")]
+    if com_notas:
+        wn = wb.create_sheet("Notas com os produtos")
+        wn.append(["Código do produto", "Descrição", "NCM correto", "Nota", "Série", "Modelo", "Data", "Entrada/Saída",
+                   "Participante", "Chave de acesso"])
+        for i, w in enumerate([16, 42, 12, 10, 7, 8, 11, 12, 36, 48], 1):
+            wn.cell(row=1, column=i).font, wn.cell(row=1, column=i).fill = head, fill
+            wn.column_dimensions[wn.cell(row=1, column=i).column_letter].width = w
+        for p in sorted(com_notas, key=lambda x: x["descricao"]):
+            for n in p["notas_sped"]:
+                wn.append([p["codigo"], p["descricao"], _fmt_ncm(p["ncm"]), n.get("numero"), n.get("serie"),
+                           n.get("modelo"), _br(n.get("data")), n.get("tipo"), n.get("participante"), n.get("chave")])
+        wn.freeze_panes = "A2"
+        wn.auto_filter.ref = wn.dimensions
 
     if pendentes:
         wp = wb.create_sheet("A definir")

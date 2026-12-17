@@ -60,3 +60,37 @@ def test_consulta_ncm_pelo_sped():
     import pytest
     with pytest.raises(ValueError, match="não consegui ler"):
         cl.ler_planilha(ruim)
+
+
+def test_sped_notas_e_previa_de_ncm():
+    pasta = config.DATA_DIR / "uploads" / "ncm-sped02"
+    pasta.mkdir(parents=True, exist_ok=True)
+    sp = pasta / "efd.txt"
+    sp.write_text("\n".join([
+        "|0000|017|0|01012027|31012027|MERCADO SPED LTDA|11222333000144||SC|123||4219200|||A|0|",
+        "|0150|F1|DISTRIBUIDORA NORTE|1058|99888777000166||||||||",
+        "|0200|A1|ARROZ TIPO 1 5KG||||07|10063021||||",
+        "|0200|B2|COXA DE FRANGO KG||||00|02071400||||",
+        "|C001|0|",
+        "|C100|0|1|F1|55|00|1|100|" + "1" * 44 + "|05012027|05012027|300,00|0|0|0|300,00|0|0|0|0|300,00|0|0|0|0|0|0|0|0|",
+        "|C170|1|A1|ARROZ|10|UN|100,00|0|0|000|1102||100,00|7,00|7,00|0|0|0|0|||0|0|0|0|||||||||||||",
+        "|C170|2|A1|ARROZ|5|UN|50,00|0|0|000|1102||50,00|7,00|3,50|0|0|0|0|||0|0|0|0|||||||||||||",
+        "|C100|0|1|F1|55|00|1|101|" + "2" * 44 + "|09012027|09012027|80,00|0|0|0|80,00|0|0|0|0|80,00|0|0|0|0|0|0|0|0|",
+        "|C170|1|A1|ARROZ|8|UN|80,00|0|0|000|1102||80,00|7,00|5,60|0|0|0|0|||0|0|0|0|||||||||||||",
+        "|C990|8|", "|9999|10|"]), encoding="latin-1")
+    r = cl.processar([sp])
+    arroz = next(l for l in r["linhas"] if l["codigo"] == "A1")
+    assert arroz["notas_total"] == 2 and [n["numero"] for n in arroz["notas"]] == ["100", "101"]
+    assert arroz["notas"][0]["participante"] == "DISTRIBUIDORA NORTE" and arroz["notas"][0]["tipo"] == "Entrada"
+    # troca para um NCM de outro produto: avisa
+    pv = cl.previa_ncm(r["lote"], arroz["idx"], "22030000")
+    assert pv["ok"] and pv["nivel"] == "atencao" and any("capítulo" in a for a in pv["avisos"])
+    assert any("já estava certo" in a for a in pv["avisos"])
+    assert not cl.previa_ncm(r["lote"], arroz["idx"], "99999999")["ok"]
+    # grava a troca mesmo com o sistema dizendo que estava certo, e a planilha do cliente lista as notas
+    cl.salvar_escolhas(r["lote"], [{"idx": arroz["idx"], "ncm": "10063011"}], "teste")
+    pc = cl.planilha_cliente(r["lote"])
+    from openpyxl import load_workbook
+    wb = load_workbook(config.DATA_DIR / "relatorios" / pc["arquivo"])
+    assert "Notas com os produtos" in wb.sheetnames
+    assert "NF 100" in str(wb["Correções"]["N6"].value)

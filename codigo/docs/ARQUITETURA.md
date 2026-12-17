@@ -198,3 +198,7 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 1.9.9 — Tipo do item do SPED
 - O 0200 traz o TIPO_ITEM; a consulta mostra a etiqueta "SPED: 07 - Uso e consumo" (07, 08, 09 em vermelho), filtro "Uso e consumo / ativo no SPED" e coluna "Tipo do item no SPED (0200)" na planilha completa.
+
+## 2.0.0 — Notas do SPED e troca de NCM com aviso
+- `ler_sped` junta, por COD_ITEM, as notas do bloco C (C100 + C170: número, série, modelo, data, entrada/saída, participante do 0150, chave). Tela: "ver notas (n)"; planilha para o cliente: coluna "Notas com o produto (SPED)" e aba "Notas com os produtos". NFC-e e cupom não têm C170 no SPED, então não aparecem.
+- Troca de NCM em qualquer produto (inclusive "Certo"), com prévia `POST /api/ncm/previa`: NCM inexistente (erro), descrição que não combina, NCM atual já certo pela análise, mudança de capítulo/posição, mudança do tratamento de IBS/CBS; o cClassTrib vem das opções do NCM novo.
