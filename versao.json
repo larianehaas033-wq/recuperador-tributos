@@ -1,12 +1,11 @@
 {
-  "versao": "2.0.6",
+  "versao": "2.0.7",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.6.zip",
-  "sha256": "f1c850f1c840d0f00f88790d330d9aa5abc88d5e50e1f830e896b28f12f8253b",
+  "pacote": "atualizacoes/sistema-2.0.7.zip",
+  "sha256": "bf5a028fa0797b4d0ea9f264977bde0474dd5080492a7ee08dea4f9293bd49f4",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Botão 'Sugerir NCM' nos produtos com NCM inválido ou suspeito (e ao trocar o NCM): sugestões com descrição e tratamento, um clique para usar",
-    "Tabelas com barra de rolagem lateral sempre ao alcance (sem precisar descer até o fim da lista) e cabeçalho fixo"
+    "Planilha do cliente: reconhece a coluna do número/código do produto com vários nomes (Cód. interno, Nº do produto, Ref., PLU...) e, sem ela, usa o código de barras"
   ]
 }

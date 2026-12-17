@@ -137,3 +137,18 @@ def test_sugerir_ncm_para_ncm_invalido():
     ncms = [s["ncm"] for s in sug]
     assert ncms and all(n.startswith("0207") for n in ncms[:3]), sug
     assert sug[0]["tratamento"] and sug[0]["descricao"] and sug[0]["motivo"]
+
+
+def test_planilha_traz_o_codigo_do_produto():
+    import openpyxl
+    pasta = config.DATA_DIR / "uploads" / "ncm-cod01"
+    pasta.mkdir(parents=True, exist_ok=True)
+    arq = pasta / "cad.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Cód. Interno", "Código de barras", "Descrição", "Classificação fiscal"])
+    ws.append([1050.0, "7891000100103", "PAO FRANCES KG", "19059090"])
+    ws.append(["00077", "7891000100110", "SALGADINHO ROY 200G", "19059090"])
+    wb.save(arq)
+    r = cl.processar([arq])
+    assert {l["codigo"] for l in r["linhas"]} == {"1050", "00077"}

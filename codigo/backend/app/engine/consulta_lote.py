@@ -42,11 +42,23 @@ def _num(v) -> Decimal | None:
 
 COLUNAS = {
     "ncm": ("NCM", "CLASSIFICACAO FISCAL", "COD NCM", "CODIGO NCM"),
-    "codigo": ("CODIGO", "COD", "CPROD", "SKU", "REFERENCIA", "COD PRODUTO", "CODIGO DO PRODUTO", "ID"),
+    "codigo": ("CODIGO", "COD", "CPROD", "SKU", "REFERENCIA", "REF", "COD PRODUTO", "CODIGO DO PRODUTO", "ID", "PLU",
+               "CODPROD", "COD_PRODUTO", "IDPRODUTO", "ID PRODUTO", "NUMERO", "NUMERO DO PRODUTO", "N PRODUTO",
+               "NR PRODUTO", "NO PRODUTO", "COD ITEM", "CODIGO ITEM", "COD_ITEM", "CODIGO INTERNO", "COD INTERNO",
+               "CODIGO REDUZIDO", "COD REDUZIDO", "CODIGO PRODUTO"),
     "descricao": ("DESCRICAO", "PRODUTO", "XPROD", "NOME", "DESCRICAO DO PRODUTO", "ITEM", "MERCADORIA"),
     "cclasstrib": ("CCLASSTRIB", "CLASSTRIB", "CLASSIFICACAO TRIBUTARIA", "CCLASS"),
     "valor": ("VALOR", "PRECO", "VPROD", "BASE", "VALOR TOTAL", "PRECO DE VENDA", "VALOR UNITARIO"),
 }
+
+
+def _cod(v) -> str:
+    """Código do produto como o cliente usa: 101.0 vira 101; texto fica como está (com zeros à esquerda)."""
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
 
 
 def _mapear(cab: list) -> dict:
@@ -61,6 +73,19 @@ def _mapear(cab: list) -> dict:
                 break
             if n in alvos or (campo != "codigo" and any(n.startswith(a) for a in alvos)):
                 m[campo] = i
+                break
+            # "Cód. interno do produto", "Nº do produto", "Código (ERP)"... mas não código de barras, NCM, CEST etc.
+            if campo == "codigo" and n.split()[0] in ("COD", "CODIGO", "CODPROD", "N", "NO", "NR", "NUMERO", "REF",
+                                                      "REFERENCIA", "ID") \
+                    and not any(x in n for x in ("BARRA", "EAN", "GTIN", "NCM", "CEST", "FISCAL", "CFOP", "CST", "ANP",
+                                                 "FORNEC", "CLASS", "BENEF", "TRIB", "NBS", "SERV", "GRUPO", "MARCA",
+                                                 "NOTA", "DOC", "CLIENTE")):
+                m[campo] = i
+                break
+    if "codigo" not in m:   # sem código interno: o código de barras identifica o produto para o cliente
+        for i, n in enumerate(nomes):
+            if i not in m.values() and n and any(x in n for x in ("BARRA", "EAN", "GTIN")):
+                m["codigo"] = i
                 break
     return m
 
@@ -284,7 +309,7 @@ def ler_planilha(path: Path) -> list[dict]:
             continue
         if len(ncm) == 7:  # Excel tira o zero à esquerda (ex.: 2013000 = 0201.30.00)
             ncm = "0" + ncm
-        out.append({"origem": path.name, "codigo": str(g("codigo") or "").strip(),
+        out.append({"origem": path.name, "codigo": _cod(g("codigo")),
                     "descricao": str(g("descricao") or "").strip(), "ncm": ncm,
                     "cclasstrib_atual": so_digitos(g("cclasstrib")), "valor": _num(g("valor"))})
     return out
