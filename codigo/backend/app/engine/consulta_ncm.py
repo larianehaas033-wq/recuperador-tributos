@@ -150,7 +150,24 @@ class Tabela:
         return None
 
     def anos_com_aliquota(self) -> list[str]:
-        return sorted({a["inicio"][:4] for a in self.d["aliquotas_referencia"]})
+        anos = set()
+        for a in self.d["aliquotas_referencia"]:
+            for ano in range(int(a["inicio"][:4]), int((a.get("fim") or a["inicio"])[:4]) + 1):
+                if all(self.aliquota_referencia(t, f"{ano}-06-30") is not None for t in TRIBUTOS):
+                    anos.add(str(ano))
+        return sorted(anos)
+
+    def aliquotas_do_ano(self, data: str) -> list[dict]:
+        out = []
+        for t in TRIBUTOS:
+            for a in self.d["aliquotas_referencia"]:
+                if a["tributo"] == t and _vigente(a, data):
+                    out.append({"tributo": t, "valor": a["valor"], "fonte": a.get("fonte", "")})
+        return out
+
+
+def _chave(d: dict) -> tuple:
+    return (d.get("data_versao", ""), d.get("versao", ""), d.get("revisao", ""))
 
 
 @lru_cache(maxsize=1)
@@ -159,7 +176,7 @@ def tabela() -> Tabela:
     if TABELA_LOCAL.exists():
         try:
             local = json.loads(TABELA_LOCAL.read_text(encoding="utf-8"))
-            if (local.get("data_versao", ""), local.get("versao", "")) > (embutida["data_versao"], embutida["versao"]):
+            if _chave(local) > _chave(embutida):
                 return Tabela(local, "atualizada")
         except (json.JSONDecodeError, KeyError):
             pass
@@ -342,7 +359,8 @@ def consultar(ncm: str, descricao: str = "", data: str | None = None, base_regra
            "ncm_valido": t.ncm_vigente(ncm, data), "ncm_descricao": "", "caminho": t.caminho(ncm),
            "sugestao": None, "situacao": "", "conferir": "", "alternativas": [], "operacao": [],
            "imposto_seletivo": imposto_seletivo(t, ncm, data) if len(ncm) == 8 else None,
-           "sem_aliquota": t.aliquota_referencia("CBS", data) is None}
+           "sem_aliquota": t.aliquota_referencia("CBS", data) is None,
+           "aliquotas_referencia": t.aliquotas_do_ano(data)}
     if ncm in t.ncm:
         res["ncm_descricao"] = t.ncm[ncm][0].lstrip("- ").strip()
     if not res["ncm_valido"]:
@@ -400,6 +418,7 @@ def info() -> dict:
     t = tabela()
     return {"versao": t.versao, "data_versao": t.data_versao, "origem": t.origem, "ncms": sum(1 for c in t.ncm if len(c) == 8),
             "cclasstrib": len(t.classif), "anos_com_aliquota": t.anos_com_aliquota(),
+            "aliquotas": {ano: t.aliquotas_do_ano(f"{ano}-06-30") for ano in t.anos_com_aliquota()},
             "fonte": t.d.get("fonte", "")}
 
 

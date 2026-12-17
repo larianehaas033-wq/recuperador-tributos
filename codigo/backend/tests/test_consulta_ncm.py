@@ -126,3 +126,27 @@ def test_casos_oficiais_da_receita():
     # T4: CBS 8,8123% com redução de 60% → efetiva publicada 3,5249% e valor 35.249,00 sobre 1.000.000,00
     ef = arred4(Decimal("8.8123") * (1 - Decimal(60) / 100))
     assert ef == Decimal("3.5249") and arred2(Decimal("1000000.00") * ef / 100) == Decimal("35249.00")
+
+
+def test_aliquotas_2027_resolucao_senado_61_2026():
+    """CBS 10,5% (Res. SF 61/2026) − 0,1 ponto (LC 214, art. 347) = 10,4%; IBS 0,05% + 0,05% (art. 344)."""
+    t = tabela()
+    assert t.aliquota_referencia("CBS", "2027-03-01") == Decimal("10.4")
+    assert t.aliquota_referencia("IBSUF", "2027-03-01") == Decimal("0.05")
+    assert t.aliquota_referencia("IBSMun", "2028-03-01") == Decimal("0.05")
+    assert t.aliquota_referencia("CBS", "2028-03-01") is None        # 2028 ainda não fixada pelo Senado
+    integral = dict(t.classificacao("000001", "2027-01-01"), codigo="000001")
+    v = calcular(t, integral, "100", "2027-01-01")["valores"]
+    assert (v["CBS"], v["IBSUF"], v["IBSMun"]) == (Decimal("10.40"), Decimal("0.05"), Decimal("0.05"))
+    # redução de 60%: o corte de 0,1 ponto é proporcional (art. 347, § 1º): 10,5 × 0,4 − 0,04 = 4,16
+    med = dict(t.classificacao("200032", "2027-01-01"), codigo="200032")
+    assert calcular(t, med, "100", "2027-01-01")["aliquotas"]["CBS"] == Decimal("4.1600")
+
+
+def test_planilha_com_valor_calcula_2027():
+    p = Path(tempfile.mkdtemp()) / "produtos.csv"
+    p.write_text("Código;Descrição;NCM;Valor\n1;NOTEBOOK;84713012;1.000,00\n2;DIPIRONA;30049099;100,00\n",
+                 encoding="utf-8")
+    r = processar([p])
+    assert r["ano_referencia"] == "2027"
+    assert abs(r["total_referencia"] - (104.00 + 0.50 + 0.50 + 4.16 + 0.02 + 0.02)) < 1e-9

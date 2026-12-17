@@ -1,13 +1,12 @@
 {
-  "versao": "1.5.0",
+  "versao": "1.5.1",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.5.0.zip",
-  "sha256": "287242093378df40c16750c57634b21c571ced5867a7eef98f499e9cc8ef9037",
+  "pacote": "atualizacoes/sistema-1.5.1.zip",
+  "sha256": "cf8fcf279db3f66ba40e050fbd50d57d29d3b2c41e092f13f90065192d3acc51",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.17.1",
+  "versao_regras": "2026.12.17.2",
   "notas": [
-    "Nova tela Consulta de NCM: tributação de IBS, CBS e Imposto Seletivo de qualquer NCM pela tabela oficial da Calculadora da Receita (base V0074)",
-    "Consulta em lote: planilha de produtos ou XMLs; nos XMLs refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota",
-    "Cálculo igual ao da Calculadora da Receita (arredondamento meio-par), conferido com os casos de teste oficiais"
+    "Alíquotas de 2027 na Consulta de NCM: CBS 10,4% (Resolução do Senado nº 61/2026, 10,5% menos 0,1 ponto do art. 347 da LC 214) e IBS 0,05% estadual + 0,05% municipal",
+    "Escolha do ano (2026 ou 2027) na consulta de um produto; a planilha com valor calcula CBS e IBS de 2027"
   ]
 }

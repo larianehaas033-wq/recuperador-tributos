@@ -165,7 +165,9 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     if not itens:
         raise ValueError("Nenhum produto encontrado. Mande uma planilha com a coluna NCM ou os XMLs das notas.")
 
-    hoje = data_ref or date.today().isoformat()
+    hoje = date.today().isoformat()
+    # ano de referência: 2027 enquanto 2026 não acabou (a CBS passa a ser cobrada em 2027)
+    ref = data_ref or (hoje if hoje >= "2027-01-01" else "2027-01-01")
     cache: dict = {}
 
     def consulta(ncm, desc, data):
@@ -180,16 +182,28 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     for i, it in enumerate(itens):
         if i % 500 == 0:
             progress("Consultando a tabela oficial", 0.1 + 0.8 * i / total)
-        data = it.get("data") if (it.get("data") and not data_ref) else hoje
-        r = consulta(it["ncm"], it["descricao"], data)
+        r = consulta(it["ncm"], it["descricao"], ref)
+        data = it.get("data") or ref          # nos XMLs, a comparação com a nota usa a data de emissão
+        rn = consulta(it["ncm"], it["descricao"], data) if data != ref else r
         chave = (it.get("emitente", ""), it["codigo"] or norm(it["descricao"]), it["ncm"])
         p = produtos.get(chave)
         if p is None:
             p = produtos[chave] = {"r": r, "codigo": it["codigo"], "descricao": it["descricao"], "ncm": it["ncm"],
                                    "emitente": it.get("nome_emitente", ""), "usados": Counter(), "itens": 0,
                                    "base": Decimal(0), "nota": Decimal(0), "calc_nota": Decimal(0),
-                                   "calc_certo": Decimal(0), "sem_grupo": 0, "valor": it.get("valor")}
+                                   "calc_certo": Decimal(0), "sem_grupo": 0, "valor": it.get("valor"),
+                                   "ref_base": Decimal(0), "ref_cbs": Decimal(0), "ref_ibs": Decimal(0), "ref_ok": False}
         p["itens"] += 1
+        # projeção no ano de referência com o cClassTrib correto (planilha com valor ou base da nota)
+        base_ref = it.get("vbc") if it.get("vbc") is not None else it.get("valor")
+        if base_ref is not None and r["sugestao"]:
+            c_ref = t.classificacao(r["sugestao"]["cclasstrib"], ref)
+            v = calcular(t, dict(c_ref, codigo=r["sugestao"]["cclasstrib"]), base_ref, ref)
+            if v["valores"]["CBS"] is not None:
+                p["ref_ok"] = True
+                p["ref_base"] += v["base"]
+                p["ref_cbs"] += v["valores"]["CBS"]
+                p["ref_ibs"] += v["valores"]["IBSUF"] + v["valores"]["IBSMun"]
         if it.get("cclasstrib_atual"):
             p["usados"][it["cclasstrib_atual"]] += 1
         if "tem_ibscbs" not in it:
@@ -202,8 +216,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
         declarado = sum((x or Decimal(0)) for x in (it["vcbs"], it["vibs_uf"], it["vibs_mun"]))
         c_nota = t.classificacao(it["cclasstrib_atual"], data) if it["cclasstrib_atual"] else None
         calc_nota = _soma(calcular(t, dict(c_nota, codigo=it["cclasstrib_atual"]), bc, data)) if c_nota else None
-        cod_certo = (r["sugestao"] or {}).get("cclasstrib")
-        if not cod_certo and it["cclasstrib_atual"] in {a["cclasstrib"] for a in r["alternativas"]}:
+        cod_certo = (rn["sugestao"] or {}).get("cclasstrib")
+        if not cod_certo and it["cclasstrib_atual"] in {a["cclasstrib"] for a in rn["alternativas"]}:
             cod_certo = it["cclasstrib_atual"]  # ambíguo, mas a nota usou uma das opções válidas
         c_certo = t.classificacao(cod_certo, data) if cod_certo else None
         calc_certo = _soma(calcular(t, dict(c_certo, codigo=cod_certo), bc, data)) if c_certo else None
@@ -221,7 +235,7 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     progress("Montando a planilha", 0.92)
     linhas = sorted(produtos.values(), key=lambda p: (_ordem(p["r"]["situacao"]), p["ncm"], p["descricao"]))
     tem_xml = bool(xmls)
-    arquivo = gerar_excel(linhas, divergentes, tem_xml, notas, hoje if data_ref else None)
+    arquivo = gerar_excel(linhas, divergentes, tem_xml, notas, ref)
     resumo = Counter(p["r"]["situacao"] for p in linhas)
     progress("Concluído", 1.0)
     return {
@@ -230,6 +244,9 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
         "divergentes": len(divergentes), "tabela": f"{t.versao} de {_br(t.data_versao)}",
         "linhas": [_linha_json(p) for p in linhas[:300]],
         "diferenca_total": float(sum(p["calc_certo"] - p["nota"] for p in linhas)) if tem_xml else None,
+        "ano_referencia": ref[:4], "aliquotas": t.aliquotas_do_ano(ref),
+        "total_referencia": float(sum(p["ref_cbs"] + p["ref_ibs"] for p in linhas))
+        if any(p["ref_ok"] for p in linhas) else None,
     }
 
 
@@ -255,7 +272,7 @@ def _linha_json(p):
 
 
 # ------------------------------------------------------------------------------------------- Excel
-def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | None) -> Path:
+def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -288,8 +305,10 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | 
     info = [
         ("Produtos analisados", len(linhas)),
         ("Notas lidas", notas if tem_xml else "—"),
-        ("Data de referência", _br(data_ref) if data_ref else ("data de emissão de cada nota" if tem_xml else
-                                                              _br(date.today().isoformat()))),
+        ("Ano de referência", f"{ref[:4]}: CBS {_pp(t, 'CBS', ref)}, IBS estadual {_pp(t, 'IBSUF', ref)} e IBS "
+                              f"municipal {_pp(t, 'IBSMun', ref)}" +
+                              (". A comparação com as notas usa as alíquotas da data de emissão de cada uma."
+                               if tem_xml else "")),
         ("Tabela oficial", f"Calculadora de Tributos da Receita Federal, base {t.versao} de {_br(t.data_versao)} "
                            "(Portaria Cotec nº 342/2026)"),
         ("", ""),
@@ -322,11 +341,15 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | 
         ("Cálculo", "Mesma regra da Calculadora da Receita, usada pela apuração assistida: alíquota efetiva = "
                     "alíquota × (1 − redução), com 4 casas; base com 2 casas; tributo = base × alíquota efetiva, "
                     "com 2 casas; arredondamento meio-par (ABNT NBR 5891), item a item."),
-        ("Alíquotas", "A base oficial traz as alíquotas de " + ", ".join(t.anos_com_aliquota()) + " (CBS 0,9% e "
-                      "IBS 0,1%, fase de teste). As de 2027 em diante ainda não foram publicadas na Calculadora; "
-                      "a redução de cada código já vale."),
+        ("Alíquotas", "; ".join(f"{ano}: " + ", ".join(f"{a['tributo']} {_num_br(a['valor'])}% ({a['fonte']})"
+                                                       for a in t.aliquotas_do_ano(f"{ano}-06-30"))
+                                for ano in t.anos_com_aliquota()) +
+                      ". Nos itens com redução, o corte de 0,1 ponto da CBS em 2027 e 2028 é proporcional, como "
+                      "manda o art. 347, § 1º, da LC 214/2025."),
         ("Venda a órgão público", "Códigos que dependem de quem compra (administração pública, produtor rural "
-                                  "contribuinte) aparecem à parte e não são sugeridos para a venda comum."),
+                                  "contribuinte) aparecem à parte e não são sugeridos para a venda comum. Nas compras da "
+                                  "administração pública direta, autarquias e fundações, a CBS de 2027 tem ainda o "
+                                  "redutor de 39,7% (Resolução do Senado nº 61/2026), que não entra nesta conta."),
         ("Responsabilidade", "Recomendação técnica com o fundamento legal de cada código. A alteração do cadastro é "
                              "feita e conferida no sistema da empresa."),
     ]
@@ -344,6 +367,12 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | 
             "Alíq. efetiva IBS Mun. (%)", "O que conferir", "Outras possibilidades", "Venda a órgão público e outras "
             "operações", "Imposto Seletivo (2027)", "Fundamento legal"]
     larg = [14, 40, 11, 34, 16, 11, 9, 34, 10, 10, 10, 10, 10, 60, 48, 40, 26, 22]
+    ano = ref[:4]
+    tem_ref = any(p["ref_ok"] for p in linhas)
+    if tem_ref:
+        cols += [f"Valor/base (R$)", f"CBS {ano} (R$)", f"IBS {ano} (R$)", f"CBS+IBS {ano} (R$)"]
+        larg += [14, 12, 12, 14]
+    n_ref = len(cols)
     if tem_xml:
         cols += ["cClassTrib usado nas notas", "Confere?", "Itens", "Base (R$)", "CBS+IBS na nota",
                  "CBS+IBS refeito (cClassTrib da nota)", "CBS+IBS refeito (correto)", "Diferença"]
@@ -365,6 +394,9 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | 
                  r["conferir"], alt, op, (is_["observacao"] if is_ else ""),
                  (s["fundamento"] if s.get("fundamento", "").startswith("LC") else f"LC 214/2025, {s['fundamento']}")
                  if s.get("fundamento") else ""]
+        if tem_ref:
+            linha += ([float(p["ref_base"]), float(p["ref_cbs"]), float(p["ref_ibs"]),
+                       float(p["ref_cbs"] + p["ref_ibs"])] if p["ref_ok"] else [None] * 4)
         if tem_xml:
             usado = ", ".join(f"{k} ({v})" if len(p["usados"]) > 1 else k for k, v in p["usados"].most_common())
             ok = "—" if not p["usados"] or not s else ("Sim" if set(p["usados"]) == {s.get("cclasstrib")} else "Não")
@@ -375,12 +407,15 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | 
         ws.append(linha)
         row += 1
         ws.cell(row=row, column=5).fill = preench[SITUACAO[r["situacao"]]]
-        if tem_xml and linha[19] == "Não":
-            ws.cell(row=row, column=20).font = vermelho
+        if tem_xml and linha[n_ref + 1] == "Não":
+            ws.cell(row=row, column=n_ref + 2).font = vermelho
+        if tem_ref:
+            for c in range(n_ref - 3, n_ref + 1):
+                ws.cell(row=row, column=c).number_format = '#,##0.00;[Red]-#,##0.00'
         for c in range(14, 17):
             ws.cell(row=row, column=c).alignment = quebra
         if tem_xml:
-            for c in range(22, 27):
+            for c in range(n_ref + 4, n_ref + 9):
                 ws.cell(row=row, column=c).number_format = '#,##0.00;[Red]-#,##0.00'
     ws.auto_filter.ref = ws.dimensions
 
@@ -404,6 +439,15 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, data_ref: str | 
     out = _livre(config.DATA_DIR / "relatorios" / f"Tributacao_IBS_CBS_{date.today().strftime('%Y-%m-%d')}.xlsx")
     wb.save(out)
     return out
+
+
+def _pp(t, trib, data):
+    v = t.aliquota_referencia(trib, data)
+    return "—" if v is None else f"{_num_br(v)}%"
+
+
+def _num_br(v):
+    return f"{float(v):g}".replace(".", ",")
 
 
 def _f(v):

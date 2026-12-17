@@ -101,7 +101,7 @@ def atualizar_tabela_rfb(con) -> str:
     except json.JSONDecodeError:
         regras = {}
     alvo = regras.get("tabela_rfb") or {}
-    if not alvo or (alvo.get("data_versao", ""), alvo.get("versao", "")) <= (atual.data_versao, atual.versao):
+    if not alvo or consulta_ncm._chave(alvo) <= consulta_ncm._chave(atual.d):
         return atual.versao
     dados = json.loads(_get(config.URL_TABELA_RFB, timeout=120).decode("utf-8"))
     if len(dados.get("ncm", {})) < 5000 or not dados.get("classificacoes"):

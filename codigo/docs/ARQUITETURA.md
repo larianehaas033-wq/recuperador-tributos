@@ -138,3 +138,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
   teste da própria Receita (`tests/test_consulta_ncm.py`).
 - Lote: `engine/consulta_lote.py`. Planilha (.xlsx/.csv com coluna NCM) ou XMLs; nos XMLs refaz o IBS/CBS de cada
   item e compara com a nota (cálculo e cClassTrib). Saída em Excel.
+- 1.5.1: alíquotas de 2027 que a base da Calculadora ainda não traz entram pelo complemento de `build/tabela_rfb.py`
+  (CBS 10,4% = 10,5% da Resolução do Senado nº 61/2026 − 0,1 ponto do art. 347 da LC 214; IBS 0,05% + 0,05%,
+  art. 344). Quando a base oficial trouxer o ano, vale a da base. A tela e o lote usam 2027 como ano de referência.

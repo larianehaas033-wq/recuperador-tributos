@@ -16,6 +16,20 @@ from pathlib import Path
 SAIDA = Path(__file__).resolve().parents[1] / "backend" / "app" / "rules" / "tabela_rfb.json"
 SIGLA = {2: "CBS", 3: "IBSUF", 4: "IBSMun", 1: "IS"}
 
+REVISAO = "2026-12-17.2"  # muda quando o complemento abaixo muda, para o programa baixar a tabela de novo
+
+# Alíquotas já fixadas em norma e ainda ausentes da base da Calculadora. Só entram para o tributo e o período que
+# a base oficial não cobre; quando a Receita publicar a base com elas, vale a da base.
+COMPLEMENTO = [
+    {"tributo": "CBS", "valor": 10.4, "inicio": "2027-01-01", "fim": "2027-12-31",
+     "fonte": "Resolução do Senado Federal nº 61/2026 (alíquota de referência de 10,5% para 2027), menos 0,1 ponto "
+              "percentual (LC 214/2025, art. 347)"},
+    {"tributo": "IBSUF", "valor": 0.05, "inicio": "2027-01-01", "fim": "2028-12-31",
+     "fonte": "LC 214/2025, art. 344, I (0,05% em 2027 e 2028)"},
+    {"tributo": "IBSMun", "valor": 0.05, "inicio": "2027-01-01", "fim": "2028-12-31",
+     "fonte": "LC 214/2025, art. 344, II (0,05% em 2027 e 2028)"},
+]
+
 
 def montar_banco(repo: Path) -> sqlite3.Connection:
     sql = repo / "flyway" / "sql"
@@ -42,9 +56,13 @@ def gerar(repo: Path) -> dict:
     ncm = {cd: [desc, ini, fim if fim and not fim.startswith("9999") else None]
            for cd, desc, ini, fim in q("select NCM_CD, NCM_DESCRICAO, NCM_INICIO_VIGENCIA, NCM_FIM_VIGENCIA from NCM")}
 
-    aliquotas = [{"tributo": SIGLA[t], "valor": v, "inicio": i, "fim": f}
+    aliquotas = [{"tributo": SIGLA[t], "valor": v, "inicio": i, "fim": f, "fonte": "Calculadora de Tributos"}
                  for v, i, f, t in q("select ALRE_VALOR, ALRE_INICIO_VIGENCIA, ALRE_FIM_VIGENCIA, ALRE_TBTO_ID "
                                      "from ALIQUOTA_REFERENCIA")]
+    for c in COMPLEMENTO:
+        if not any(a["tributo"] == c["tributo"] and a["inicio"] <= c["fim"] and (a["fim"] or "9999") >= c["inicio"]
+                   for a in aliquotas):
+            aliquotas.append(dict(c))
 
     # classificações do IBS/CBS (situações 1 a 18; 19 a 25 são do Imposto Seletivo)
     classif: dict[str, list] = {}
@@ -88,7 +106,7 @@ def gerar(repo: Path) -> dict:
     return {
         "fonte": "Calculadora de Tributos da Receita Federal (calculadora-rtc-regime-regular, licença MIT; "
                  "Portaria Cotec nº 342/2026)",
-        "versao": vcod, "data_versao": vdata[:10], "descricao_versao": vdesc,
+        "versao": vcod, "data_versao": vdata[:10], "descricao_versao": vdesc, "revisao": REVISAO,
         "aliquotas_referencia": aliquotas, "ncm": ncm, "classificacoes": classif,
         "vinculos": vinculos, "is_ncm": is_ncm,
     }

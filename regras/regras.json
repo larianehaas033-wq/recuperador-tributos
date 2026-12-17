@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.17.1",
+ "versao": "2026.12.17.2",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -5593,6 +5593,7 @@
  "programa_minimo": "1.4.21",
  "tabela_rfb": {
   "versao": "V0074",
-  "data_versao": "2026-11-26"
+  "data_versao": "2026-11-26",
+  "revisao": "2026-12-17.2"
  }
 }

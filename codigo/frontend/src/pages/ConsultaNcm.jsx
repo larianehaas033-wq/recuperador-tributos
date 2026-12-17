@@ -43,6 +43,9 @@ function UmProduto({ tabela }) {
   const [ncm, setNcm] = useState('')
   const [desc, setDesc] = useState('')
   const [valor, setValor] = useState('')
+  const [ano, setAno] = useState(null)
+  const anos = tabela?.anos_com_aliquota || []
+  const anoUsado = ano || (anos.includes('2027') ? '2027' : anos[anos.length - 1])
   const [res, setRes] = useState(null)
   const [lista, setLista] = useState(null)
   const [erro, setErro] = useState(null)
@@ -60,7 +63,7 @@ function UmProduto({ tabela }) {
     }
     setCarregando(true)
     try {
-      const q = new URLSearchParams({ ncm: so, descricao: desc, valor })
+      const q = new URLSearchParams({ ncm: so, descricao: desc, valor, ...(anoUsado ? { data: `${anoUsado}-01-01` } : {}) })
       setRes(await api.get(`/api/ncm/consulta?${q}`))
     } catch (e) { setErro(e.message) } finally { setCarregando(false) }
   }
@@ -68,13 +71,16 @@ function UmProduto({ tabela }) {
   return (
     <div className="card p-5">
       <div className="mb-3 font-semibold text-navy">Um produto</div>
-      <div className="grid gap-3 md:grid-cols-[220px_1fr_160px_auto]">
+      <div className="grid gap-3 md:grid-cols-[220px_1fr_150px_110px_auto]">
         <input className="input num" placeholder="NCM ou palavra (ex.: arroz)" value={ncm}
           onChange={(e) => setNcm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && consultar()} />
         <input className="input" placeholder="Descrição do produto (opcional, ajuda a decidir)" value={desc}
           onChange={(e) => setDesc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && consultar()} />
         <input className="input num" placeholder="Valor do item (R$)" value={valor}
           onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && consultar()} />
+        <select className="input" value={anoUsado || ''} onChange={(e) => setAno(e.target.value)} title="Ano das alíquotas">
+          {anos.map((a) => <option key={a} value={a}>{a}{a === '2026' ? ' (teste)' : ''}</option>)}
+        </select>
         <button className="btn-primary" onClick={() => consultar()} disabled={carregando}>
           {carregando ? 'Consultando...' : 'Consultar'}</button>
       </div>
@@ -108,7 +114,7 @@ function UmProduto({ tabela }) {
           {res.sugestao && <Codigo a={res.sugestao} destaque />}
           {res.calculo && (
             <div className="grid gap-3 md:grid-cols-4">
-              <Kpi rotulo="Base de cálculo" valor={brl(res.calculo.base)} />
+              <Kpi rotulo={`Base de cálculo (${res.data.slice(0, 4)})`} valor={brl(res.calculo.base)} />
               <Kpi rotulo="CBS" valor={res.calculo.valores.CBS == null ? '—' : brl(res.calculo.valores.CBS)} />
               <Kpi rotulo="IBS estadual" valor={res.calculo.valores.IBSUF == null ? '—' : brl(res.calculo.valores.IBSUF)} />
               <Kpi rotulo="IBS municipal" valor={res.calculo.valores.IBSMun == null ? '—' : brl(res.calculo.valores.IBSMun)} />
@@ -130,7 +136,12 @@ function UmProduto({ tabela }) {
           )}
         </div>
       )}
-      {tabela && <div className="mt-4 text-xs text-muted">Tabela oficial da Calculadora de Tributos da Receita Federal, base {tabela.versao} de {tabela.data_versao.split('-').reverse().join('/')}. Cálculo pela mesma regra da Calculadora (apuração assistida).</div>}
+      {tabela && (
+        <div className="mt-4 space-y-0.5 text-xs text-muted">
+          <div>Tabela oficial da Calculadora de Tributos da Receita Federal, base {tabela.versao} de {tabela.data_versao.split('-').reverse().join('/')}. Cálculo pela mesma regra da Calculadora (apuração assistida).</div>
+          {anoUsado && tabela.aliquotas?.[anoUsado] && <div>Alíquotas de {anoUsado}: {tabela.aliquotas[anoUsado].map((a) => `${a.tributo === 'CBS' ? 'CBS' : a.tributo === 'IBSUF' ? 'IBS estadual' : 'IBS municipal'} ${String(a.valor).replace('.', ',')}% (${a.fonte})`).join('; ')}.</div>}
+        </div>
+      )}
     </div>
   )
 }
@@ -179,7 +190,7 @@ function VariosProdutos() {
         className={`flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-10 text-center ${arrastando ? 'border-gold bg-gold-100/40' : 'border-line'}`}>
         <Icon name="importar" className="h-7 w-7 text-navy-600" />
         <div className="mt-2 font-semibold text-navy">Arraste a planilha de produtos ou os XMLs</div>
-        <div className="mt-1 max-w-xl text-sm text-muted">Planilha (.xlsx ou .csv) com a coluna NCM, e se tiver, código e descrição. Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota.</div>
+        <div className="mt-1 max-w-xl text-sm text-muted">Planilha (.xlsx ou .csv) com a coluna NCM, e se tiver, código, descrição e valor (calcula a CBS e o IBS de 2027). Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota.</div>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <button className="btn-primary" disabled={!!job} onClick={() => escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
           <button className="btn-ghost" disabled={!!job} onClick={() => escolher('pasta')}><Icon name="pasta" />Escolher pasta de XMLs</button>
@@ -197,7 +208,9 @@ function VariosProdutos() {
               <Kpi rotulo="Conferir ou escolher" tom="verificar" valor={(res.por_situacao['Conferir descrição'] || 0) + (res.por_situacao['Escolher entre opções'] || 0)} />
               {res.diferenca_total != null
                 ? <Kpi rotulo="Diferença de IBS/CBS (correto − nota)" tom={res.diferenca_total < 0 ? 'verificar' : 'risco'} valor={brl(res.diferenca_total)} detalhe={`${res.divergentes} itens com diferença`} destaque />
-                : <Kpi rotulo="NCM inválido" tom="risco" valor={res.por_situacao['NCM inválido'] || 0} />}
+                : res.total_referencia != null
+                  ? <Kpi rotulo={`CBS + IBS em ${res.ano_referencia}`} valor={brl(res.total_referencia)} detalhe={res.aliquotas.map((a) => `${a.tributo} ${String(a.valor).replace('.', ',')}%`).join(' · ')} destaque />
+                  : <Kpi rotulo="NCM inválido" tom="risco" valor={res.por_situacao['NCM inválido'] || 0} />}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5 text-xs">

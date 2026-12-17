@@ -30,7 +30,7 @@ repo = "/home/claude/recuperador-tributos"
 regras = json.load(open("backend/app/rules/regras_base.json", encoding="utf-8"))
 regras["programa_minimo"] = "1.4.21"
 tab = json.load(open("backend/app/rules/tabela_rfb.json", encoding="utf-8"))
-regras["tabela_rfb"] = {"versao": tab["versao"], "data_versao": tab["data_versao"]}
+regras["tabela_rfb"] = {"versao": tab["versao"], "data_versao": tab["data_versao"], "revisao": tab.get("revisao", "")}
 import shutil
 shutil.copy("backend/app/rules/tabela_rfb.json", f"{repo}/regras/tabela_rfb.json")
 json.dump(regras, open(f"{repo}/regras/regras.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
