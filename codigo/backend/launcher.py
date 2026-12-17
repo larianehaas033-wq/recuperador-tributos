@@ -152,9 +152,11 @@ def _edge() -> str | None:
 def abrir_janela(url: str) -> subprocess.Popen | None:
     edge = _edge()
     if not edge:
-        webbrowser.open(url)
+        webbrowser.open(f"{url}{'&' if '?' in url else '?'}v={config.VERSION}")
         return None
     perfil = config.DATA_DIR / "janela"
+    # versão no endereço: a janela nunca reaproveita a tela guardada de uma versão anterior
+    url = f"{url}{'&' if '?' in url else '?'}v={config.VERSION}"
     return subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
                              "--no-default-browser-check", "--disable-features=Translate", "--window-size=1440,920"])
 

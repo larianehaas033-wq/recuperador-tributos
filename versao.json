@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.4",
+  "versao": "1.9.5",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.4.zip",
-  "sha256": "01f8aab0ec9c202edcab9242313011f02a9ba16b2e8f47ce18bc9d08f1629259",
+  "pacote": "atualizacoes/sistema-1.9.5.zip",
+  "sha256": "e6e34cd803411bcafd50984ea4a2235fa1a6068cc5508b75bc53cd461ea22ac2",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Servidor: versão nova do programa instalada de segunda a sexta entre 8h e 9h, com até 3 tentativas (8h00, 8h20, 8h40)"
+    "Corrige janela que abria a tela antiga guardada pelo navegador depois de atualizar"
   ]
 }

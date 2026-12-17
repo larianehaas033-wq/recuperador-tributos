@@ -186,3 +186,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 1.9.4 — Janela de atualização do servidor
 - Versão nova do programa no servidor: seg a sex, entre 8h e 9h, até 3 tentativas (8h00, 8h20, 8h40) se a anterior falhar (`launcher.hora_de_tentar`). O laço roda a cada 5 min; a verificação de versão e a renovação diária das regras seguem a cada 30 min.
+
+## 1.9.5 — Janela sem tela antiga em cache
+- `abrir_janela` abre `/?v=<versão>`: o Edge não reaproveita o index.html guardado de uma versão anterior (caso real: servidor com backend 1.9.4 mostrando a tela da 1.3.3).
