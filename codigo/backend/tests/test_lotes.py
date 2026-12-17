@@ -53,6 +53,8 @@ def test_consulta_ncm_pelo_sped():
     cods = {l["descricao"]: l["cclasstrib"] for l in r["linhas"]}
     assert cods["PAO FRANCES KG"] == "200003" and cods["SALGADINHO ROY 200G"] == "000001"
     assert "PAPEL A4 ESCRITORIO" in cods                                             # todos os itens do 0200
+    papel = next(l for l in r["linhas"] if l["descricao"] == "PAPEL A4 ESCRITORIO")
+    assert papel["tipo_sped"] == "07" and papel["tipo_sped_nome"] == "Uso e consumo"
     ruim = pasta / "lixo.txt"
     ruim.write_text("abc def\nghi", encoding="utf-8")
     import pytest

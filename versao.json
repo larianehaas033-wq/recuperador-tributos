@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.8",
+  "versao": "1.9.9",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.8.zip",
-  "sha256": "6da6dbdf04d5789263951da0eb520ad769cec16ce995e33b56400d34b40129c9",
+  "pacote": "atualizacoes/sistema-1.9.9.zip",
+  "sha256": "b2731029a2b1dc5c2e9c55a7e16fc0ddad3c0ba5cd7233d860504e193922ac3d",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Consulta de NCM pelo SPED: usa todos os itens do cadastro (0200), de qualquer tipo"
+    "Consulta de NCM pelo SPED mostra o tipo do item do cadastro (0200) e destaca o que está como uso e consumo, ativo ou serviço, com filtro e coluna na planilha"
   ]
 }

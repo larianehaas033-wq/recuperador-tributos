@@ -88,6 +88,11 @@ def _linhas_planilha(path: Path) -> list[list]:
     return [r for r in csv.reader(io.StringIO(texto), dialeto)]
 
 
+TIPOS_ITEM = {"00": "Mercadoria para revenda", "01": "Matéria-prima", "02": "Embalagem", "03": "Produto em processo",
+              "04": "Produto acabado", "05": "Subproduto", "06": "Produto intermediário", "07": "Uso e consumo",
+              "08": "Ativo imobilizado", "09": "Serviço", "10": "Outros insumos", "99": "Outras"}
+
+
 def ler_sped(path: Path) -> list[dict]:
     """Cadastro de produtos (registro 0200) do SPED Fiscal ou do SPED Contribuições: código, descrição e NCM do
     próprio cliente. Lê todos os itens do cadastro, de qualquer tipo (revenda, uso e consumo, ativo, serviço...)."""
@@ -108,7 +113,8 @@ def ler_sped(path: Path) -> list[dict]:
             if not ncm and not desc:
                 continue
             out.append({"origem": path.name, "codigo": campo(f, 2).strip(), "descricao": desc, "ncm": ncm,
-                        "emitente": cnpj, "nome_emitente": nome, "cclasstrib_atual": "", "valor": 0.0})
+                        "emitente": cnpj, "nome_emitente": nome, "cclasstrib_atual": "", "valor": 0.0,
+                        "tipo_sped": campo(f, 7)})
         elif reg in ("C001", "A001", "9999"):   # o cadastro (bloco 0) já acabou: não lê o resto do arquivo
             break
     if not out:
@@ -270,7 +276,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None, lot
                                    "ref_base": Decimal(0), "ref_cbs": Decimal(0), "ref_ibs": Decimal(0), "ref_ok": False,
                                    "ncm_catalogo": it.get("ncm_catalogo", False), "origem": it.get("origem", ""),
                                    "cnpj": it.get("emitente", ""), "ncm_informado": it["ncm_informado"],
-                                   "enviado_em": (it.get("escolha") or {}).get("enviado_em"), "ultimo_errado": None}
+                                   "enviado_em": (it.get("escolha") or {}).get("enviado_em"), "ultimo_errado": None,
+                                   "tipo_sped": it.get("tipo_sped", "")}
         p["itens"] += 1
         # projeção no ano de referência com o cClassTrib correto (planilha com valor ou base da nota)
         base_ref = it.get("vbc") if it.get("vbc") is not None else it.get("valor")
@@ -369,7 +376,8 @@ def _linha_json(p, idx=None):
     extra = {"idx": idx, "opcoes": opcoes(r) if r["ncm_valido"] else [], "alerta_ncm": r.get("alerta_ncm", ""),
              "enviado_em": p.get("enviado_em"), "ultimo_errado": p.get("ultimo_errado"),
              "confirmado": bool(r.get("confirmado")), "ncm_informado": p.get("ncm_informado", r["ncm"]),
-             "emitente": p.get("emitente", "")}
+             "emitente": p.get("emitente", ""), "tipo_sped": p.get("tipo_sped", ""),
+             "tipo_sped_nome": TIPOS_ITEM.get(p.get("tipo_sped", ""), "")}
     return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
             "ncm_catalogo": p["ncm_catalogo"],
             "cesta_nacional": bool(r.get("cesta_nacional")), "cesta_conferir": bool(r.get("cesta_conferir")), "cesta_sc": (r.get("cesta_sc") or {}).get("item"),
@@ -483,6 +491,10 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Pat
         cols += ["cClassTrib usado nas notas", "Confere?", "Itens", "Base (R$)", "CBS+IBS na nota",
                  "CBS+IBS refeito (cClassTrib da nota)", "CBS+IBS refeito (correto)", "Diferença"]
         larg += [14, 10, 8, 14, 14, 16, 16, 14]
+    tem_sped = any(p.get("tipo_sped") for p in linhas)
+    if tem_sped:
+        cols += ["Tipo do item no SPED (0200)"]
+        larg += [26]
     cabecalho(ws, cols, larg)
     preench = {k: PatternFill("solid", fgColor=v) for k, v in cores.items()}
     quebra = Alignment(wrap_text=True, vertical="top")
@@ -510,7 +522,12 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Pat
                 usado = "sem grupo IBS/CBS"
             linha += [usado, ok, p["itens"], float(p["base"]), float(p["nota"]), float(p["calc_nota"]),
                       float(p["calc_certo"]), float(p["calc_certo"] - p["nota"])]
+        if tem_sped:
+            ts = p.get("tipo_sped", "")
+            linha += [f"{ts} - {TIPOS_ITEM.get(ts, '')}" if ts else ""]
         ws.append(linha)
+        if tem_sped and p.get("tipo_sped") in ("07", "08", "09"):
+            ws.cell(row=row + 1, column=len(linha)).font = vermelho
         row += 1
         ws.cell(row=row, column=5).fill = preench[SITUACAO[r["situacao"]]]
         if tem_xml and linha[n_ref + 1] == "Não":
@@ -606,7 +623,7 @@ def _guardar_lote(linhas, ref: str, lote_id: str | None = None, meta: dict | Non
         "usado": p["usados"].most_common(1)[0][0] if p["usados"] else "",
         "situacao": p["r"]["situacao"], "conferir": p["r"]["conferir"], "alerta_ncm": p["r"].get("alerta_ncm", ""),
         "confirmado": bool(p["r"].get("confirmado")), "sugestao": p["r"]["sugestao"],
-        "enviado_em": p.get("enviado_em"), "ultimo_errado": p.get("ultimo_errado"),
+        "enviado_em": p.get("enviado_em"), "ultimo_errado": p.get("ultimo_errado"), "tipo_sped": p.get("tipo_sped", ""),
     } for p in linhas]}
     (LOTES / f"{lote}.json").write_text(json.dumps(dados, ensure_ascii=False, default=str), encoding="utf-8")
     return lote
@@ -640,6 +657,7 @@ def reanalisar(lote: str, progress=None) -> dict:
         return processar(origem, d.get("data_ref"), progress, lote_id=lote, nome=d.get("nome"), sugerir_catalogo=False)
     itens = [{"codigo": p.get("codigo", ""), "descricao": p.get("descricao", ""), "ncm": p.get("ncm_informado") or p.get("ncm", ""),
               "emitente": p.get("cnpj", ""), "nome_emitente": p.get("emitente", ""), "origem": "LISTA",
+              "tipo_sped": p.get("tipo_sped", ""),
               "cclasstrib_atual": p.get("usado", "")} for p in d.get("produtos") or []]
     if not itens:
         raise ValueError("A lista está vazia.")

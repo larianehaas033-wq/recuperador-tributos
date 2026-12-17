@@ -398,6 +398,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const aCorrigir = (l) => precisa(l) && (!l.enviado_em || reenviar(l))
   const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)
     || (filtro === 'alerta' && l.alerta_ncm) || (filtro === 'cliente' && aCorrigir(l))
+    || (filtro === 'tipo' && ['07', '08', '09'].includes(l.tipo_sped))
     || (filtro === 'cesta' && (l.cesta_nacional || l.cesta_conferir || l.cesta_sc))) : []
   const nEscolhas = Object.keys(escolhas).length
 
@@ -439,7 +440,9 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5 text-xs">
-                {[['', 'Todos'], ['cesta', 'Cesta básica'], ['Escolher entre opções', 'Escolher'], ['Conferir descrição', 'Conferir'], ['alerta', 'NCM suspeito'], ['NCM inválido', 'NCM inválido'], ['Certo', 'Certo']].concat(res.notas ? [['nao', 'cClassTrib diferente na nota']] : []).concat([['cliente', 'A corrigir no cliente']]).map(([k, t]) => (
+                {[['', 'Todos'], ['cesta', 'Cesta básica'], ['Escolher entre opções', 'Escolher'], ['Conferir descrição', 'Conferir'], ['alerta', 'NCM suspeito'], ['NCM inválido', 'NCM inválido'], ['Certo', 'Certo']].concat(res.notas ? [['nao', 'cClassTrib diferente na nota']] : [])
+                  .concat((res.linhas || []).some((l) => ['07', '08', '09'].includes(l.tipo_sped)) ? [['tipo', 'Uso e consumo / ativo no SPED']] : [])
+                  .concat([['cliente', 'A corrigir no cliente']]).map(([k, t]) => (
                   <button key={k} onClick={() => setFiltro(k)} className={`rounded border px-2.5 py-1 ${filtro === k ? 'border-navy bg-navy text-white' : 'border-line bg-white'}`}>{t}</button>
                 ))}
               </div>
@@ -464,6 +467,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                     <tr key={i}>
                       <td className="td num">{l.codigo}</td>
                       <td className="td min-w-[180px]">{l.descricao}
+                        {['07', '08', '09'].includes(l.tipo_sped) && <div className="mt-1"><span className="chip bg-red-50 text-bad border border-red-200" title="Tipo do item no cadastro do SPED (registro 0200). Se o cliente vende este produto, o tipo certo é 00 - Mercadoria para revenda.">SPED: {l.tipo_sped} - {l.tipo_sped_nome}</span></div>}
                         {(l.cesta_nacional || l.cesta_conferir || l.cesta_sc) && <div className="mt-1 flex flex-wrap gap-1">
                           {l.cesta_nacional && <span className="chip bg-green-100 text-ok">Cesta Básica Nacional</span>}
                           {l.cesta_conferir && <span className="chip bg-green-50 text-ok border border-green-200" title="O Anexo I da LC 214 cita este NCM, com uma condição de produto (próprio para consumo). Confira e confirme a escolha.">Cesta Nacional · conferir</span>}

@@ -195,3 +195,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 
 ## 1.9.7 — Consulta de NCM pelo SPED
 - `consulta_lote.ler_sped`: .txt que começa com |0000| é lido como SPED (Fiscal ou Contribuições): produtos do 0200 (código, descrição, NCM), todos os tipos de item (1.9.8); emitente = CNPJ do 0000. Para no início do bloco C/A. CSV ilegível agora dá mensagem em português.
+
+## 1.9.9 — Tipo do item do SPED
+- O 0200 traz o TIPO_ITEM; a consulta mostra a etiqueta "SPED: 07 - Uso e consumo" (07, 08, 09 em vermelho), filtro "Uso e consumo / ativo no SPED" e coluna "Tipo do item no SPED (0200)" na planilha completa.
