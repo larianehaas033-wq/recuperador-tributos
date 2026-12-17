@@ -411,6 +411,7 @@ def consultar(ncm: str, descricao: str = "", data: str | None = None, base_regra
     da cesta básica (nacional: IBS/CBS zero; SC: ICMS de 7%)."""
     res = _consultar(ncm, descricao, data, base_regras)
     res["cesta_nacional"] = cesta_nacional(res)
+    res["cesta_conferir"] = cesta_provavel(res)
     res["cesta_sc"] = cesta_sc(base_regras, res["ncm"], descricao) if base_regras is not None else None
     return res
 
@@ -531,6 +532,7 @@ def aplicar_escolha(res: dict, cclasstrib: str, quem: str = "", quando: str = ""
     novo = dict(res, sugestao=escolhido, situacao="CERTO", alternativas=antes, confirmado=True,
                 conferir=f"Confirmado pelo escritório{(' (' + quem + ')') if quem else ''}{quando_br}.")
     novo["cesta_nacional"] = cesta_nacional(novo)
+    novo["cesta_conferir"] = cesta_provavel(novo)
     return novo
 
 
@@ -579,6 +581,20 @@ def cesta_sc(base_regras, ncm: str, descricao: str, uf: str = "SC") -> dict | No
         return {"item": it["item"], "inciso": it["inciso"], "carga": cfg.get("carga", 7.0),
                 "fundamento": f"RICMS/SC-01, Anexo 2, art. 11-A, {it['inciso']}", "vigencia": cfg.get("vigencia", "")}
     return None
+
+
+def cesta_provavel(res: dict | None) -> bool:
+    """Sugestão 200003 que ainda pede conferência, mas o Anexo I cita o código exato do NCM (ex.: leite 0401.20.10,
+    açúcar 1701.99.00, sal 2501.00.20). A condição é de produto próprio para consumo: num supermercado quase sempre
+    vale, mas fica marcado para conferir."""
+    if not res or cesta_nacional(res):
+        return False
+    s = res.get("sugestao") or {}
+    n = "".join(ch for ch in str(res.get("ncm") or "") if ch.isdigit())
+    if s.get("cclasstrib") != "200003" or len(n) != 8:
+        return False
+    fmt = f"{n[:4]}.{n[4:6]}.{n[6:]}"
+    return fmt in (res.get("conferir") or "") or fmt in str(s.get("texto") or "")
 
 
 def cesta_nacional(res: dict | None) -> bool:

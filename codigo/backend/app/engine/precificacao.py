@@ -228,7 +228,7 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
         "descricao": item.get("descricao", ""), "codigo": item.get("codigo", ""), "ncm": ncm,
         "quantidade": float(D(item.get("quantidade") or 1)), "grupo": g["nome"], "margem": float(margem),
         "st": st, "monofasico": mono, "cclasstrib": cod, "reducao": float(t.reducao(cl, "CBS", DATA_REF)), "aviso": aviso,
-        "cesta_nacional": cod == "200003" and (bool(corr) or (r or {}).get("situacao") == "CERTO"), "cesta_sc": cesta,
+        "cesta_nacional": cod == "200003" and (bool(corr) or (r or {}).get("situacao") == "CERTO"), "cesta_conferir": cod == "200003" and not corr and bool((r or {}).get("cesta_conferir")), "cesta_sc": cesta,
         "custo": float(r2(custo)), "acrescimos": float(r2(acrescimos)), "creditos": float(r2(cred_icms + cred_cbs_ibs)),
         "custo_liquido": float(r2(custo_liq)), "preco_sugerido": float(r2(preco)), "cbs": float(r2(cbs)),
         "ibs": float(r2(ibs)), "preco_final": float(r2(preco_final)),
@@ -404,7 +404,7 @@ def resumo(linhas: list[dict]) -> dict:
         for k, v in l["impostos"].items():
             imp[k] = round(imp.get(k, 0) + v * l["quantidade"], 2)
     return {"produtos": len(linhas), "custo": tot("custo_liquido"), "venda": tot("preco_final"),
-            "cesta": sum(1 for l in linhas if l.get("cesta_nacional") or l.get("cesta_sc")),
+            "cesta": sum(1 for l in linhas if l.get("cesta_nacional") or l.get("cesta_conferir") or l.get("cesta_sc")),
             "impostos": round(sum(imp.values()), 2), "por_imposto": imp, "lucro": tot("lucro")}
 
 
@@ -412,6 +412,8 @@ def _cesta_txt(l: dict) -> str:
     partes = []
     if l.get("cesta_nacional"):
         partes.append("Cesta Básica Nacional: IBS/CBS zero (LC 214, Anexo I)")
+    if l.get("cesta_conferir"):
+        partes.append("Cesta Básica Nacional (conferir a condição do Anexo I): IBS/CBS zero")
     if l.get("cesta_sc"):
         partes.append(f"Cesta básica SC: ICMS 7% ({l['cesta_sc']['fundamento']})")
     return "; ".join(partes)
@@ -451,7 +453,7 @@ def gerar_excel(c: dict, linhas: list[dict]) -> Path:
                    l["grupo"], l["margem"], "Sim" if l["st"] else "", l["cclasstrib"], l["custo"], l["acrescimos"],
                    l["creditos"], l["custo_liquido"], l["preco_sugerido"], l["cbs"], l["ibs"], l["preco_final"],
                    l["total_impostos"], l["carga"], l["lucro"], _cesta_txt(l), l["aviso"]])
-        if l.get("cesta_nacional") or l.get("cesta_sc"):
+        if l.get("cesta_nacional") or l.get("cesta_conferir") or l.get("cesta_sc"):
             for cel in ws[ws.max_row]:
                 cel.fill = PatternFill("solid", fgColor="E8F5E9")
     for row in ws.iter_rows(min_row=5, min_col=11, max_col=21):

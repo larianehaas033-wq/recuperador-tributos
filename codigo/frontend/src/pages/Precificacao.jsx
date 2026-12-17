@@ -124,6 +124,7 @@ function Detalhe({ r }) {
         <div className="pt-2 text-xs text-muted">Percentuais sobre o preço: {Object.entries(r.percentuais).filter(([, v]) => v).map(([k, v]) => `${k} ${pct(v)}`).join(' · ')}</div>
         {r.aviso && <div className="pt-1 text-xs text-warn">{r.aviso}</div>}
         {r.cesta_nacional && <div className="pt-1 text-xs text-ok">Cesta Básica Nacional (LC 214/2025, Anexo I): IBS e CBS com alíquota zero.</div>}
+        {r.cesta_conferir && <div className="pt-1 text-xs text-ok">Cesta Básica Nacional (LC 214/2025, Anexo I), a conferir: o anexo cita este NCM com condição de produto próprio para consumo. IBS e CBS calculados com alíquota zero.</div>}
         {r.cesta_sc && <div className="pt-1 text-xs text-navy">Cesta básica de SC: ICMS com carga de 7% ({r.cesta_sc.fundamento}). {r.cesta_sc.vigencia}</div>}
       </div>
       <div className="space-y-1 text-sm">
@@ -141,10 +142,11 @@ function Detalhe({ r }) {
   )
 }
 function Cesta({ l }) {
-  if (!l.cesta_nacional && !l.cesta_sc) return null
+  if (!l.cesta_nacional && !l.cesta_conferir && !l.cesta_sc) return null
   return (
     <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
       {l.cesta_nacional && <span className="chip bg-green-100 text-ok" title="LC 214/2025, Anexo I: IBS e CBS com alíquota zero">Cesta Básica Nacional</span>}
+      {l.cesta_conferir && <span className="chip bg-green-50 text-ok border border-green-200" title="O Anexo I da LC 214 cita este NCM, com uma condição de produto (próprio para consumo). Confira e confirme a escolha.">Cesta Nacional · conferir</span>}
       {l.cesta_sc && <span className="chip bg-gold-100 text-navy" title={`${l.cesta_sc.fundamento}. ${l.cesta_sc.vigencia}`}>Cesta SC · ICMS 7%</span>}
     </span>
   )
@@ -265,9 +267,9 @@ function Entradas({ c, lista, recarregar, setEscolhido, remoto }) {
             <table className="w-full">
               <thead className="bg-navy-50"><tr>{['Produto', 'NCM', 'Grupo', 'Margem %', 'Custo líquido', 'Preço sem IBS/CBS', 'Preço final', 'Impostos', 'Lucro', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
               <tbody>
-                {res.linhas.map((l, i) => (soCesta && !l.cesta_nacional && !l.cesta_sc) ? null : (
+                {res.linhas.map((l, i) => (soCesta && !l.cesta_nacional && !l.cesta_conferir && !l.cesta_sc) ? null : (
                   <React.Fragment key={i}>
-                    <tr className={l.cesta_nacional || l.cesta_sc ? 'bg-green-50/60' : ''}>
+                    <tr className={l.cesta_nacional || l.cesta_conferir || l.cesta_sc ? 'bg-green-50/60' : ''}>
                       <td className="td min-w-[200px]">{l.descricao}<Cesta l={l} /><div className="text-[11px] text-muted">NF {l.nota} · {l.fornecedor}{l.monofasico ? ' · Monofásico' : l.st ? ' · ST' : ''}</div>{l.erro && <div className="text-xs text-bad">{l.erro}</div>}{l.aviso && <div className="text-[11px] text-warn">{l.aviso}</div>}</td>
                       <td className="td num">{fmtNcm(l.ncm)}</td>
                       <td className="td text-xs">{l.grupo}</td>

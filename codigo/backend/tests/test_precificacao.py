@@ -140,3 +140,12 @@ def test_combustivel_monofasico_sem_icms_cbs_ibs_na_revenda():
     assert not lub["monofasico"] and lub["cbs"] > 0
     alta = p.calcular(c, {"descricao": "OLEO DIESEL B S500", "ncm": "27101921", "custo_unit": 5.85})
     assert "Margem de 30" in alta["aviso"]
+
+
+def test_cesta_nacional_a_conferir_quando_anexo_cita_o_ncm():
+    c = _cli("PRESUMIDO", cnpj="33444555000166", nome="Super Cesta")
+    leite = p.calcular(c, {"descricao": "LEITE UHT INTEGRAL 1L", "ncm": "04012010", "custo_unit": 4})
+    assert leite["cesta_conferir"] and not leite["cesta_nacional"] and leite["cbs"] == 0
+    oleo = p.calcular(c, {"descricao": "OLEO DE SOJA 900ML", "ncm": "15079011", "custo_unit": 6})
+    assert not oleo["cesta_conferir"] and not oleo["cesta_nacional"]
+    assert p.resumo([leite, oleo])["cesta"] == 1

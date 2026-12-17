@@ -111,6 +111,7 @@ function UmProduto({ tabela }) {
               <span className={`chip ${SIT[res.situacao]?.[1]}`}>{SIT[res.situacao]?.[0]}</span>
               {res.imposto_seletivo && <span className="chip bg-red-50 text-bad">Imposto Seletivo a partir de 2027</span>}
               {res.cesta_nacional && <span className="chip bg-green-100 text-ok">Cesta Básica Nacional</span>}
+              {res.cesta_conferir && <span className="chip bg-green-50 text-ok border border-green-200" title="O Anexo I da LC 214 cita este NCM, com uma condição de produto (próprio para consumo). Confira e confirme a escolha.">Cesta Nacional · conferir</span>}
               {res.cesta_sc && <span className="chip bg-gold-100 text-navy" title={`${res.cesta_sc.fundamento}. ${res.cesta_sc.vigencia}`}>Cesta básica SC · ICMS 7%</span>}
             </div>
             <div className="mt-1 text-xs text-muted">{res.caminho.map((c) => c.descricao).join(' > ')}</div>
@@ -344,7 +345,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const aCorrigir = (l) => precisa(l) && (!l.enviado_em || reenviar(l))
   const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)
     || (filtro === 'alerta' && l.alerta_ncm) || (filtro === 'cliente' && aCorrigir(l))
-    || (filtro === 'cesta' && (l.cesta_nacional || l.cesta_sc))) : []
+    || (filtro === 'cesta' && (l.cesta_nacional || l.cesta_conferir || l.cesta_sc))) : []
   const nEscolhas = Object.keys(escolhas).length
 
   return (
@@ -408,8 +409,9 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                     <tr key={i}>
                       <td className="td num">{l.codigo}</td>
                       <td className="td min-w-[180px]">{l.descricao}
-                        {(l.cesta_nacional || l.cesta_sc) && <div className="mt-1 flex flex-wrap gap-1">
+                        {(l.cesta_nacional || l.cesta_conferir || l.cesta_sc) && <div className="mt-1 flex flex-wrap gap-1">
                           {l.cesta_nacional && <span className="chip bg-green-100 text-ok">Cesta Básica Nacional</span>}
+                          {l.cesta_conferir && <span className="chip bg-green-50 text-ok border border-green-200" title="O Anexo I da LC 214 cita este NCM, com uma condição de produto (próprio para consumo). Confira e confirme a escolha.">Cesta Nacional · conferir</span>}
                           {l.cesta_sc && <span className="chip bg-gold-100 text-navy" title={l.cesta_sc}>Cesta SC · ICMS 7%</span>}
                         </div>}</td>
                       <td className={`td num ${l.alerta_ncm ? 'text-bad' : ''}`}>

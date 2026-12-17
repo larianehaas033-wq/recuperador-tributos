@@ -1,13 +1,11 @@
 {
-  "versao": "1.8.3",
+  "versao": "1.8.4",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.8.3.zip",
-  "sha256": "95fb580223ecf4ae5d2dbc4a608730a5070c15ff14744fdd4e5e9bec0336f50d",
+  "pacote": "atualizacoes/sistema-1.8.4.zip",
+  "sha256": "a1c7234d715a21e80ee2f3f999f2f622d1769d11cbe02724fc034dd1cf222ac5",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.5",
   "notas": [
-    "Combustíveis monofásicos (gasolina, diesel, etanol, GLP, biodiesel, gás natural, querosene de aviação, óleo combustível): sem ICMS, CBS e IBS na revenda",
-    "Lubrificante não usa mais o cClassTrib 620001: tributação integral",
-    "Aviso de margem alta para combustível"
+    "Cesta básica: itens em que o Anexo I da LC 214 cita o NCM com condição (leite, açúcar, sal) agora aparecem destacados como 'Cesta Nacional · conferir', na Precificação e na Consulta de NCM"
   ]
 }
