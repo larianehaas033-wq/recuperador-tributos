@@ -7,6 +7,17 @@
 @tailwind utilities;
 
 html, body, #root { height: 100%; }
+
+/* Barras de rolagem sempre visíveis, em azul (em telas menores o conteúdo não cabe inteiro) */
+* { scrollbar-width: auto; scrollbar-color: #1C3760 #E7ECF3; }
+::-webkit-scrollbar { width: 14px; height: 14px; }
+::-webkit-scrollbar-track { background: #E7ECF3; }
+::-webkit-scrollbar-thumb { background: #1C3760; border-radius: 7px; border: 3px solid #E7ECF3; min-height: 40px; }
+::-webkit-scrollbar-thumb:hover { background: #0B1F3A; }
+::-webkit-scrollbar-corner { background: #E7ECF3; }
+.barra-escura { scrollbar-color: #5B8BD6 #0B1F3A; }
+.barra-escura::-webkit-scrollbar-track { background: #0B1F3A; }
+.barra-escura::-webkit-scrollbar-thumb { background: #5B8BD6; border-color: #0B1F3A; }
 body { @apply text-ink antialiased; font-feature-settings: 'tnum' 1; }
 .num { font-variant-numeric: tabular-nums; }
 .card { @apply bg-white border border-line rounded-lg; }

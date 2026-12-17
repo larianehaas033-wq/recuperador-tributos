@@ -154,7 +154,7 @@ function Principal({ sessao }) {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 flex-none flex-col bg-navy text-white">
+      <aside className="barra-escura flex w-60 flex-none flex-col overflow-y-auto bg-navy text-white">
         <div className="px-5 pb-6 pt-6">
           <div className="flex items-center gap-2.5">
             <img src="./icone.png" alt="" className="h-9 w-9 rounded-md ring-1 ring-white/10" />
@@ -217,7 +217,7 @@ function Principal({ sessao }) {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto">
+      <main className="min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-[1280px] px-8 py-8">{pagina}</div>
       </main>
     </div>

@@ -1,11 +1,11 @@
 {
-  "versao": "2.0.3",
+  "versao": "2.0.4",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.3.zip",
-  "sha256": "972cbbf0b6915b5e091cc2eb319ef6e4150b76458faa4075db5e9cd17b395d26",
+  "pacote": "atualizacoes/sistema-2.0.4.zip",
+  "sha256": "38e0f2402f6cf3ac03db132bc48fdc1d09468033db61987a5ad6d9a6f44e91c7",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Procurar atualização não pega mais a informação de versão atrasada do GitHub"
+    "Barras de rolagem azuis sempre visíveis (tela principal, menu lateral e tabelas), para telas menores"
   ]
 }
