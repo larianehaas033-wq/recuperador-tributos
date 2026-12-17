@@ -156,7 +156,10 @@ def verificar_versao(con=None) -> dict:
         with urllib.request.urlopen(req, timeout=20, context=ssl.create_default_context()) as r:
             info = json.loads(r.read().decode("utf-8"))
     except Exception:
-        info = json.loads(_get(config.URL_VERSAO).decode("utf-8"))
+        # sem a API (limite de consultas do GitHub): o endereço direto, com um número na frente para não pegar
+        # a cópia guardada pela rede de distribuição do GitHub (que pode ficar até 5 minutos atrasada)
+        import time as _time
+        info = json.loads(_get(f"{config.URL_VERSAO}?t={int(_time.time())}").decode("utf-8"))
     nova = config.versao_tupla(info.get("versao")) > config.versao_tupla(config.VERSION)
     estado = {"atual": config.VERSION, "disponivel": info.get("versao"), "nova": nova,
               "notas": info.get("notas", []), "pacote": info.get("pacote"), "sha256": info.get("sha256"),

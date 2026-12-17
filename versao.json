@@ -1,11 +1,11 @@
 {
-  "versao": "2.0.2",
+  "versao": "2.0.3",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.0.2.zip",
-  "sha256": "9d537a84a5bf0e4bf7b1bad6543b1f789721b3461695ddb92846f09aa96a4171",
+  "pacote": "atualizacoes/sistema-2.0.3.zip",
+  "sha256": "972cbbf0b6915b5e091cc2eb319ef6e4150b76458faa4075db5e9cd17b395d26",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Atalho para os outros computadores com o ícone do programa e janela própria: link 'Criar atalho do programa neste computador' na tela de login"
+    "Procurar atualização não pega mais a informação de versão atrasada do GitHub"
   ]
 }
