@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.2",
+  "versao": "1.9.3",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.2.zip",
-  "sha256": "ffba2077b3670550a136dc43110bff745020404c6088c9b237d085f2c09b183b",
+  "pacote": "atualizacoes/sistema-1.9.3.zip",
+  "sha256": "1ea7691a7582338191541709ade3d50d1b121c6b7caf8b3294a4eb5a035fab8a",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Rótulos mais claros: 'IBS/CBS: alíquota zero' (federal, reforma) separado de 'ICMS SC: 7%' (estadual)"
+    "Servidor da rede: regras e tabelas atualizadas todo dia e versão nova do programa instalada sozinha de madrugada"
   ]
 }

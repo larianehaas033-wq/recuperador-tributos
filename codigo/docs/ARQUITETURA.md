@@ -180,3 +180,6 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 ## 1.9.1 — Listas analisadas
 - Cada lote guarda nome, arquivos de origem, data e resumo. `listar_lotes`, `reanalisar` (usa os arquivos originais; se sumiram, os produtos gravados; não pergunta o catálogo de novo) e `excluir_lote` (apaga o lote e a pasta uploads/ncm-* enviada).
 - Rotas: GET /api/ncm/lotes, POST /api/ncm/lotes/{lote}/reanalisar, DELETE /api/ncm/lotes/{lote}. Tela: "Listas analisadas" e botão "Analisar de novo".
+
+## 1.9.3 — Servidor se atualiza sozinho
+- `launcher._auto_atualizar(porta, servidor)`: além de verificar a versão a cada 30 min, renova regras/tabelas uma vez por dia com o programa aberto (antes só ao abrir). No modo servidor, se houver versão nova, baixa e reinicia sozinho entre 2h e 5h (config `programa_automatico`, padrão ligado). Os computadores da rede usam o programa do servidor pelo navegador, então não precisam atualizar.

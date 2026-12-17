@@ -211,7 +211,7 @@ def servidor_rede(porta: int) -> None:
     os.environ["RECUPERADOR_SERVIDOR"] = "1"
     from app.main import app
     LOCK.write_text(json.dumps({"porta": porta, "pid": os.getpid(), "rede": True}))
-    threading.Thread(target=_auto_atualizar, daemon=True).start()
+    threading.Thread(target=_auto_atualizar, kwargs={"porta": porta, "servidor": True}, daemon=True).start()
     try:
         uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=porta, log_level="warning", log_config=None)).run()
     finally:
@@ -221,25 +221,46 @@ def servidor_rede(porta: int) -> None:
             pass
 
 
-def _auto_atualizar():
+def _auto_atualizar(porta: int | None = None, servidor: bool = False):
     from app import updater
+
+    def regras_do_dia():
+        cfg = updater.configuracoes()
+        horas = updater.horas_desde_ultima()
+        if cfg.get("atualizacao_automatica", True) and (horas is None or horas > 20):
+            updater.atualizar_tudo()
+
     try:
         updater.verificar_versao()  # procura versão nova toda vez que o programa abre
     except Exception as e:
         print("Verificação de versão falhou:", e)
     try:
-        cfg = updater.configuracoes()
-        horas = updater.horas_desde_ultima()
-        if cfg.get("atualizacao_automatica", True) and (horas is None or horas > 20):
-            updater.atualizar_tudo()
+        regras_do_dia()
     except Exception as e:  # sem internet, segue sem atualizar
         print("Atualização automática falhou:", e)
     while True:  # com o programa aberto, procura versão nova a cada 30 minutos
         time.sleep(30 * 60)
         try:
-            updater.verificar_versao()
+            estado = updater.verificar_versao()
+        except Exception:
+            estado = {}
+        try:  # servidor fica ligado direto: as regras e tabelas são renovadas uma vez por dia
+            regras_do_dia()
         except Exception:
             pass
+        # no servidor, a versão nova do programa entra sozinha de madrugada (ninguém usando)
+        if servidor and porta and estado.get("nova") and 2 <= time.localtime().tm_hour < 5 \
+                and updater.configuracoes().get("programa_automatico", True):
+            try:
+                r = updater.baixar_versao()
+                if r.get("reiniciar"):
+                    import subprocess
+                    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--reiniciar", str(porta),
+                                      "--servidor"], cwd=str(Path(__file__).resolve().parent.parent))
+                    time.sleep(1)
+                    os._exit(0)
+            except Exception as e:
+                print("Atualização do programa falhou:", e)
 
 
 def main() -> None:
