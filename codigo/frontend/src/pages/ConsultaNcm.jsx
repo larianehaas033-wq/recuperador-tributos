@@ -149,7 +149,14 @@ function UmProduto({ tabela }) {
   )
 }
 
-function CartaoCatalogo({ cat, aoSalvar }) {
+function baixarArquivo(nome) {
+  const a = document.createElement('a')
+  a.href = `/api/relatorios/${encodeURIComponent(nome)}`
+  a.download = nome
+  document.body.appendChild(a); a.click(); a.remove()
+}
+
+function CartaoCatalogo({ cat, aoSalvar, admin }) {
   const [escolher, setEscolher] = useState(false)
   const [marcados, setMarcados] = useState(() => new Set(cat.amostra.map((_, i) => i)))
   const [feito, setFeito] = useState(null)
@@ -187,7 +194,7 @@ function CartaoCatalogo({ cat, aoSalvar }) {
           ? <button className="btn-ghost" onClick={() => salvar([...marcados])}>Salvar os marcados ({marcados.size})</button>
           : <button className="btn-ghost" onClick={() => setEscolher(true)}>Escolher quais</button>}
         <button className="btn-ghost" onClick={descartar}>Não salvar</button>
-        <label className="ml-2 flex items-center gap-2 text-xs text-muted">
+        <label className={`ml-2 flex items-center gap-2 text-xs text-muted ${admin ? '' : 'hidden'}`}>
           <input type="checkbox" className="accent-navy" checked={sempre} onChange={(e) => setSempre(e.target.checked)} />
           Daqui em diante, salvar sempre sem perguntar
         </label>
@@ -196,7 +203,7 @@ function CartaoCatalogo({ cat, aoSalvar }) {
   )
 }
 
-function Catalogo({ versao }) {
+function Catalogo({ versao, admin }) {
   const [q, setQ] = useState('')
   const [dados, setDados] = useState(null)
   const [auto, setAuto] = useState(false)
@@ -211,7 +218,7 @@ function Catalogo({ versao }) {
           <div className="font-semibold text-navy">Catálogo de produtos {dados && <span className="font-normal text-muted">({dados.total.toLocaleString('pt-BR')})</span>}</div>
           <div className="text-xs text-muted">Produtos aprendidos das planilhas e XMLs consultados. A busca por nome usa este catálogo primeiro.</div>
         </div>
-        <label className="flex items-center gap-2 text-sm">
+        <label className={`flex items-center gap-2 text-sm ${admin ? '' : 'hidden'}`}>
           <input type="checkbox" className="h-4 w-4 accent-navy" checked={auto} onChange={(e) => mudarAuto(e.target.checked)} />
           Salvar produtos novos automaticamente
         </label>
@@ -230,7 +237,7 @@ function Catalogo({ versao }) {
                 <tr key={x.id}>
                   <td className="td">{x.descricao}</td><td className="td num">{fmtNcm(x.ncm)}</td>
                   <td className="td num text-muted">{x.codigo}</td><td className="td text-xs text-muted">{x.origem}</td>
-                  <td className="td text-right"><button className="text-xs text-bad hover:underline" onClick={() => excluir(x.id)}>Excluir</button></td>
+                  <td className="td text-right">{admin && <button className="text-xs text-bad hover:underline" onClick={() => excluir(x.id)}>Excluir</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -242,13 +249,14 @@ function Catalogo({ versao }) {
   )
 }
 
-function VariosProdutos({ aoSalvar }) {
+function VariosProdutos({ aoSalvar, remoto, admin }) {
   const [job, setJob] = useState(null)
   const [res, setRes] = useState(null)
   const [erro, setErro] = useState(null)
   const [arrastando, setArrastando] = useState(false)
   const [filtro, setFiltro] = useState('')
   const input = useRef()
+  const inputPasta = useRef()
 
   const rodar = async (promessa) => {
     setErro(null); setRes(null)
@@ -271,8 +279,8 @@ function VariosProdutos({ aoSalvar }) {
   const abrir = async () => {
     try {
       const r = await api.post('/api/relatorios/abrir', { nome: res.arquivo })
-      if (!r.aberto) window.location.href = `/api/relatorios/${encodeURIComponent(res.arquivo)}`
-    } catch { window.location.href = `/api/relatorios/${encodeURIComponent(res.arquivo)}` }
+      if (!r.aberto) baixarArquivo(res.arquivo)
+    } catch { baixarArquivo(res.arquivo) }
   }
   const linhas = res ? res.linhas.filter((l) => !filtro || l.situacao === filtro || (filtro === 'nao' && !l.confere)) : []
 
@@ -288,9 +296,10 @@ function VariosProdutos({ aoSalvar }) {
         <div className="mt-2 font-semibold text-navy">Arraste a planilha de produtos ou os XMLs</div>
         <div className="mt-1 max-w-xl text-sm text-muted">Planilha (.xlsx ou .csv) com a coluna NCM, e se tiver, código, descrição e valor (calcula a CBS e o IBS de 2027). Sem a coluna NCM, o programa usa o NCM dos produtos que já estão no catálogo. Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota.</div>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <button className="btn-primary" disabled={!!job} onClick={() => escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
-          <button className="btn-ghost" disabled={!!job} onClick={() => escolher('pasta')}><Icon name="pasta" />Escolher pasta de XMLs</button>
+          <button className="btn-primary" disabled={!!job} onClick={() => remoto ? input.current.click() : escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
+          <button className="btn-ghost" disabled={!!job} onClick={() => remoto ? inputPasta.current.click() : escolher('pasta')}><Icon name="pasta" />Escolher pasta de XMLs</button>
           <input ref={input} type="file" multiple className="hidden" onChange={(e) => enviar(e.target.files)} />
+          <input ref={inputPasta} type="file" multiple webkitdirectory="" directory="" className="hidden" onChange={(e) => enviar(e.target.files)} />
         </div>
       </div>
       <div className="mt-4 space-y-4">
@@ -298,7 +307,7 @@ function VariosProdutos({ aoSalvar }) {
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
         {res && (
           <>
-            {res.catalogo && <CartaoCatalogo key={res.arquivo + (res.catalogo.lote || '')} cat={res.catalogo} aoSalvar={aoSalvar} />}
+            {res.catalogo && <CartaoCatalogo key={res.arquivo + (res.catalogo.lote || '')} cat={res.catalogo} aoSalvar={aoSalvar} admin={admin} />}
             {res.catalogo?.ncm_do_catalogo > 0 && <Aviso tipo="ok">{res.catalogo.ncm_do_catalogo} produtos sem NCM na planilha tiveram o NCM preenchido pelo catálogo.</Aviso>}
             <div className="grid gap-3 md:grid-cols-4">
               <Kpi rotulo="Produtos" valor={res.produtos.toLocaleString('pt-BR')} detalhe={res.notas ? `${res.notas} notas, ${res.itens} itens` : `${res.itens} linhas`} />
@@ -348,7 +357,7 @@ function VariosProdutos({ aoSalvar }) {
   )
 }
 
-export default function ConsultaNcm() {
+export default function ConsultaNcm({ remoto, admin = true }) {
   const [tabela, setTabela] = useState(null)
   const [versaoCat, setVersaoCat] = useState(0)
   useEffect(() => { api.get('/api/ncm/tabela').then(setTabela).catch(() => {}) }, [])
@@ -359,8 +368,8 @@ export default function ConsultaNcm() {
       </Titulo>
       <div className="space-y-6">
         <UmProduto tabela={tabela} />
-        <VariosProdutos aoSalvar={() => setVersaoCat((v) => v + 1)} />
-        <Catalogo versao={versaoCat} />
+        <VariosProdutos aoSalvar={() => setVersaoCat((v) => v + 1)} remoto={remoto} admin={admin} />
+        <Catalogo versao={versaoCat} admin={admin} />
       </div>
     </>
   )

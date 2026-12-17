@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Aviso, Icon, Titulo } from '../ui'
+import { Rede, TrocarSenha, Usuarios } from './Acesso'
 
-export default function Configuracoes({ status }) {
+export default function Configuracoes({ status, sessao, admin }) {
   const [cfg, setCfg] = useState(null)
   const [msg, setMsg] = useState(null)
   const [procurando, setProcurando] = useState(false)
@@ -16,8 +17,16 @@ export default function Configuracoes({ status }) {
     } catch (e) { setMsg({ tipo: 'erro', texto: e.message }) } finally { setProcurando(false) }
   }
 
-  useEffect(() => { api.get('/api/configuracoes').then(setCfg) }, [])
+  useEffect(() => { api.get('/api/configuracoes').then(setCfg).catch(() => setCfg({})) }, [])
   if (!cfg) return null
+  if (!admin) {
+    return (
+      <>
+        <Titulo sub="As configurações do programa ficam com o administrador.">Minha conta</Titulo>
+        <div className="card max-w-md p-5"><div className="mb-3 font-semibold text-navy">Trocar minha senha</div><TrocarSenha /></div>
+      </>
+    )
+  }
 
   const salvar = async (novo) => {
     const r = await api.post('/api/configuracoes', novo)
@@ -38,6 +47,9 @@ export default function Configuracoes({ status }) {
       {msg && <div className="mb-4"><Aviso tipo={msg.tipo}>{msg.texto}</Aviso></div>}
 
       <div className="grid gap-4 lg:grid-cols-2">
+        <Usuarios sessao={sessao} />
+        <Rede sessao={sessao} />
+        {sessao.usuario && <div className="card p-5 lg:col-span-2"><div className="mb-3 font-semibold text-navy">Trocar minha senha</div><div className="max-w-md"><TrocarSenha /></div></div>}
         <div className="card p-5">
           <div className="font-semibold text-navy">Atualização diária</div>
           <p className="mt-1 text-sm text-muted">Toda atualização baixa a Selic do Banco Central, confere se o texto oficial das leis monitoradas mudou e, se houver endereço configurado, instala a nova versão das regras.</p>
@@ -65,7 +77,7 @@ export default function Configuracoes({ status }) {
           <div className="font-semibold text-navy">Dados</div>
           <p className="mt-1 text-sm text-muted">Tudo fica no seu computador. Nada é enviado para fora, exceto as consultas de atualização (Banco Central e sites oficiais).</p>
           <div className="mt-3 rounded-md bg-navy-50 px-3 py-2 font-mono text-xs">{status?.pasta_dados}</div>
-          <button className="btn-ghost mt-3" onClick={() => api.post('/api/abrir-pasta')}><Icon name="pasta" />Abrir pasta de relatórios</button>
+          {sessao.local && <button className="btn-ghost mt-3" onClick={() => api.post('/api/abrir-pasta')}><Icon name="pasta" />Abrir pasta de relatórios</button>}
           <div className="mt-4 flex items-center gap-3">
             <span className="text-sm">Versão instalada: <b>{status?.versao_programa}</b></span>
             <button className="btn-ghost !py-1 text-xs" disabled={procurando} onClick={procurar}><Icon name="atualizar" className="h-3.5 w-3.5" />{procurando ? 'Procurando...' : 'Procurar atualização do programa'}</button>

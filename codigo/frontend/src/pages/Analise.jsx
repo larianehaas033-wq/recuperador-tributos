@@ -226,6 +226,7 @@ function RevisaoNcm({ id, ncms, teses, onMudou }) {
 
 function ArquivoGerado({ arquivo }) {
   if (arquivo.erro) return <Aviso tipo="erro">Não foi possível gerar o arquivo: {arquivo.erro}</Aviso>
+  if (arquivo.remoto) return <Aviso tipo="ok"><b>{arquivo.nome}</b> foi baixado para a sua pasta <b>Downloads</b>.</Aviso>
   return (
     <Aviso tipo="ok">
       <b>{arquivo.nome}</b> foi salvo na sua pasta <b>Downloads</b>{arquivo.aberto ? ' e aberto' : ''}. Cópia em {arquivo.caminho}.{' '}

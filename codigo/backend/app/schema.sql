@@ -288,3 +288,26 @@ CREATE TABLE IF NOT EXISTS catalogo_produtos (
 );
 CREATE INDEX IF NOT EXISTS ix_catalogo_ncm ON catalogo_produtos (ncm);
 CREATE INDEX IF NOT EXISTS ix_catalogo_codigo ON catalogo_produtos (codigo);
+
+-- Usuários e sessões (acesso pela rede do escritório)
+CREATE TABLE IF NOT EXISTS usuarios (
+    id            INTEGER PRIMARY KEY,
+    nome          TEXT NOT NULL,
+    login         TEXT NOT NULL UNIQUE,
+    senha_hash    TEXT NOT NULL,
+    admin         INTEGER DEFAULT 0,
+    ativo         INTEGER DEFAULT 1,
+    trocar_senha  INTEGER DEFAULT 1,
+    falhas        INTEGER DEFAULT 0,
+    bloqueado_ate TEXT,
+    ultimo_acesso TEXT,
+    criado_em     TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sessoes (
+    token         TEXT PRIMARY KEY,
+    usuario_id    INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    criado_em     TEXT DEFAULT CURRENT_TIMESTAMP,
+    expira_em     TEXT NOT NULL,
+    ip            TEXT
+);

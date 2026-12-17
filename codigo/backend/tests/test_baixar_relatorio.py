@@ -16,7 +16,7 @@ def test_baixa_relatorio_e_bloqueia_fora_da_pasta():
     pasta = config.DATA_DIR / "relatorios"
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / "Recuperacao_X_analise1.xlsx").write_bytes(b"conteudo")
-    c = TestClient(app)
+    c = TestClient(app, client=("127.0.0.1", 50000))
     r = c.get("/api/relatorios/Recuperacao_X_analise1.xlsx")
     assert r.status_code == 200 and r.content == b"conteudo"
     assert "attachment" in r.headers["content-disposition"]

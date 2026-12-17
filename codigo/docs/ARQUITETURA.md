@@ -145,3 +145,17 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
   lote trazem descrições reais; os produtos novos (descrição + NCM válido) são oferecidos para salvar (todos,
   escolhidos ou nenhum) ou salvos sozinhos se a opção "salvar automaticamente" estiver ligada. A busca por nome usa
   o catálogo primeiro, e planilhas sem NCM recebem o NCM do catálogo (descrição exata ou mesmo código).
+
+## Acesso pela rede e usuários (versão 1.6.0)
+
+- `app/auth.py`: usuários (senha só como hash PBKDF2-SHA256 com sal), sessões por cookie HttpOnly de 12 horas,
+  bloqueio de 10 minutos após 5 senhas erradas, administrador x usuário comum, senha provisória trocada no
+  primeiro acesso. Sem usuário cadastrado, só o próprio computador entra (uso individual, como antes).
+- `app/main.py` (middleware `controle_de_acesso`): exige login quando há usuários; rotas só de administrador
+  (configurações, exclusões, catálogo, usuários, atualização do programa); rotas que abrem pasta ou janela no
+  servidor (selecionar, importar por caminho, abrir pasta) só no próprio computador. De outro computador, os
+  arquivos vão por envio (upload) e os relatórios por download.
+- `app/rede.py` e `launcher.py --servidor`: modo servidor na porta 8765, escutando na rede, sem janela, iniciado
+  com o Windows (atalho em Inicializar do usuário) e com a porta liberada no Firewall só para rede privada/domínio
+  (o Windows pede confirmação de administrador). O atalho do programa no servidor abre a janela no servidor que
+  já está rodando; fechar a janela não derruba o servidor. Não fica exposto à internet.

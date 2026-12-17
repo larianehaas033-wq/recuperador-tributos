@@ -7,6 +7,7 @@ async function req(method, url, body) {
   }
   const r = await fetch(url, opts)
   const data = await r.json().catch(() => ({}))
+  if (r.status === 401 && data.login) window.dispatchEvent(new Event('sessao-expirada'))
   if (!r.ok) throw new Error(data.detail || `Erro ${r.status}`)
   return data
 }

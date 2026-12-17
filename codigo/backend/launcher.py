@@ -194,8 +194,91 @@ def aplicar_icone_atalho() -> None:
         print("Ícone do atalho:", e)
 
 
+def _modo_rede() -> tuple[bool, int]:
+    try:
+        from app import updater
+        cfg = updater.configuracoes()
+        return bool(cfg.get("modo_rede")), int(cfg.get("porta_rede") or 8765)
+    except Exception:
+        return False, 8765
+
+
+def servidor_rede(porta: int) -> None:
+    """Modo servidor: escuta na rede do escritório, sem janela, até o Windows desligar."""
+    import uvicorn
+    os.environ["RECUPERADOR_SERVIDOR"] = "1"
+    from app.main import app
+    LOCK.write_text(json.dumps({"porta": porta, "pid": os.getpid(), "rede": True}))
+    threading.Thread(target=_auto_atualizar, daemon=True).start()
+    try:
+        uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=porta, log_level="warning", log_config=None)).run()
+    finally:
+        try:
+            LOCK.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _auto_atualizar():
+    from app import updater
+    try:
+        updater.verificar_versao()  # procura versão nova toda vez que o programa abre
+    except Exception as e:
+        print("Verificação de versão falhou:", e)
+    try:
+        cfg = updater.configuracoes()
+        horas = updater.horas_desde_ultima()
+        if cfg.get("atualizacao_automatica", True) and (horas is None or horas > 20):
+            updater.atualizar_tudo()
+    except Exception as e:  # sem internet, segue sem atualizar
+        print("Atualização automática falhou:", e)
+    while True:  # com o programa aberto, procura versão nova a cada 30 minutos
+        time.sleep(30 * 60)
+        try:
+            updater.verificar_versao()
+        except Exception:
+            pass
+
+
 def main() -> None:
     reinicio = _porta_reinicio()
+    rede, porta_rede = _modo_rede()
+    if rede:
+        if "--servidor" in sys.argv:
+            if _ativo(porta_rede):
+                return  # já está rodando
+            servidor_rede(porta_rede)
+            return
+        # atalho aberto no próprio servidor: garante o servidor em segundo plano e abre a janela nele
+        if not _ativo(porta_rede):
+            if LOCK.exists():
+                try:
+                    info = json.loads(LOCK.read_text())
+                    if not info.get("rede") and _ativo(info["porta"]):
+                        _encerrar(info.get("pid"), info["porta"])   # janela antiga do modo individual
+                except Exception:
+                    pass
+            subprocess.Popen([sys.executable, str(AQUI / "launcher.py"), "--servidor"], cwd=str(AQUI.parent),
+                             creationflags=0x08000000 if sys.platform.startswith("win") else 0)
+            for _ in range(150):
+                if _ativo(porta_rede):
+                    break
+                time.sleep(0.2)
+        elif _versao_em(porta_rede) != config.VERSION:
+            try:
+                info = json.loads(LOCK.read_text())
+                _encerrar(info.get("pid"), porta_rede)
+            except Exception:
+                pass
+            subprocess.Popen([sys.executable, str(AQUI / "launcher.py"), "--servidor"], cwd=str(AQUI.parent),
+                             creationflags=0x08000000 if sys.platform.startswith("win") else 0)
+            for _ in range(150):
+                if _ativo(porta_rede):
+                    break
+                time.sleep(0.2)
+        abrir_janela(f"http://127.0.0.1:{porta_rede}/")
+        return
+
     if LOCK.exists() and reinicio is None:
         try:
             info = json.loads(LOCK.read_text())
@@ -211,7 +294,6 @@ def main() -> None:
 
     import uvicorn
 
-    from app import updater
     from app.main import app
 
     porta = reinicio if reinicio and _porta_disponivel(reinicio) else _porta_livre()
@@ -225,25 +307,7 @@ def main() -> None:
         time.sleep(0.1)
     LOCK.write_text(json.dumps({"porta": porta, "pid": os.getpid()}))
 
-    def auto_atualizar():
-        try:
-            updater.verificar_versao()  # procura versão nova toda vez que o programa abre
-        except Exception as e:
-            print("Verificação de versão falhou:", e)
-        try:
-            cfg = updater.configuracoes()
-            horas = updater.horas_desde_ultima()
-            if cfg.get("atualizacao_automatica", True) and (horas is None or horas > 20):
-                updater.atualizar_tudo()
-        except Exception as e:  # sem internet, segue sem atualizar
-            print("Atualização automática falhou:", e)
-        while True:  # com o programa aberto, procura versão nova a cada 30 minutos
-            time.sleep(30 * 60)
-            try:
-                updater.verificar_versao()
-            except Exception:
-                pass
-
+    auto_atualizar = _auto_atualizar
     threading.Thread(target=auto_atualizar, daemon=True).start()
     threading.Thread(target=aplicar_icone_atalho, daemon=True).start()
 

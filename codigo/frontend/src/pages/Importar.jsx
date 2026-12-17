@@ -11,12 +11,13 @@ const ST = {
   ERRO: ['Erro', 'bg-red-50 text-bad'],
 }
 
-export default function Importar({ ir }) {
+export default function Importar({ ir, remoto }) {
   const [job, setJob] = useState(null)
   const [res, setRes] = useState(null)
   const [erro, setErro] = useState(null)
   const [arrastando, setArrastando] = useState(false)
   const input = useRef()
+  const inputPasta = useRef()
 
   const rodar = async (promessa) => {
     setErro(null); setRes(null)
@@ -58,9 +59,10 @@ export default function Importar({ ir }) {
             <div className="mt-3 font-semibold text-navy">Arraste os arquivos aqui</div>
             <div className="mt-1 text-sm text-muted">SPED (.txt), XMLs (.xml), pacotes .zip com XMLs ou planilha de itens do DF-e (.xlsx)</div>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <button className="btn-primary" disabled={!!job} onClick={() => escolher('pasta')}><Icon name="pasta" />Escolher pasta</button>
-              <button className="btn-ghost" disabled={!!job} onClick={() => escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
+              <button className="btn-primary" disabled={!!job} onClick={() => remoto ? inputPasta.current.click() : escolher('pasta')}><Icon name="pasta" />Escolher pasta</button>
+              <button className="btn-ghost" disabled={!!job} onClick={() => remoto ? input.current.click() : escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
               <input ref={input} type="file" multiple className="hidden" onChange={(e) => enviar(e.target.files)} />
+              <input ref={inputPasta} type="file" multiple webkitdirectory="" directory="" className="hidden" onChange={(e) => enviar(e.target.files)} />
             </div>
           </div>
         </div>

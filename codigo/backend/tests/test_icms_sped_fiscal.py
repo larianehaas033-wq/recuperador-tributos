@@ -48,7 +48,7 @@ def test_sped_fiscal_sozinho_regime_manual_e_st_debitado():
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (CNPJ,)).fetchone()["id"]
-    cli = TestClient(app)
+    cli = TestClient(app, client=("127.0.0.1", 50000))
     assert cli.post(f"/api/empresas/{emp}/regime", json={"regime": "LUCRO_REAL"}).status_code == 200
     assert con.execute("SELECT regime FROM empresas WHERE id=?", (emp,)).fetchone()["regime"] == "LUCRO_REAL"
     from app.engine.runner import executar_analise

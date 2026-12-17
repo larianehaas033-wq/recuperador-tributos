@@ -78,7 +78,7 @@ def test_alertas_de_malha():
     assert m["alta"] > 0 and m["principais"]
     from fastapi.testclient import TestClient
     from app.main import app
-    d = TestClient(app).get(f"/api/empresas/{m['empresa_id']}/malha").json()
+    d = TestClient(app, client=("127.0.0.1", 50000)).get(f"/api/empresas/{m['empresa_id']}/malha").json()
     cod = {a["codigo"] for a in d["alertas"]}
     for esperado in ("DEV_ESCRITURADA_COMO_COMPRA", "DEV_CREDITO_MAIOR_ORIGINAL", "SAIDA_NAO_ESCRITURADA",
                      "CREDITO_ICMS_USO_CONSUMO", "CREDITO_ICMS_ST", "CHAVE_DUPLICADA", "APURACAO_MENOR_DOCUMENTOS",
@@ -107,6 +107,6 @@ def test_credito_pis_cofins_no_cumulativo():
     m = next(r["malha"] for r in res if r.get("malha"))
     from fastapi.testclient import TestClient
     from app.main import app
-    d = TestClient(app).get(f"/api/empresas/{m['empresa_id']}/malha").json()
+    d = TestClient(app, client=("127.0.0.1", 50000)).get(f"/api/empresas/{m['empresa_id']}/malha").json()
     cred = [a for a in d["alertas"] if a["codigo"] == "CREDITO_PISCOF_CUMULATIVO"]
     assert cred and cred[0]["valor"] == 46.25 and cred[0]["gravidade"] == "ALTA"

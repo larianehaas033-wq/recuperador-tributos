@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, updater
+from . import auth, config, db, rede, updater
 from .engine import catalogo, consulta_lote, consulta_ncm
 from .engine.runner import executar_analise, gerar_cadastro, recalcular
 from .importador import importar
@@ -26,6 +26,166 @@ from .rules.loader import carregar
 
 db.init()
 app = FastAPI(title="Recuperador de Tributos", version=config.VERSION)
+
+# ------------------------------------------------------------------------- acesso (login e permissões)
+LOCAIS = {"127.0.0.1", "::1", "localhost"}
+PUBLICAS = {"/api/auth/estado", "/api/auth/login", "/api/auth/logout"}
+# só o administrador
+ADMIN = [("POST", "/api/configuracoes"), ("POST", "/api/agendar-atualizacao"), ("POST", "/api/atualizar-programa"),
+         ("POST", "/api/reiniciar"), ("POST", "/api/fontes/revisada"), ("DELETE", "/api/empresas/"),
+         ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("*", "/api/usuarios"), ("*", "/api/rede/")]
+# mexem em pastas ou programas do computador onde o Recuperador roda: só nele mesmo
+SO_LOCAL = ["/api/selecionar", "/api/importar", "/api/ncm/lote/caminhos", "/api/abrir-pasta", "/api/rede/ativar",
+            "/api/rede/desativar"]
+
+
+def _local(request: Request) -> bool:
+    return (request.client.host if request.client else "") in LOCAIS
+
+
+@app.middleware("http")
+async def controle_de_acesso(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/") or path in PUBLICAS:
+        return await call_next(request)
+    local = _local(request)
+    usuario = auth.sessao(request.cookies.get(auth.COOKIE))
+    if usuario is None:
+        if auth.existem_usuarios():
+            return JSONResponse({"detail": "Entre com seu usuário e senha.", "login": True}, status_code=401)
+        if not local:
+            return JSONResponse({"detail": "O administrador ainda não criou os usuários."}, status_code=401)
+        usuario = {"id": None, "nome": "Este computador", "login": "", "admin": True}   # uso individual
+    if any(path.startswith(p) for p in SO_LOCAL) and not local:
+        return JSONResponse({"detail": "Essa ação só funciona no computador onde o Recuperador está instalado. "
+                                       "Use \"Enviar arquivos\"."}, status_code=403)
+    if not usuario["admin"] and any((m == "*" or m == request.method) and path.startswith(p) for m, p in ADMIN):
+        return JSONResponse({"detail": "Só o administrador pode fazer isso."}, status_code=403)
+    request.state.usuario = usuario
+    request.state.local = local
+    return await call_next(request)
+
+
+class Login(BaseModel):
+    login: str
+    senha: str
+
+
+@app.get("/api/auth/estado")
+def auth_estado(request: Request):
+    u = auth.sessao(request.cookies.get(auth.COOKIE))
+    existem = auth.existem_usuarios()
+    cfg = updater.configuracoes()
+    return {"precisa_login": existem or not _local(request), "logado": u is not None, "usuario": u,
+            "local": _local(request), "existem_usuarios": existem, "modo_rede": bool(cfg.get("modo_rede"))}
+
+
+@app.post("/api/auth/login")
+def auth_login(body: Login, request: Request):
+    try:
+        token, u = auth.entrar(body.login, body.senha, request.client.host if request.client else "")
+    except PermissionError as e:
+        raise HTTPException(401, str(e))
+    r = JSONResponse({"ok": True, "usuario": u})
+    r.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", max_age=int(auth.VALIDADE.total_seconds()))
+    return r
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request):
+    auth.sair(request.cookies.get(auth.COOKIE))
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(auth.COOKIE)
+    return r
+
+
+class TrocaSenha(BaseModel):
+    atual: str
+    nova: str
+
+
+@app.post("/api/auth/senha")
+def auth_senha(body: TrocaSenha, request: Request):
+    u = request.state.usuario
+    if not u.get("id"):
+        raise HTTPException(400, "Crie um usuário antes.")
+    try:
+        auth.trocar_propria_senha(u["id"], body.atual, body.nova)
+    except (PermissionError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+class NovoUsuario(BaseModel):
+    nome: str
+    login: str
+    senha: str
+    admin: bool = False
+
+
+@app.get("/api/usuarios")
+def usuarios_listar():
+    return auth.listar()
+
+
+@app.post("/api/usuarios")
+def usuarios_criar(body: NovoUsuario, request: Request):
+    primeiro = not auth.existem_usuarios()
+    try:   # o primeiro usuário é sempre administrador e não precisa trocar a senha que ele mesmo criou
+        u = auth.criar_usuario(body.nome, body.login, body.senha, body.admin or primeiro, trocar_senha=not primeiro)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if primeiro:   # já entra com ele, para não ficar sem acesso
+        token, _ = auth.entrar(body.login, body.senha, request.client.host if request.client else "")
+        r = JSONResponse(u)
+        r.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", max_age=int(auth.VALIDADE.total_seconds()))
+        return r
+    return u
+
+
+@app.put("/api/usuarios/{uid}")
+def usuarios_alterar(uid: int, body: dict, request: Request):
+    try:
+        return auth.alterar(uid, body, request.state.usuario)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/usuarios/{uid}")
+def usuarios_excluir(uid: int, request: Request):
+    try:
+        auth.excluir(uid, request.state.usuario)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------------- acesso pela rede
+@app.get("/api/rede/estado")
+def rede_estado():
+    return rede.estado()
+
+
+@app.post("/api/rede/ativar")
+def rede_ativar():
+    if not auth.existem_usuarios():
+        raise HTTPException(400, "Crie o seu usuário de administrador antes de liberar o acesso pela rede.")
+    try:
+        return rede.ativar()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, str(e))
+
+
+@app.post("/api/rede/desativar")
+def rede_desativar():
+    return rede.desativar()
+
+
+@app.get("/api/rede/atalho")
+def rede_atalho():
+    from fastapi.responses import Response
+    return Response(rede.atalho_url(), media_type="application/octet-stream",
+                    headers={"Content-Disposition": 'attachment; filename="Recuperador de Tributos.url"'})
 _pool = ThreadPoolExecutor(max_workers=1)  # fila de processamento (substitui Celery/Redis no uso local)
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
@@ -66,7 +226,7 @@ def job(jid: str):
 
 # ------------------------------------------------------------------------- status e base
 @app.get("/api/status")
-def status():
+def status(request: Request):
     base = carregar()
     with db.tx() as con:
         ult = con.execute("SELECT executado_em, status, detalhe FROM atualizacoes WHERE fonte='Atualização geral' "
@@ -86,6 +246,8 @@ def status():
         "fontes_pendentes": pend,
         "empresas": n_emp,
         "pasta_dados": str(config.DATA_DIR),
+        "remoto": not getattr(request.state, "local", True),
+        "usuario": getattr(request.state, "usuario", None),
     }
 
 
@@ -121,7 +283,8 @@ def reiniciar(request: Request):
     import threading
 
     porta = request.url.port or 0
-    subprocess.Popen([sys.executable, str(config.ROOT_DIR / "launcher.py"), "--reiniciar", str(porta)],
+    extra = ["--servidor"] if updater.configuracoes().get("modo_rede") else []
+    subprocess.Popen([sys.executable, str(config.ROOT_DIR / "launcher.py"), "--reiniciar", str(porta), *extra],
                      cwd=str(config.ROOT_DIR.parent))
     threading.Timer(1.0, lambda: os._exit(0)).start()
     return {"ok": True}
@@ -477,9 +640,12 @@ def pdf(aid: int):
     return FileResponse(p, filename=p.name, media_type="application/pdf")
 
 
-def _abrir(p: Path) -> dict:
-    """Abre o arquivo direto no programa padrão (Excel, leitor de PDF) em vez de depender do download da janela."""
+def _abrir(p: Path, request: Request | None = None) -> dict:
+    """Abre o arquivo direto no programa padrão (Excel, leitor de PDF) em vez de depender do download da janela.
+    Acesso de outro computador: só gera; a tela baixa o arquivo."""
     aberto = False
+    if request is not None and not _local(request):
+        return {"caminho": "", "nome": p.name, "aberto": False, "remoto": True}
     if sys.platform.startswith("win"):
         try:
             import os
@@ -495,13 +661,13 @@ class Tipo(BaseModel):
 
 
 @app.post("/api/analises/{aid}/abrir")
-def abrir_relatorio(aid: int, body: Tipo):
-    return _abrir(gerar_pdf(aid) if body.tipo == "pdf" else gerar_excel(aid))
+def abrir_relatorio(aid: int, body: Tipo, request: Request):
+    return _abrir(gerar_pdf(aid) if body.tipo == "pdf" else gerar_excel(aid), request)
 
 
 @app.post("/api/empresas/{eid}/cadastro/abrir")
-def abrir_cadastro(eid: int):
-    return _abrir(gerar_excel_cadastro(eid))
+def abrir_cadastro(eid: int, request: Request):
+    return _abrir(gerar_excel_cadastro(eid), request)
 
 
 @app.post("/api/abrir-pasta")
@@ -613,12 +779,12 @@ class Nome(BaseModel):
 
 
 @app.post("/api/relatorios/abrir")
-def abrir_relatorio_nome(body: Nome):
+def abrir_relatorio_nome(body: Nome, request: Request):
     pasta = (config.DATA_DIR / "relatorios").resolve()
     p = (pasta / body.nome).resolve()
     if p.parent != pasta or not p.is_file():
         raise HTTPException(404, "Relatório não encontrado.")
-    return _abrir(p)
+    return _abrir(p, request)
 
 
 @app.exception_handler(Exception)

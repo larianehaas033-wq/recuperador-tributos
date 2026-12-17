@@ -1,11 +1,13 @@
 {
-  "versao": "1.5.4",
+  "versao": "1.6.0",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.5.4.zip",
-  "sha256": "2387eceef0a2ba7ac6b7a7166863ac16bd9aa7d713d1789a426585b106d4927b",
+  "pacote": "atualizacoes/sistema-1.6.0.zip",
+  "sha256": "e7abcf46aaea5969446ff07eef6338d48dc7c125742428b811cc92958ff35d9d",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.3",
   "notas": [
-    "Consulta de NCM: quando o anexo da LC 214 cita o NCM sem condição sobre o produto (ex.: carnes de 02.07, arroz de 1006.20 e 1006.30), a situação sai como Certo em vez de Conferir"
+    "Acesso pela rede do escritório: o Recuperador roda no servidor e os outros computadores entram pelo navegador, com usuário e senha",
+    "Usuários com administrador e usuário comum, senha provisória trocada no primeiro acesso e bloqueio após 5 senhas erradas",
+    "De outro computador, os arquivos são enviados pela tela e os relatórios baixados para a pasta Downloads"
   ]
 }

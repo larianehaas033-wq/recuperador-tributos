@@ -79,7 +79,7 @@ def test_nfce_resumida_usa_itens_do_xml_e_avisa_o_que_falta():
     assert s["recuperar_corrigido"] > 9.25  # 1,65 + 7,60 corrigidos pela Selic
     from fastapi.testclient import TestClient
     from app.main import app
-    cli = TestClient(app)
+    cli = TestClient(app, client=("127.0.0.1", 50000))
     sai = cli.get(f"/api/analises/{aid}/creditos?operacao=SAIDA").json()
     ent = cli.get(f"/api/analises/{aid}/creditos?operacao=ENTRADA").json()
     assert sai["total"] == 2 and ent["total"] == 0
@@ -88,7 +88,7 @@ def test_nfce_resumida_usa_itens_do_xml_e_avisa_o_que_falta():
 def test_excluir_arquivo_marca_analise_e_excluir_empresa_apaga_tudo():
     from fastapi.testclient import TestClient
     from app.main import app
-    cli = TestClient(app)
+    cli = TestClient(app, client=("127.0.0.1", 50000))
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (CNPJ,)).fetchone()["id"]

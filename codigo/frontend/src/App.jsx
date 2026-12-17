@@ -7,6 +7,8 @@ import Empresa from './pages/Empresa'
 import Analise from './pages/Analise'
 import BaseLegal from './pages/BaseLegal'
 import ConsultaNcm from './pages/ConsultaNcm'
+import Login from './pages/Login'
+import { TrocarSenha } from './pages/Acesso'
 import Configuracoes from './pages/Configuracoes'
 
 function lerRota() {
@@ -15,6 +17,36 @@ function lerRota() {
 }
 
 export default function App() {
+  const [sessao, setSessao] = useState(null)
+  const carregarSessao = useCallback(() => api.get('/api/auth/estado').then(setSessao).catch(() => setSessao({ precisa_login: false })), [])
+  useEffect(() => {
+    carregarSessao()
+    const f = () => carregarSessao()
+    window.addEventListener('sessao-expirada', f)
+    return () => window.removeEventListener('sessao-expirada', f)
+  }, [carregarSessao])
+  if (!sessao) return null
+  if (sessao.precisa_login && !sessao.logado) {
+    if (!sessao.existem_usuarios) {
+      return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted">O administrador ainda não criou os usuários. Peça para ele criar o seu no computador do Recuperador (Configurações → Usuários).</div>
+    }
+    return <Login onEntrar={() => window.location.reload()} />
+  }
+  if (sessao.usuario?.trocar_senha) {
+    return (
+      <div className="flex h-full items-center justify-center bg-paper">
+        <div className="card w-[400px] p-7"><div className="mb-3 text-lg font-bold text-navy">Crie a sua senha</div>
+          <TrocarSenha obrigatoria onFeito={() => window.location.reload()} /></div>
+      </div>
+    )
+  }
+  return <Principal sessao={sessao} />
+}
+
+function Principal({ sessao }) {
+  const usuario = sessao.usuario
+  const admin = !usuario || usuario.admin
+  const sair = async () => { await api.post('/api/auth/logout'); window.location.reload() }
   const [rota, setRota] = useState(lerRota())
   const [status, setStatus] = useState(null)
   const [atualizando, setAtualizando] = useState(false)
@@ -108,12 +140,13 @@ export default function App() {
   const pendentes = status?.fontes_pendentes?.length || 0
 
   let pagina
-  if (rota.view === 'importar') pagina = <Importar ir={ir} />
-  else if (rota.view === 'ncm') pagina = <ConsultaNcm />
+  const remoto = !sessao.local
+  if (rota.view === 'importar') pagina = <Importar ir={ir} remoto={remoto} />
+  else if (rota.view === 'ncm') pagina = <ConsultaNcm remoto={remoto} admin={admin} />
   else if (rota.view === 'empresa') pagina = <Empresa id={rota.id} ir={ir} />
   else if (rota.view === 'analise') pagina = <Analise id={rota.id} ir={ir} status={status} />
   else if (rota.view === 'base') pagina = <BaseLegal status={status} onAtualizar={atualizar} atualizando={atualizando} recarregar={carregarStatus} />
-  else if (rota.view === 'config') pagina = <Configuracoes status={status} />
+  else if (rota.view === 'config') pagina = <Configuracoes status={status} sessao={sessao} admin={admin} />
   else pagina = <Painel ir={ir} status={status} />
 
   return (
@@ -137,7 +170,7 @@ export default function App() {
             </button>
           ))}
         </nav>
-        {versao?.nova && (
+        {versao?.nova && admin && (
           <div className="mx-3 rounded-md border border-gold/60 bg-gold/10 p-3 text-xs">
             <div className="font-semibold text-gold">Nova versão {versao.disponivel}</div>
             {versao.baixada ? (
@@ -154,6 +187,15 @@ export default function App() {
                 </button>
               </>
             )}
+          </div>
+        )}
+        {usuario && (
+          <div className="mx-3 mt-3 flex items-center justify-between rounded-md bg-white/5 px-3 py-2 text-xs">
+            <div className="min-w-0">
+              <div className="truncate font-semibold">{usuario.nome}</div>
+              <div className="text-white/50">{usuario.admin ? 'Administrador' : 'Usuário'}{remoto ? ' · pela rede' : ''}</div>
+            </div>
+            <button onClick={sair} className="rounded px-2 py-1 text-white/70 hover:bg-white/10 hover:text-white">Sair</button>
           </div>
         )}
         <div className="m-3 rounded-md bg-white/5 p-3 text-xs">
