@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.6",
+  "versao": "1.9.7",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.6.zip",
-  "sha256": "37b5459f285d74de58125da17b6db365e0b425a82b16a0e9073f717b9862ead8",
+  "pacote": "atualizacoes/sistema-1.9.7.zip",
+  "sha256": "c21d20432c7b75c6e640a7dbb406050bd3ac5836ef15c0f3e5a3cdd511699fb3",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Acesso pela rede: libera o firewall também quando a rede do servidor está como 'Pública' (só para a rede local) e tira bloqueios antigos do Windows"
+    "Consulta de NCM aceita o SPED Fiscal ou Contribuições (.txt): analisa o cadastro de produtos do cliente (registro 0200)"
   ]
 }

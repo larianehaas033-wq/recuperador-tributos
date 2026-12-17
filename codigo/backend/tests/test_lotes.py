@@ -37,3 +37,23 @@ def test_reanalisar_e_excluir_lista():
     cl.excluir_lote(lote)
     assert lote not in {x["lote"] for x in cl.listar_lotes()}
     assert not arq.parent.exists()
+
+
+def test_consulta_ncm_pelo_sped():
+    pasta = config.DATA_DIR / "uploads" / "ncm-sped01"
+    pasta.mkdir(parents=True, exist_ok=True)
+    sp = pasta / "efd.txt"
+    sp.write_text("\n".join([
+        "|0000|017|0|01012027|31012027|MERCADO SPED LTDA|11222333000144||SC|123||4219200|||A|0|",
+        "|0200|A1|PAO FRANCES KG||||00|19059090||||",
+        "|0200|B2|SALGADINHO ROY 200G||||00|19059090||||",
+        "|0200|C3|PAPEL A4 ESCRITORIO||||07|48025610||||",
+        "|C001|0|", "|9999|5|"]), encoding="latin-1")
+    r = cl.processar([sp])
+    cods = {l["descricao"]: l["cclasstrib"] for l in r["linhas"]}
+    assert cods == {"PAO FRANCES KG": "200003", "SALGADINHO ROY 200G": "000001"}   # uso e consumo fica fora
+    ruim = pasta / "lixo.txt"
+    ruim.write_text("abc def\nghi", encoding="utf-8")
+    import pytest
+    with pytest.raises(ValueError, match="não consegui ler"):
+        cl.ler_planilha(ruim)

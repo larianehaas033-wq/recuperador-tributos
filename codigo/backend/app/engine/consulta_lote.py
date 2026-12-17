@@ -80,11 +80,57 @@ def _linhas_planilha(path: Path) -> list[list]:
             break
         except UnicodeDecodeError:
             continue
-    dialeto = csv.Sniffer().sniff(texto[:5000], delimiters=";,\t|") if texto.strip() else csv.excel
+    try:
+        dialeto = csv.Sniffer().sniff(texto[:5000], delimiters=";,\t|") if texto.strip() else csv.excel
+    except csv.Error:
+        raise ValueError(f"{path.name}: não consegui ler o arquivo. Use planilha .xlsx/.csv com as colunas NCM e "
+                         "Descrição, XMLs de NF-e ou o SPED (Fiscal ou Contribuições).") from None
     return [r for r in csv.reader(io.StringIO(texto), dialeto)]
 
 
+def ler_sped(path: Path) -> list[dict]:
+    """Cadastro de produtos (registro 0200) do SPED Fiscal ou do SPED Contribuições: código, descrição e NCM do
+    próprio cliente. Ficam de fora uso e consumo (07), ativo imobilizado (08) e serviços (09), que não são vendidos."""
+    from ..parsers.sped_common import campo, iter_registros
+    cnpj = nome = ""
+    out = []
+    for f in iter_registros(path):
+        reg = campo(f, 1)
+        if reg == "0000" and not cnpj:
+            # EFD ICMS/IPI: NOME no 6 e CNPJ no 7; EFD Contribuições: NOME no 8 e CNPJ no 9
+            for i_nome, i_cnpj in ((6, 7), (8, 9)):
+                if len(so_digitos(campo(f, i_cnpj))) == 14:
+                    nome, cnpj = campo(f, i_nome), so_digitos(campo(f, i_cnpj))
+                    break
+        elif reg == "0200":
+            if campo(f, 7) in ("07", "08", "09"):
+                continue
+            ncm = so_digitos(campo(f, 8))
+            desc = campo(f, 3).strip()
+            if not ncm and not desc:
+                continue
+            out.append({"origem": path.name, "codigo": campo(f, 2).strip(), "descricao": desc, "ncm": ncm,
+                        "emitente": cnpj, "nome_emitente": nome, "cclasstrib_atual": "", "valor": 0.0})
+        elif reg in ("C001", "A001", "9999"):   # o cadastro (bloco 0) já acabou: não lê o resto do arquivo
+            break
+    if not out:
+        raise ValueError(f"{path.name}: o SPED não tem produtos no cadastro (registro 0200).")
+    return out
+
+
+def _eh_sped(path: Path) -> bool:
+    if path.suffix.lower() != ".txt":
+        return False
+    try:
+        with open(path, "rb") as f:
+            return f.read(6) in (b"|0000|", b"\xef\xbb\xbf|00")
+    except OSError:
+        return False
+
+
 def ler_planilha(path: Path) -> list[dict]:
+    if _eh_sped(path):
+        return ler_sped(path)
     linhas = _linhas_planilha(path)
     mapa, ini = {}, 0
     for i, r in enumerate(linhas[:15]):
