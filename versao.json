@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.7",
+  "versao": "1.9.8",
   "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-1.9.7.zip",
-  "sha256": "c21d20432c7b75c6e640a7dbb406050bd3ac5836ef15c0f3e5a3cdd511699fb3",
+  "pacote": "atualizacoes/sistema-1.9.8.zip",
+  "sha256": "6da6dbdf04d5789263951da0eb520ad769cec16ce995e33b56400d34b40129c9",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Consulta de NCM aceita o SPED Fiscal ou Contribuições (.txt): analisa o cadastro de produtos do cliente (registro 0200)"
+    "Consulta de NCM pelo SPED: usa todos os itens do cadastro (0200), de qualquer tipo"
   ]
 }

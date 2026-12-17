@@ -90,7 +90,7 @@ def _linhas_planilha(path: Path) -> list[list]:
 
 def ler_sped(path: Path) -> list[dict]:
     """Cadastro de produtos (registro 0200) do SPED Fiscal ou do SPED Contribuições: código, descrição e NCM do
-    próprio cliente. Ficam de fora uso e consumo (07), ativo imobilizado (08) e serviços (09), que não são vendidos."""
+    próprio cliente. Lê todos os itens do cadastro, de qualquer tipo (revenda, uso e consumo, ativo, serviço...)."""
     from ..parsers.sped_common import campo, iter_registros
     cnpj = nome = ""
     out = []
@@ -103,8 +103,6 @@ def ler_sped(path: Path) -> list[dict]:
                     nome, cnpj = campo(f, i_nome), so_digitos(campo(f, i_cnpj))
                     break
         elif reg == "0200":
-            if campo(f, 7) in ("07", "08", "09"):
-                continue
             ncm = so_digitos(campo(f, 8))
             desc = campo(f, 3).strip()
             if not ncm and not desc:

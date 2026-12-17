@@ -194,4 +194,4 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 - Regra de entrada da porta 8765 passa a valer em qualquer perfil de rede, restrita a `-RemoteAddress LocalSubnet` (caso real: servidor com a rede marcada como Pública, outros computadores com página de erro). Remove também regras de BLOQUEIO de entrada do pythonw.exe do programa, criadas quando alguém cancela o aviso do Windows.
 
 ## 1.9.7 — Consulta de NCM pelo SPED
-- `consulta_lote.ler_sped`: .txt que começa com |0000| é lido como SPED (Fiscal ou Contribuições): produtos do 0200 (código, descrição, NCM), sem 07/08/09; emitente = CNPJ do 0000. Para no início do bloco C/A. CSV ilegível agora dá mensagem em português.
+- `consulta_lote.ler_sped`: .txt que começa com |0000| é lido como SPED (Fiscal ou Contribuições): produtos do 0200 (código, descrição, NCM), todos os tipos de item (1.9.8); emitente = CNPJ do 0000. Para no início do bloco C/A. CSV ilegível agora dá mensagem em português.
