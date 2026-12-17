@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config, db, updater
-from .engine import consulta_lote, consulta_ncm
+from .engine import catalogo, consulta_lote, consulta_ncm
 from .engine.runner import executar_analise, gerar_cadastro, recalcular
 from .importador import importar
 from .reports.relatorios import gerar_excel, gerar_excel_cadastro, gerar_pdf
@@ -534,7 +534,42 @@ def ncm_tabela():
 
 @app.get("/api/ncm/buscar")
 def ncm_buscar(q: str):
-    return consulta_ncm.tabela().buscar(q, sinonimos=carregar().sinonimos_ncm)
+    t = consulta_ncm.tabela()
+    do_catalogo = []
+    if not q.replace(".", "").replace(" ", "").isdigit():
+        for x in catalogo.buscar(q):
+            if t.ncm_vigente(x["ncm"], __import__("datetime").date.today().isoformat()):
+                do_catalogo.append({"ncm": x["ncm"], "descricao": consulta_ncm._limpa(t.ncm[x["ncm"]][0]),
+                                    "produto": x["descricao"], "catalogo": True,
+                                    "caminho": " > ".join(c["descricao"][:60] for c in t.caminho(x["ncm"])[:-1])})
+    vistos = {x["ncm"] for x in do_catalogo}
+    return do_catalogo + [x for x in t.buscar(q, sinonimos=carregar().sinonimos_ncm) if x["ncm"] not in vistos]
+
+
+class SalvarCatalogo(BaseModel):
+    lote: str
+    indices: list[int] | None = None
+
+
+@app.post("/api/ncm/catalogo/salvar")
+def ncm_catalogo_salvar(body: SalvarCatalogo):
+    return {"salvos": catalogo.salvar_lote(body.lote, body.indices)}
+
+
+@app.post("/api/ncm/catalogo/descartar")
+def ncm_catalogo_descartar(body: SalvarCatalogo):
+    return {"salvos": catalogo.salvar_lote(body.lote, [])}
+
+
+@app.get("/api/ncm/catalogo")
+def ncm_catalogo(q: str = "", pagina: int = 1):
+    return catalogo.listar(q, pagina)
+
+
+@app.delete("/api/ncm/catalogo/{item_id}")
+def ncm_catalogo_excluir(item_id: int):
+    catalogo.excluir(item_id)
+    return {"ok": True}
 
 
 @app.get("/api/ncm/consulta")

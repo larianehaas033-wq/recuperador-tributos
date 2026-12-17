@@ -95,8 +95,9 @@ function UmProduto({ tabela }) {
             <button key={x.ncm} onClick={() => { setNcm(x.ncm); consultar(x.ncm) }} title={x.caminho}
               className="block w-full border-b border-line px-4 py-2 text-left hover:bg-navy-50">
               <span className="num font-semibold text-navy">{fmtNcm(x.ncm)}</span>
-              <span className="ml-3 text-sm">{x.descricao}</span>
-              <div className="text-xs text-muted">{x.caminho}</div>
+              <span className="ml-3 text-sm">{x.catalogo ? x.produto : x.descricao}</span>
+              {x.catalogo && <span className="chip ml-2 bg-gold-100 text-navy">Catálogo</span>}
+              <div className="text-xs text-muted">{x.catalogo ? `${x.descricao} · ` : ''}{x.caminho}</div>
             </button>
           ))}
         </div>
@@ -148,7 +149,100 @@ function UmProduto({ tabela }) {
   )
 }
 
-function VariosProdutos() {
+function CartaoCatalogo({ cat, aoSalvar }) {
+  const [escolher, setEscolher] = useState(false)
+  const [marcados, setMarcados] = useState(() => new Set(cat.amostra.map((_, i) => i)))
+  const [feito, setFeito] = useState(null)
+  const [sempre, setSempre] = useState(false)
+  if (cat.salvos_auto) return <Aviso tipo="ok">{cat.salvos_auto} produtos novos foram salvos no catálogo automaticamente.</Aviso>
+  if (!cat.novos || !cat.lote) return null
+  if (feito != null) return <Aviso tipo="ok">{feito ? `${feito} produtos salvos no catálogo.` : 'Nenhum produto salvo.'}</Aviso>
+  const salvar = async (indices) => {
+    if (sempre) await api.post('/api/configuracoes', { catalogo_automatico: true })
+    const r = await api.post('/api/ncm/catalogo/salvar', { lote: cat.lote, indices })
+    setFeito(r.salvos); aoSalvar?.()
+  }
+  const descartar = async () => { await api.post('/api/ncm/catalogo/descartar', { lote: cat.lote }); setFeito(0) }
+  return (
+    <div className="rounded-md border border-gold bg-gold-100/40 p-4 text-sm">
+      <div className="font-semibold text-navy">{cat.novos} produtos novos que o catálogo ainda não tem</div>
+      <p className="mt-1 text-muted">Salvos, eles passam a ser achados pelo nome na busca e preenchem o NCM de planilhas que só têm a descrição. Ficam só neste computador.</p>
+      {escolher && (
+        <div className="mt-3 max-h-72 overflow-y-auto rounded border border-line bg-white">
+          {cat.amostra.map((x, i) => (
+            <label key={i} className="flex cursor-pointer items-center gap-3 border-b border-line px-3 py-1.5 hover:bg-navy-50">
+              <input type="checkbox" className="accent-navy" checked={marcados.has(i)}
+                onChange={() => setMarcados((m) => { const n = new Set(m); n.has(i) ? n.delete(i) : n.add(i); return n })} />
+              <span className="num w-24 text-muted">{fmtNcm(x.ncm)}</span>
+              <span className="flex-1">{x.descricao}</span>
+              <span className="text-xs text-muted">{x.codigo}</span>
+            </label>
+          ))}
+          {cat.novos > cat.amostra.length && <div className="px-3 py-2 text-xs text-muted">Mostrando {cat.amostra.length} de {cat.novos}. "Salvar todos" grava todos.</div>}
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button className="btn-primary" onClick={() => salvar(null)}>Salvar todos</button>
+        {escolher
+          ? <button className="btn-ghost" onClick={() => salvar([...marcados])}>Salvar os marcados ({marcados.size})</button>
+          : <button className="btn-ghost" onClick={() => setEscolher(true)}>Escolher quais</button>}
+        <button className="btn-ghost" onClick={descartar}>Não salvar</button>
+        <label className="ml-2 flex items-center gap-2 text-xs text-muted">
+          <input type="checkbox" className="accent-navy" checked={sempre} onChange={(e) => setSempre(e.target.checked)} />
+          Daqui em diante, salvar sempre sem perguntar
+        </label>
+      </div>
+    </div>
+  )
+}
+
+function Catalogo({ versao }) {
+  const [q, setQ] = useState('')
+  const [dados, setDados] = useState(null)
+  const [auto, setAuto] = useState(false)
+  const carregar = (busca = q) => api.get(`/api/ncm/catalogo?q=${encodeURIComponent(busca)}`).then(setDados).catch(() => {})
+  useEffect(() => { carregar(''); api.get('/api/configuracoes').then((c) => setAuto(!!c.catalogo_automatico)).catch(() => {}) }, [versao])
+  const mudarAuto = async (v) => { setAuto(v); await api.post('/api/configuracoes', { catalogo_automatico: v }) }
+  const excluir = async (id) => { await api.del(`/api/ncm/catalogo/${id}`); carregar() }
+  return (
+    <div className="card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="font-semibold text-navy">Catálogo de produtos {dados && <span className="font-normal text-muted">({dados.total.toLocaleString('pt-BR')})</span>}</div>
+          <div className="text-xs text-muted">Produtos aprendidos das planilhas e XMLs consultados. A busca por nome usa este catálogo primeiro.</div>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="h-4 w-4 accent-navy" checked={auto} onChange={(e) => mudarAuto(e.target.checked)} />
+          Salvar produtos novos automaticamente
+        </label>
+      </div>
+      <div className="mt-3 flex gap-2">
+        <input className="input" placeholder="Procurar no catálogo (descrição, NCM ou código)" value={q}
+          onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && carregar()} />
+        <button className="btn-ghost" onClick={() => carregar()}>Procurar</button>
+      </div>
+      {dados?.linhas?.length > 0 && (
+        <div className="mt-3 max-h-80 overflow-y-auto rounded-md border border-line">
+          <table className="w-full">
+            <thead className="bg-navy-50"><tr><th className="th">Descrição</th><th className="th">NCM</th><th className="th">Código</th><th className="th">Origem</th><th className="th"></th></tr></thead>
+            <tbody>
+              {dados.linhas.map((x) => (
+                <tr key={x.id}>
+                  <td className="td">{x.descricao}</td><td className="td num">{fmtNcm(x.ncm)}</td>
+                  <td className="td num text-muted">{x.codigo}</td><td className="td text-xs text-muted">{x.origem}</td>
+                  <td className="td text-right"><button className="text-xs text-bad hover:underline" onClick={() => excluir(x.id)}>Excluir</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {dados && dados.total === 0 && <div className="mt-3 text-sm text-muted">Catálogo vazio. Ele se forma quando você consulta planilhas ou XMLs em "Vários produtos".</div>}
+    </div>
+  )
+}
+
+function VariosProdutos({ aoSalvar }) {
   const [job, setJob] = useState(null)
   const [res, setRes] = useState(null)
   const [erro, setErro] = useState(null)
@@ -192,7 +286,7 @@ function VariosProdutos() {
         className={`flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-10 text-center ${arrastando ? 'border-gold bg-gold-100/40' : 'border-line'}`}>
         <Icon name="importar" className="h-7 w-7 text-navy-600" />
         <div className="mt-2 font-semibold text-navy">Arraste a planilha de produtos ou os XMLs</div>
-        <div className="mt-1 max-w-xl text-sm text-muted">Planilha (.xlsx ou .csv) com a coluna NCM, e se tiver, código, descrição e valor (calcula a CBS e o IBS de 2027). Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota.</div>
+        <div className="mt-1 max-w-xl text-sm text-muted">Planilha (.xlsx ou .csv) com a coluna NCM, e se tiver, código, descrição e valor (calcula a CBS e o IBS de 2027). Sem a coluna NCM, o programa usa o NCM dos produtos que já estão no catálogo. Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota.</div>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <button className="btn-primary" disabled={!!job} onClick={() => escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
           <button className="btn-ghost" disabled={!!job} onClick={() => escolher('pasta')}><Icon name="pasta" />Escolher pasta de XMLs</button>
@@ -204,6 +298,8 @@ function VariosProdutos() {
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
         {res && (
           <>
+            {res.catalogo && <CartaoCatalogo key={res.arquivo + (res.catalogo.lote || '')} cat={res.catalogo} aoSalvar={aoSalvar} />}
+            {res.catalogo?.ncm_do_catalogo > 0 && <Aviso tipo="ok">{res.catalogo.ncm_do_catalogo} produtos sem NCM na planilha tiveram o NCM preenchido pelo catálogo.</Aviso>}
             <div className="grid gap-3 md:grid-cols-4">
               <Kpi rotulo="Produtos" valor={res.produtos.toLocaleString('pt-BR')} detalhe={res.notas ? `${res.notas} notas, ${res.itens} itens` : `${res.itens} linhas`} />
               <Kpi rotulo="Certo" valor={res.por_situacao['Certo'] || 0} />
@@ -211,7 +307,7 @@ function VariosProdutos() {
               {res.diferenca_total != null
                 ? <Kpi rotulo="Diferença de IBS/CBS (correto − nota)" tom={res.diferenca_total < 0 ? 'verificar' : 'risco'} valor={brl(res.diferenca_total)} detalhe={`${res.divergentes} itens com diferença`} destaque />
                 : res.total_referencia != null
-                  ? <Kpi rotulo={`CBS + IBS em ${res.ano_referencia}`} valor={brl(res.total_referencia)} detalhe={res.aliquotas.map((a) => `${a.tributo} ${String(a.valor).replace('.', ',')}%`).join(' · ')} destaque />
+                  ? <Kpi rotulo={`CBS + IBS em ${res.ano_referencia}`} valor={brl(res.total_referencia)} detalhe={res.aliquotas.map((a) => `${{ CBS: 'CBS', IBSUF: 'IBS UF', IBSMun: 'IBS Mun.' }[a.tributo]} ${String(a.valor).replace('.', ',')}%`).join(' · ')} destaque />
                   : <Kpi rotulo="NCM inválido" tom="risco" valor={res.por_situacao['NCM inválido'] || 0} />}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -233,7 +329,7 @@ function VariosProdutos() {
                     <tr key={i}>
                       <td className="td num">{l.codigo}</td>
                       <td className="td">{l.descricao}</td>
-                      <td className="td num">{fmtNcm(l.ncm)}</td>
+                      <td className="td num">{fmtNcm(l.ncm)}{l.ncm_catalogo && <div className="text-[10px] text-muted">do catálogo</div>}</td>
                       <td className="td"><span className={`chip ${SIT_TXT[l.situacao]}`}>{l.situacao}</span></td>
                       <td className="td num font-semibold">{l.cclasstrib || '—'}</td>
                       <td className="td text-xs">{l.reducao == null ? '' : red({ reducao_cbs: l.reducao })}</td>
@@ -254,6 +350,7 @@ function VariosProdutos() {
 
 export default function ConsultaNcm() {
   const [tabela, setTabela] = useState(null)
+  const [versaoCat, setVersaoCat] = useState(0)
   useEffect(() => { api.get('/api/ncm/tabela').then(setTabela).catch(() => {}) }, [])
   return (
     <>
@@ -262,7 +359,8 @@ export default function ConsultaNcm() {
       </Titulo>
       <div className="space-y-6">
         <UmProduto tabela={tabela} />
-        <VariosProdutos />
+        <VariosProdutos aoSalvar={() => setVersaoCat((v) => v + 1)} />
+        <Catalogo versao={versaoCat} />
       </div>
     </>
   )

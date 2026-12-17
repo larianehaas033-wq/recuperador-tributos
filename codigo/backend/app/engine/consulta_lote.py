@@ -16,6 +16,7 @@ from pathlib import Path
 from .. import config
 from ..parsers.nfe_xml import _strip_ns, iter_xml_sources
 from ..rules.loader import carregar
+from . import catalogo
 from .comum import norm
 from .consulta_ncm import arred2, calcular, consultar, so_digitos, tabela
 
@@ -87,17 +88,18 @@ def ler_planilha(path: Path) -> list[dict]:
     mapa, ini = {}, 0
     for i, r in enumerate(linhas[:15]):
         m = _mapear(r)
-        if "ncm" in m:
+        if "ncm" in m or ("descricao" in m and len(m) >= 2):   # sem NCM: o catálogo pode preencher
             mapa, ini = m, i + 1
             break
-    if "ncm" not in mapa:  # sem cabeçalho: a coluna com mais códigos de 8 dígitos é o NCM
+    if not mapa:  # sem cabeçalho: a coluna com mais códigos de 8 dígitos é o NCM
         cont = Counter()
         for r in linhas[:200]:
             for j, v in enumerate(r):
                 if len(so_digitos(v)) == 8 and str(v).replace(".", "").strip().isdigit():
                     cont[j] += 1
         if not cont:
-            raise ValueError(f"{path.name}: não achei a coluna de NCM. Ponha um cabeçalho \"NCM\" na planilha.")
+            raise ValueError(f"{path.name}: não achei a coluna de NCM nem a de descrição. Ponha os cabeçalhos "
+                             "\"NCM\" e \"Descrição\" na planilha.")
         mapa = {"ncm": cont.most_common(1)[0][0]}
         textos = Counter(j for r in linhas[:200] for j, v in enumerate(r)
                          if isinstance(v, str) and len(v) > 8 and not so_digitos(v) == v.strip())
@@ -165,6 +167,13 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
     if not itens:
         raise ValueError("Nenhum produto encontrado. Mande uma planilha com a coluna NCM ou os XMLs das notas.")
 
+    # produto sem NCM na planilha: usa o NCM já catalogado para a mesma descrição (ou o mesmo código)
+    for it in itens:
+        if not it["ncm"] and it["descricao"]:
+            achado = catalogo.ncm_de(it["descricao"], it.get("codigo", ""))
+            if achado:
+                it["ncm"], it["ncm_catalogo"] = achado, True
+
     hoje = date.today().isoformat()
     # ano de referência: 2027 enquanto 2026 não acabou (a CBS passa a ser cobrada em 2027)
     ref = data_ref or (hoje if hoje >= "2027-01-01" else "2027-01-01")
@@ -192,7 +201,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
                                    "emitente": it.get("nome_emitente", ""), "usados": Counter(), "itens": 0,
                                    "base": Decimal(0), "nota": Decimal(0), "calc_nota": Decimal(0),
                                    "calc_certo": Decimal(0), "sem_grupo": 0, "valor": it.get("valor"),
-                                   "ref_base": Decimal(0), "ref_cbs": Decimal(0), "ref_ibs": Decimal(0), "ref_ok": False}
+                                   "ref_base": Decimal(0), "ref_cbs": Decimal(0), "ref_ibs": Decimal(0), "ref_ok": False,
+                                   "ncm_catalogo": it.get("ncm_catalogo", False), "origem": it.get("origem", "")}
         p["itens"] += 1
         # projeção no ano de referência com o cClassTrib correto (planilha com valor ou base da nota)
         base_ref = it.get("vbc") if it.get("vbc") is not None else it.get("valor")
@@ -232,6 +242,18 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
             divergentes.append({**it, "cclasstrib_certo": cod_certo or "", "declarado": declarado,
                                 "calc_nota": calc_nota, "calc_certo": calc_certo, "dif_calc": dif_calc,
                                 "dif_cad": dif_cad})
+    # produtos novos (descrição + NCM válido que o catálogo ainda não tem)
+    cand = {}
+    for p in produtos.values():
+        if p["descricao"] and p["r"]["ncm_valido"] and not p["ncm_catalogo"]:
+            cand.setdefault((catalogo.chave(p["descricao"]), p["ncm"]), p)
+    ja = catalogo.existentes(set(cand))
+    novos = [{"codigo": p["codigo"], "descricao": p["descricao"], "ncm": p["ncm"],
+              "cclasstrib": (p["r"]["sugestao"] or {}).get("cclasstrib", ""), "origem": p["origem"],
+              "empresa": p["emitente"]} for k, p in cand.items() if k not in ja]
+    from ..updater import configuracoes
+    salvos_auto = catalogo.salvar(novos) if (novos and configuracoes().get("catalogo_automatico")) else 0
+    lote_cat = catalogo.guardar_pendentes(novos) if (novos and not salvos_auto) else None
     progress("Montando a planilha", 0.92)
     linhas = sorted(produtos.values(), key=lambda p: (_ordem(p["r"]["situacao"]), p["ncm"], p["descricao"]))
     tem_xml = bool(xmls)
@@ -245,6 +267,9 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None) -> 
         "linhas": [_linha_json(p) for p in linhas[:300]],
         "diferenca_total": float(sum(p["calc_certo"] - p["nota"] for p in linhas)) if tem_xml else None,
         "ano_referencia": ref[:4], "aliquotas": t.aliquotas_do_ano(ref),
+        "catalogo": {"novos": len(novos), "salvos_auto": salvos_auto, "lote": lote_cat,
+                     "amostra": novos[:500],
+                     "ncm_do_catalogo": sum(1 for p in linhas if p["ncm_catalogo"])},
         "total_referencia": float(sum(p["ref_cbs"] + p["ref_ibs"] for p in linhas))
         if any(p["ref_ok"] for p in linhas) else None,
     }
@@ -267,6 +292,7 @@ def _linha_json(p):
     r, s = p["r"], p["r"]["sugestao"] or {}
     usado = p["usados"].most_common(1)[0][0] if p["usados"] else ""
     return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
+            "ncm_catalogo": p["ncm_catalogo"],
             "cclasstrib": s.get("cclasstrib", ""), "cst": s.get("cst", ""), "reducao": s.get("reducao_cbs"),
             "usado": usado, "confere": (not usado) or usado == s.get("cclasstrib"), "conferir": r["conferir"]}
 
@@ -391,7 +417,7 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Pat
         linha = [p["codigo"], p["descricao"], _fmt_ncm(r["ncm"]), r["ncm_descricao"], SITUACAO[r["situacao"]],
                  s.get("cclasstrib", ""), s.get("cst", ""), s.get("descricao", ""), s.get("reducao_cbs"),
                  s.get("reducao_ibs"), s.get("aliquota_cbs"), s.get("aliquota_ibs_uf"), s.get("aliquota_ibs_mun"),
-                 r["conferir"], alt, op, (is_["observacao"] if is_ else ""),
+                 ("NCM preenchido pelo catálogo de produtos. " if p["ncm_catalogo"] else "") + r["conferir"], alt, op, (is_["observacao"] if is_ else ""),
                  (s["fundamento"] if s.get("fundamento", "").startswith("LC") else f"LC 214/2025, {s['fundamento']}")
                  if s.get("fundamento") else ""]
         if tem_ref:

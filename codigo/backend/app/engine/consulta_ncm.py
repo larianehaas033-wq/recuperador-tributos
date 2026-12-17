@@ -399,7 +399,8 @@ def consultar(ncm: str, descricao: str = "", data: str | None = None, base_regra
         res["ncm_descricao"] = _limpa(t.ncm[ncm][0])
     if not res["ncm_valido"]:
         res["situacao"] = "NCM_INVALIDO"
-        res["conferir"] = ("NCM com 8 dígitos obrigatório." if len(ncm) != 8 else
+        res["conferir"] = ("Produto sem NCM, e a descrição não está no catálogo de produtos." if not ncm else
+                           "NCM com 8 dígitos obrigatório." if len(ncm) != 8 else
                            "NCM não existe ou não está vigente na data. Corrija o NCM antes de definir o cClassTrib.")
         return res
 

@@ -141,3 +141,7 @@ Tela "Consulta de NCM": tributação de IBS, CBS e Imposto Seletivo de qualquer 
 - 1.5.1: alíquotas de 2027 que a base da Calculadora ainda não traz entram pelo complemento de `build/tabela_rfb.py`
   (CBS 10,4% = 10,5% da Resolução do Senado nº 61/2026 − 0,1 ponto do art. 347 da LC 214; IBS 0,05% + 0,05%,
   art. 344). Quando a base oficial trouxer o ano, vale a da base. A tela e o lote usam 2027 como ano de referência.
+- 1.5.3: catálogo de produtos (`engine/catalogo.py`, tabela `catalogo_produtos`). As planilhas e XMLs da consulta em
+  lote trazem descrições reais; os produtos novos (descrição + NCM válido) são oferecidos para salvar (todos,
+  escolhidos ou nenhum) ou salvos sozinhos se a opção "salvar automaticamente" estiver ligada. A busca por nome usa
+  o catálogo primeiro, e planilhas sem NCM recebem o NCM do catálogo (descrição exata ou mesmo código).

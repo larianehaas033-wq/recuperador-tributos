@@ -271,3 +271,20 @@ CREATE TABLE IF NOT EXISTS fontes_monitoradas (
     alterado_em   TEXT,
     pendente_revisao INTEGER DEFAULT 0
 );
+
+-- Catálogo de produtos aprendido das planilhas e XMLs da Consulta de NCM (busca por nome do produto)
+CREATE TABLE IF NOT EXISTS catalogo_produtos (
+    id            INTEGER PRIMARY KEY,
+    codigo        TEXT,
+    descricao     TEXT NOT NULL,
+    desc_norm     TEXT NOT NULL,
+    ncm           TEXT NOT NULL,
+    cclasstrib    TEXT,
+    origem        TEXT,
+    empresa       TEXT,
+    criado_em     TEXT DEFAULT CURRENT_TIMESTAMP,
+    vezes         INTEGER DEFAULT 1,
+    UNIQUE (desc_norm, ncm)
+);
+CREATE INDEX IF NOT EXISTS ix_catalogo_ncm ON catalogo_produtos (ncm);
+CREATE INDEX IF NOT EXISTS ix_catalogo_codigo ON catalogo_produtos (codigo);

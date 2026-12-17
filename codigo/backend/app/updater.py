@@ -46,7 +46,8 @@ def configuracoes() -> dict:
 
 def salvar_configuracoes(dados: dict) -> dict:
     atual = configuracoes()
-    atual.update({k: v for k, v in dados.items() if k in ("url_regras", "atualizacao_automatica")})
+    atual.update({k: v for k, v in dados.items() if k in ("url_regras", "atualizacao_automatica",
+                                                          "catalogo_automatico")})
     config.SETTINGS_PATH.write_text(json.dumps(atual, ensure_ascii=False, indent=2), encoding="utf-8")
     return atual
 
