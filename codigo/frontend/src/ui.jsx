@@ -155,3 +155,32 @@ export function TabelaRolavel({ children, className = '' }) {
     </div>
   )
 }
+
+// Balão de ajuda: ícone "i" que mostra uma explicação curta ao passar o mouse ou ao tocar.
+export function Ajuda({ children, lado = 'esquerda' }) {
+  const [aberto, setAberto] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!aberto) return undefined
+    const fora = (e) => { if (ref.current && !ref.current.contains(e.target)) setAberto(false) }
+    document.addEventListener('mousedown', fora)
+    document.addEventListener('touchstart', fora)
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('touchstart', fora) }
+  }, [aberto])
+  return (
+    <span ref={ref} className="relative ml-1 inline-flex align-middle" onMouseEnter={() => setAberto(true)} onMouseLeave={() => setAberto(false)}>
+      <span role="button" tabIndex={0} aria-label="O que é isto?"
+        className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-navy/40 text-[10px] font-bold leading-none text-navy/70 hover:bg-navy hover:text-white"
+        onClick={(e) => { e.stopPropagation(); e.preventDefault(); setAberto(!aberto) }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setAberto(!aberto) } }}
+        onFocus={() => setAberto(true)} onBlur={() => setAberto(false)}>i</span>
+      {aberto && (
+        <span role="tooltip" onClick={(e) => e.stopPropagation()}
+          className={`absolute top-6 z-50 w-72 whitespace-normal rounded-lg bg-navy px-3 py-2 text-left text-xs font-normal leading-snug text-white shadow-lg ${lado === 'direita' ? 'right-0' : 'left-0'}`}>
+          <span className={`absolute -top-1 h-2 w-2 rotate-45 bg-navy ${lado === 'direita' ? 'right-1.5' : 'left-1.5'}`} />
+          {children}
+        </span>
+      )}
+    </span>
+  )
+}

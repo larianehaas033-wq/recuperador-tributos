@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { api, brl, cnpj, competencia } from '../api'
-import { Aviso, Icon, Kpi, TabelaRolavel, Titulo } from '../ui'
+import { Ajuda, Aviso, Icon, Kpi, TabelaRolavel, Titulo } from '../ui'
 import { ArquivoGerado, baixar } from './Analise'
 import { QuadroValidacao } from './ValidarSped'
 
@@ -9,6 +9,45 @@ const POR_PAGINA = 100
 
 const dataBR = (d) => (d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : d || '')
 const valor = (v) => (typeof v === 'number' ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : (v ?? '—'))
+
+// Textos dos balões de ajuda da conferência dos totais (linguagem simples).
+const AJUDA_TITULO = {
+  saidas: 'Notas que o cliente emitiu (vendas, devoluções, remessas). Aqui o SPED tem de bater com o SEFAZ: qualquer diferença é erro do SPED.',
+  entradas: 'Notas que o cliente recebeu de fornecedores. Nem sempre batem no mês, porque a nota entra no SPED no mês em que a mercadoria chegou. As linhas abaixo mostram de onde vem cada diferença.',
+}
+const AJUDA_FONTE = {
+  SEFAZ: 'O que existe no SEFAZ: as notas autorizadas no mês, lidas dos XMLs ou da planilha que você importou. Quando aparece "não importado", não há com o que comparar e o sistema só mostra o SPED.',
+  SPED: 'O que o arquivo SPED do cliente declarou no mês.',
+  'Diferença (SPED − SEFAZ)': 'SPED menos SEFAZ. Negativo: falta no SPED. Positivo: o SPED tem a mais. Zero: bate.',
+}
+const AJUDA_GRUPO = {
+  divergente: {
+    saidas: 'A nota está no SPED e no SEFAZ, mas com valores diferentes. Vale o que está na nota. ICMS positivo: o SPED debitou a mais. Negativo: debitou a menos. Clique para ver nota a nota.',
+    entradas: 'A nota está no SPED e no SEFAZ, mas com valores diferentes. Vale o que está na nota. ICMS positivo: o cliente tomou crédito acima do destacado na nota, o que dá malha. Negativo: tomou crédito a menos. Clique para ver nota a nota.',
+  },
+  nao_lancada: {
+    saidas: 'Notas que o cliente emitiu e que não estão em nenhum SPED. É imposto que deixou de ser declarado: precisam ser lançadas.',
+    entradas: 'Notas que fornecedores emitiram para o cliente e que não estão em nenhum SPED. Se a mercadoria chegou no mês, lance (é crédito do cliente). Se chegou no mês seguinte, ela entra no SPED do mês seguinte. Se o cliente não reconhece a compra, manifeste o desconhecimento no SEFAZ.',
+  },
+  outro_mes: {
+    saidas: 'Notas emitidas neste mês, mas lançadas no SPED de outro mês. Na saída, a nota tem de ir no mês em que foi emitida.',
+    entradas: 'Notas emitidas neste mês e lançadas no SPED de outro mês (a mercadoria chegou depois). É normal: a entrada vale pela data de chegada.',
+  },
+  emitida_antes: {
+    saidas: 'Notas emitidas em outro mês, mas lançadas neste. Na saída, a nota tem de ir no mês em que foi emitida.',
+    entradas: 'Notas emitidas em meses anteriores que chegaram neste mês. É normal: a entrada vale pela data de chegada. Só aparecem aqui para fechar a conta.',
+  },
+  sem_sefaz: {
+    saidas: 'Estão no SPED, mas não aparecem nos XMLs ou na planilha do SEFAZ. Confira se o download do SEFAZ está completo, se a nota foi cancelada ou denegada, ou se a chave está errada.',
+    entradas: 'Estão no SPED, mas não aparecem nos XMLs ou na planilha do SEFAZ. Confira se o download do SEFAZ está completo, se a nota foi cancelada, ou se a chave foi digitada errada.',
+  },
+}
+const AJUDA_ICMS = {
+  'Débitos (documentos)': 'ICMS das vendas do mês. Negativo: o SPED debitou menos do que as notas mostram (falta imposto). Positivo: debitou a mais.',
+  'Créditos (documentos)': 'ICMS das compras que o cliente abateu. Positivo: crédito acima do destacado nas notas, o que dá malha. Negativo: crédito que o cliente deixou de aproveitar.',
+  'ICMS a recolher (E110)': 'O imposto a pagar no mês: débitos menos créditos, mais ou menos os ajustes. Negativo: pelo SPED, o cliente vai pagar menos do que as notas indicam. É o número que o fisco cobra.',
+  'Saldo credor a transportar': 'Crédito que sobra para o mês seguinte quando os créditos passam os débitos.',
+}
 
 const num2 = (v) => (v == null ? '—' : (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
@@ -20,7 +59,7 @@ function Totais({ id, mes }) {
   if (!c || !c.saidas) return null
   const Tabela = ({ chave, titulo }) => (
     <div className="mb-4">
-      <div className="mb-1 text-sm font-semibold text-navy">{titulo}</div>
+      <div className="mb-1 text-sm font-semibold text-navy">{titulo}<Ajuda>{AJUDA_TITULO[chave]}</Ajuda></div>
       <table className="w-full text-xs">
         <thead><tr className="bg-navy-50 text-left text-muted">
           <th className="px-3 py-1.5">Modelo</th><th>Fonte</th><th className="text-right">Notas</th><th className="text-right">Valor</th>
@@ -29,13 +68,14 @@ function Totais({ id, mes }) {
         <tbody>
           {c[chave].linhas.map((l) => [['SEFAZ', l.sefaz], ['SPED', l.sped], ['Diferença (SPED − SEFAZ)', l.dif]].map(([f, t], i) => (
             <tr key={l.modelo + f} className={`${i === 0 ? 'border-t border-line' : ''} ${f.startsWith('Diferença') ? 'font-semibold' : ''}`}>
-              <td className="px-3 py-1">{i === 0 ? l.modelo : ''}</td><td>{f}</td>
+              <td className="px-3 py-1">{i === 0 ? l.modelo : ''}</td><td>{f}<Ajuda>{AJUDA_FONTE[f]}</Ajuda></td>
               {t ? <>
                 <td className="num text-right">{t.n}</td><td className="num text-right">{num2(t.vl)}</td><td className="num text-right">{num2(t.bc)}</td>
                 <td className="num text-right">{num2(t.icms)}</td><td className="num text-right">{num2(t.st)}</td>
               </> : <td colSpan={5} className="text-muted">{f === 'SEFAZ' ? 'XML/planilha do SEFAZ não importado' : ''}</td>}
               <td className="pl-4">{i === 1 && l.bate === true && <span className="chip bg-green-50 text-ok">Bate</span>}
-                {i === 1 && l.bate === false && <span className={`chip ${chave === 'saidas' ? 'bg-red-50 text-bad' : 'bg-amber-50 text-warn'}`}>{chave === 'saidas' ? 'Não bate' : 'Diferença explicada abaixo'}</span>}</td>
+                {i === 1 && l.bate === false && <span className={`chip ${chave === 'saidas' ? 'bg-red-50 text-bad' : 'bg-amber-50 text-warn'}`}>{chave === 'saidas' ? 'Não bate' : 'Diferença explicada abaixo'}</span>}
+                {i === 1 && l.bate === false && <Ajuda lado="direita">{chave === 'saidas' ? 'O SPED não bate com o SEFAZ nas saídas. As linhas abaixo mostram quais notas causam a diferença.' : 'Nas entradas a diferença é esperada. As linhas abaixo somam exatamente a diferença e dizem o motivo de cada parte.'}</Ajuda>}</td>
             </tr>
           )))}
         </tbody>
@@ -46,7 +86,7 @@ function Totais({ id, mes }) {
           <div key={k} className="border-b border-line text-xs">
             <button className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-navy-50/60" onClick={() => setAberto(aberto === k ? null : k)}>
               <span className="text-muted">{aberto === k ? '▾' : '▸'}</span>
-              <span className="flex-1">{g.modelo}: {it.titulo}</span>
+              <span className="flex-1">{g.modelo}: {it.titulo}{AJUDA_GRUPO[it.codigo] && <Ajuda>{AJUDA_GRUPO[it.codigo][chave]}</Ajuda>}</span>
               <span className="num w-16 text-right">{it.total.n}</span><span className="num w-28 text-right">{num2(it.total.vl)}</span>
               <span className="num w-24 text-right">ICMS {num2(it.total.icms)}</span>
             </button>
@@ -74,18 +114,18 @@ function Totais({ id, mes }) {
       <Tabela chave="entradas" titulo="Entradas" />
       {a && (
         <div>
-          <div className="mb-1 text-sm font-semibold text-navy">ICMS do mês</div>
+          <div className="mb-1 text-sm font-semibold text-navy">ICMS do mês<Ajuda>Quanto de ICMS o SPED declara e quanto deveria declarar pelas notas do SEFAZ. A última coluna mostra a diferença.</Ajuda></div>
           <table className="w-full max-w-2xl text-xs">
-            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5" /><th className="text-right">No SPED</th><th className="text-right">Esperado pelo SEFAZ</th><th className="pr-3 text-right">Diferença (SPED − SEFAZ)</th></tr></thead>
+            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5" /><th className="text-right">No SPED</th><th className="text-right">Esperado pelo SEFAZ<Ajuda lado="direita">Calculado pelas notas do SEFAZ. Notas sem XML (por exemplo, NFC-e sem planilha importada) entram pelo valor do SPED.</Ajuda></th><th className="pr-3 text-right">Diferença (SPED − SEFAZ)</th></tr></thead>
             <tbody>
               {[['Débitos (documentos)', a.sped.debitos_documentos, a.sefaz.debitos], ['Créditos (documentos)', a.sped.creditos_documentos, a.sefaz.creditos],
                 ['ICMS a recolher (E110)', a.sped.recolher, a.sefaz.recolher], ['Saldo credor a transportar', a.sped.saldo_credor, a.sefaz.saldo_credor]].map(([r, x, y]) => (
-                <tr key={r} className="border-t border-line"><td className="px-3 py-1">{r}</td><td className="num text-right">{num2(x)}</td><td className="num text-right">{num2(y)}</td>
+                <tr key={r} className="border-t border-line"><td className="px-3 py-1">{r}<Ajuda>{AJUDA_ICMS[r]}</Ajuda></td><td className="num text-right">{num2(x)}</td><td className="num text-right">{num2(y)}</td>
                   <td className={`num pr-3 text-right font-semibold ${x != null && y != null && Math.abs(x - y) > 0.05 ? 'text-bad' : ''}`}>{x != null && y != null ? num2(x - y) : '—'}</td></tr>
               ))}
             </tbody>
           </table>
-          <div className="mt-1 text-xs text-muted">Crédito lançado acima do destacado: {brl(a.credito_acima_destacado)} · débito de saídas autorizadas e não lançadas: {brl(a.debito_saidas_nao_lancadas)} · sem XML do SEFAZ (vale o SPED): débitos {brl(a.sem_xml.debitos)}, créditos {brl(a.sem_xml.creditos)}</div>
+          <div className="mt-1 text-xs text-muted"><Ajuda>De onde vem a diferença do ICMS. Crédito acima do destacado: crédito que o SPED tomou a mais que as notas. Débito de saídas não lançadas: imposto das vendas que ficaram fora do SPED. Sem XML: valores que o sistema não pôde conferir e aceitou como estão no SPED.</Ajuda> Crédito lançado acima do destacado: {brl(a.credito_acima_destacado)} · débito de saídas autorizadas e não lançadas: {brl(a.debito_saidas_nao_lancadas)} · sem XML do SEFAZ (vale o SPED): débitos {brl(a.sem_xml.debitos)}, créditos {brl(a.sem_xml.creditos)}</div>
         </div>
       )}
     </div>
