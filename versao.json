@@ -1,11 +1,14 @@
 {
-  "versao": "2.1.0",
-  "publicado_em": "2026-12-17",
-  "pacote": "atualizacoes/sistema-2.1.0.zip",
-  "sha256": "015da29597a1cf49005236096fd0884e61010bf7602a179e03046b38f668cad9",
+  "versao": "2.1.1",
+  "publicado_em": "2026-12-21",
+  "pacote": "atualizacoes/sistema-2.1.1.zip",
+  "sha256": "aa0064f87bebd6badda7aa5747ca04f27eee6129faab13c50222b956759ffde1",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Tabelas largas: clique e arraste em qualquer parte da tabela para mover para os lados (além da barra grudada no pé da tela)"
+    "Cruzamento SPED x SEFAZ: EFD ICMS/IPI e EFD-Contribuições contra os XMLs ou a planilha do DF-e, nota a nota e produto a produto (botão na tela da empresa)",
+    "Corrigir SPED pelo SEFAZ: gera a EFD ICMS/IPI com notas e itens iguais aos XMLs, sem assinatura, para importar no sistema contábil, e o relatório do que mudou",
+    "Importe de novo a EFD ICMS/IPI e a planilha do DF-e já importadas: o programa guarda a cópia do SPED e corrige o total das notas da planilha",
+    "Corrigido: botão Abrir cadastro em Excel"
   ]
 }
