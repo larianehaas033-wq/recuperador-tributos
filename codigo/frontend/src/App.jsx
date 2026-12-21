@@ -7,6 +7,7 @@ import Empresa from './pages/Empresa'
 import Analise from './pages/Analise'
 import Cruzamento from './pages/Cruzamento'
 import Comparar from './pages/Comparar'
+import ValidarSped from './pages/ValidarSped'
 import BaseLegal from './pages/BaseLegal'
 import ConsultaNcm from './pages/ConsultaNcm'
 import Precificacao from './pages/Precificacao'
@@ -135,6 +136,7 @@ function Principal({ sessao }) {
     ['importar', 'Importar arquivos', 'importar'],
     ['ncm', 'Consulta de NCM', 'busca'],
     ['comparar', 'Comparar notas', 'arquivo'],
+    ['validar', 'Validar SPED', 'lei'],
     ['preco', 'Precificação', 'preco'],
     ['base', 'Base legal e atualizações', 'lei'],
     ['config', 'Configurações', 'config'],
@@ -151,6 +153,7 @@ function Principal({ sessao }) {
   else if (rota.view === 'ncm') pagina = <ConsultaNcm remoto={remoto} admin={admin} />
   else if (rota.view === 'empresa') pagina = <Empresa id={rota.id} ir={ir} />
   else if (rota.view === 'comparar') pagina = <Comparar />
+  else if (rota.view === 'validar') pagina = <ValidarSped />
   else if (rota.view === 'cruzamento') pagina = <Cruzamento id={rota.id} ir={ir} />
   else if (rota.view === 'analise') pagina = <Analise id={rota.id} ir={ir} status={status} />
   else if (rota.view === 'base') pagina = <BaseLegal status={status} onAtualizar={atualizar} atualizando={atualizando} recarregar={carregarStatus} />

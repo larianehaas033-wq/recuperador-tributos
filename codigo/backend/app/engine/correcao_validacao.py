@@ -1,0 +1,776 @@
+"""Correção automática dos erros apontados pelo pré-validador (validador_sped.py), pelo Guia Prático da EFD ICMS/IPI.
+
+Corrige só o que tem resposta única pela regra ou pelos documentos (XML/planilha do SEFAZ importados):
+- formato de número e de data; quantidade de campos (campos vazios a mais ou a menos no fim); versão do leiaute;
+- cadastros: repetidos iguais saem; o que falta é criado (0150 pelo XML do participante, 0190, 0200 pelos dados
+  do item, 0400, 0450 pelo texto do C110); o que não é usado sai; NCM/CEST/código de barras com ponto ou inválidos;
+  município do participante pelo XML;
+- nota: cancelada só com os campos permitidos e sem filhos; NFC-e sem participante; participante pelo CNPJ da
+  chave; modelo/série/número pela chave; chave que falta pelo XML da própria empresa; data de entrada que falta ou
+  é anterior à emissão; indicadores fora da tabela; itens com número repetido; CFOP de saída numa entrada (espelho);
+  CST em 2 ou 4 dígitos; saída com CST 30/40/41/50/60 com ICMS;
+- somas: C190 refeito pelos C170 (grupos que não mudaram ficam iguais), VL_RED_BC, totais do C100, VL_MERC;
+- apuração: E110 pela diferença dos documentos e pelos E111, saldo e ICMS a recolher; E116 acompanha;
+- contagens: 990, 9900, 9990 e 9999 (sempre por último).
+
+O que não tem resposta única (fator de conversão de unidade, data em outro mês, CNPJ sem nota que mostre o certo,
+nota repetida com conteúdo diferente) fica no relatório como "corrigir no sistema".
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from .validador_sped import (CANC, CAMPOS, DATAS, DOCS_ICMS, NUMERICOS, VERSAO_ANO, campos, chave_ok,
+                             cnpj_ok, cpf_ok, cst_ok, data, documentos, g, ler, municipios, num, validar_linhas)
+
+TOL = 0.011
+CST_ENTRADA_ZERO = ("30", "40", "41", "50", "60")
+
+
+def fv(v: float, dec: int = 2) -> str:
+    return f"{v:.{dec}f}".replace(".", ",")
+
+
+def _s(r: list, n: int, v) -> None:
+    while len(r) < n:
+        r.append("")
+    r[n - 1] = "" if v is None else str(v)
+
+
+class Corretor:
+    def __init__(self, L: list[list[str]], con=None, empresa_id: int | None = None):
+        self.L = L
+        self.con, self.emp = con, empresa_id
+        self.log: list[dict] = []
+        self.pendente: list[dict] = []
+        self.deb0, self.cred0 = self._icms()
+
+    # ------------------------------------------------------------------ registro das mudanças
+    def mudou(self, codigo, r, campo, antes, depois, nota=""):
+        self.log.append(dict(codigo=codigo, registro=r[0] if r else "", campo=campo, antes=str(antes),
+                             depois=str(depois), nota=nota))
+
+    def _icms(self):
+        deb = cred = 0.0
+        for i100, filhos in documentos(self.L):
+            c = self.L[i100]
+            if g(c, 6) in CANC:
+                continue
+            for j in filhos:
+                r = self.L[j]
+                if r is not None and r[0] == "C190":
+                    if g(c, 2) == "1":
+                        deb += num(g(r, 7))
+                    else:
+                        cred += num(g(r, 7))
+        return round(deb, 2), round(cred, 2)
+
+    def _compactar(self):
+        self.L[:] = [r for r in self.L if r is not None]
+
+    # ------------------------------------------------------------------ execução
+    def executar(self) -> list[list[str]]:
+        self._formatos()
+        self._versao()
+        self._cadastros_formato()
+        self._participantes()
+        self._notas()
+        self._compactar()
+        self._cadastros_faltando()
+        self._cadastros_repetidos()
+        self._cadastros_sem_uso()
+        self._compactar()
+        self._apuracao()
+        self._contagens()
+        return self.L
+
+    # ------------------------------------------------------------------ formatos
+    def _formatos(self):
+        for r in self.L:
+            reg = r[0]
+            esp = CAMPOS.get(reg)
+            if esp and len(r) > esp and not any(r[esp:]):
+                self.mudou("CAMPOS_QTD", r, "campos", len(r), esp)
+                del r[esp:]
+            elif esp and len(r) < esp:
+                self.mudou("CAMPOS_QTD", r, "campos", len(r), esp)
+                r.extend([""] * (esp - len(r)))
+            for n in NUMERICOS.get(reg, ()):
+                v = g(r, n)
+                if v and not re.fullmatch(r"\d+(,\d+)?", v):
+                    novo = v.strip().replace(" ", "")
+                    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", novo):
+                        novo = novo.replace(".", "")
+                    elif re.fullmatch(r"\d+\.\d+", novo):
+                        novo = novo.replace(".", ",")
+                    if re.fullmatch(r"\d+(,\d+)?", novo):
+                        self.mudou("FORMATO_NUMERO", r, f"campo {n:02d}", v, novo)
+                        _s(r, n, novo)
+            for n in DATAS.get(reg, ()):
+                v = g(r, n)
+                if v and data(v) is None:
+                    m = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", v) or re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", v)
+                    if m:
+                        a, b, c = m.groups()
+                        novo = f"{a}{b}{c}" if len(a) == 2 else f"{c}{b}{a}"
+                        if data(novo):
+                            self.mudou("FORMATO_DATA", r, f"campo {n:02d}", v, novo)
+                            _s(r, n, novo)
+
+    def _versao(self):
+        z = self.L[0]
+        ini = data(g(z, 4))
+        esp = VERSAO_ANO.get(ini.year) if ini else None
+        if esp and g(z, 2) != esp:
+            self.mudou("0000_VERSAO", z, "COD_VER", g(z, 2), esp)
+            _s(z, 2, esp)
+
+    def _cadastros_formato(self):
+        for r in self.L:
+            if r[0] != "0200":
+                continue
+            ncm, cest, barra = g(r, 8), g(r, 13), g(r, 4)
+            if ncm and not re.fullmatch(r"\d{8}|\d{2}", ncm):
+                d = re.sub(r"\D", "", ncm)
+                if len(d) == 8:
+                    self.mudou("0200_NCM", r, "COD_NCM", ncm, d)
+                    _s(r, 8, d)
+            if cest and not re.fullmatch(r"\d{7}", cest):
+                d = re.sub(r"\D", "", cest)
+                novo = d if len(d) == 7 else ""
+                self.mudou("0200_CEST", r, "CEST", cest, novo or "(vazio)")
+                _s(r, 13, novo)
+            if barra and (not barra.isdigit() or len(barra) not in (8, 12, 13, 14)):
+                self.mudou("0200_COD_BARRA", r, "COD_BARRA", barra, "(vazio)")
+                _s(r, 4, "")
+
+    # ------------------------------------------------------------------ participantes
+    def _xml_part(self, doc: str) -> dict | None:
+        if not self.con or not doc:
+            return None
+        try:
+            p = self.con.execute("SELECT * FROM participantes_xml WHERE cnpj=?", (doc,)).fetchone()
+        except Exception:
+            return None
+        return dict(p) if p else None
+
+    def _participantes(self):
+        mun = municipios()
+        por_cod = {g(r, 2): r for r in self.L if r[0] == "0150"}
+        # CNPJ mostrado pelas chaves das notas de terceiros do participante
+        pelas_chaves = defaultdict(Counter)
+        for i100, _ in documentos(self.L):
+            c = self.L[i100]
+            if g(c, 3) == "1" and chave_ok(g(c, 9)):
+                pelas_chaves[g(c, 4)][g(c, 9)[6:20]] += 1
+        for cod, r in por_cod.items():
+            cnpj, cpf = g(r, 5), g(r, 6)
+            if cnpj and cpf:
+                if cnpj_ok(cnpj) and not cpf_ok(cpf):
+                    self.mudou("0150_CNPJ_E_CPF", r, "CPF", cpf, "(vazio)")
+                    _s(r, 6, "")
+                elif cpf_ok(cpf) and not cnpj_ok(cnpj):
+                    self.mudou("0150_CNPJ_E_CPF", r, "CNPJ", cnpj, "(vazio)")
+                    _s(r, 5, "")
+            cnpj = g(r, 5)
+            if cnpj and not cnpj_ok(cnpj):
+                cand = pelas_chaves.get(cod)
+                if cand and len(cand) == 1 and cnpj_ok(next(iter(cand))):
+                    novo = next(iter(cand))
+                    self.mudou("0150_CNPJ_DV", r, "CNPJ", cnpj, novo)
+                    _s(r, 5, novo)
+                else:
+                    self.pendente.append(dict(codigo="0150_CNPJ_DV", registro="0150", campo="CNPJ", valor=cnpj,
+                                              motivo="Nenhuma nota com chave mostra o CNPJ certo: corrija no cadastro."))
+            if g(r, 4) in ("1058", "01058") and g(r, 8) not in mun:
+                p = self._xml_part(g(r, 5) or g(r, 6))
+                if p and p.get("cod_mun") in mun:
+                    self.mudou("0150_COD_MUN", r, "COD_MUN", g(r, 8) or "(vazio)", p["cod_mun"])
+                    _s(r, 8, p["cod_mun"])
+                else:
+                    self.pendente.append(dict(codigo="0150_COD_MUN", registro="0150", campo="COD_MUN", valor=g(r, 8),
+                                              motivo=f"Participante {cod}: sem XML com o município. Corrija no cadastro."))
+
+    def _cod_part_do_cnpj(self, cnpj: str) -> str | None:
+        if cnpj in self.part_doc:
+            return self.part_doc[cnpj]
+        p = self._xml_part(cnpj)
+        if not p:
+            return None
+        cod = cnpj
+        if any(g(x, 2) == cod for x in self.novos_0150):
+            return cod
+        novo = ["0150", cod, (p.get("nome") or cnpj)[:100], "1058", cnpj if len(cnpj) == 14 else "",
+                cnpj if len(cnpj) == 11 else "", p.get("ie") or "", p.get("cod_mun") or "", "", p.get("endereco") or "",
+                p.get("numero") or "", p.get("complemento") or "", p.get("bairro") or ""]
+        self.novos_0150.append(novo)
+        self.mudou("0150_FALTA", novo, "participante", "não cadastrado", f"{cod} criado pelo XML")
+        return cod
+
+    def _chave_do_xml(self, c) -> str | None:
+        if not self.con or self.emp is None:
+            return None
+        try:
+            r = self.con.execute(
+                "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND modelo=? AND ltrim(numero,'0')=? "
+                "AND ltrim(coalesce(serie,''),'0')=? AND ind_emit='0'",
+                (self.emp, g(c, 5), g(c, 8).lstrip("0"), g(c, 7).lstrip("0"))).fetchall()
+        except Exception:
+            return None
+        ch = {x["chave"] for x in r if x["chave"]}
+        return next(iter(ch)) if len(ch) == 1 else None
+
+    # ------------------------------------------------------------------ notas
+    def _notas(self):
+        z = self.L[0]
+        fim = data(g(z, 5))
+        self.novos_0150 = []
+        self.part_doc = {}
+        self.part_cod = set()
+        for r in self.L:
+            if r[0] == "0150":
+                self.part_cod.add(g(r, 2))
+                for d in (g(r, 5), g(r, 6)):
+                    if d:
+                        self.part_doc.setdefault(d, g(r, 2))
+        # o arquivo vira uma lista de linhas soltas e de notas (C100 com os filhos)
+        partes, i = [], 0
+        idx = {i100: filhos for i100, filhos in documentos(self.L)}
+        while i < len(self.L):
+            if i in idx:
+                partes.append([self.L[k] for k in [i] + idx[i]])
+                i = (idx[i][-1] if idx[i] else i) + 1
+            else:
+                partes.append(self.L[i])
+                i += 1
+        vistos = set()
+        for n, d in enumerate(partes):
+            if not (isinstance(d, list) and d and isinstance(d[0], list)):
+                continue
+            chave_bloco = tuple("|".join(r) for r in d)
+            if chave_bloco in vistos:
+                self.mudou("C100_REPETIDA", d[0], "nota", "repetida", "excluída (igual à anterior)", g(d[0], 8))
+                partes[n] = None
+                continue
+            vistos.add(chave_bloco)
+            partes[n] = self._nota(d, fim)
+        out = []
+        for d in partes:
+            if d is None:
+                continue
+            if isinstance(d, list) and d and isinstance(d[0], list):
+                out.extend(d)
+            else:
+                out.append(d)
+        self.L[:] = out
+        if self.novos_0150:
+            pos = self._pos_cad("0150")
+            self.L[pos:pos] = self.novos_0150
+
+    def _nota(self, d: list[list[str]], fim) -> list[list[str]]:
+        c = d[0]
+        nd = g(c, 8)
+        sit, mod, emit, oper = g(c, 6), g(c, 5), g(c, 3), g(c, 2)
+        if sit in ("02", "03"):
+            if len(d) > 1 or any(g(c, n) for n in [4, 10, 11] + list(range(12, 30))):
+                novo = ["C100", oper, emit, "", mod, sit, g(c, 7), nd, g(c, 9)] + [""] * 20
+                self.mudou("C100_CANCELADA", novo, "campos", "preenchidos", "só os permitidos, sem itens", nd)
+                return [novo]
+            return d
+        if sit in CANC:
+            return d
+        ch = g(c, 9)
+        if mod in ("55", "65") and not chave_ok(ch):
+            nova = self._chave_do_xml(c) if emit == "0" else None
+            if nova:
+                self.mudou("C100_CHAVE_DV", c, "CHV_NFE", ch or "(vazio)", nova, nd)
+                _s(c, 9, nova)
+                ch = nova
+            else:
+                self.pendente.append(dict(codigo="C100_CHAVE_DV", registro="C100", campo="CHV_NFE", valor=ch, nota=nd,
+                                          motivo="Sem o XML da nota importado para trazer a chave certa."))
+        if chave_ok(ch) and (ch[20:22] != mod or ch[22:25].lstrip("0") != g(c, 7).lstrip("0")
+                             or ch[25:34].lstrip("0") != nd.lstrip("0")):
+            antes = f"{mod}/{g(c, 7)}/{nd}"
+            _s(c, 5, ch[20:22])
+            _s(c, 7, ch[22:25].lstrip("0") or "0")
+            _s(c, 8, ch[25:34].lstrip("0"))
+            self.mudou("C100_CHAVE_DADOS", c, "modelo/série/número", antes, f"{g(c, 5)}/{g(c, 7)}/{g(c, 8)}", nd)
+            mod, nd = g(c, 5), g(c, 8)
+        if mod == "65" and g(c, 4):
+            self.mudou("C100_NFCE_PART", c, "COD_PART", g(c, 4), "(vazio)", nd)
+            _s(c, 4, "")
+        elif mod == "55":
+            part = g(c, 4)
+            if (not part or part not in self.part_cod) and emit == "1" and chave_ok(ch):
+                cod = self._cod_part_do_cnpj(ch[6:20])
+                if cod:
+                    self.mudou("C100_SEM_PART", c, "COD_PART", part or "(vazio)", cod, nd)
+                    _s(c, 4, cod)
+                    self.part_cod.add(cod)
+        dd, de = data(g(c, 10)), data(g(c, 11))
+        if oper == "0" and not g(c, 11) and dd and fim and dd <= fim:
+            self.mudou("C100_DT_E_S_FALTA", c, "DT_E_S", "(vazio)", g(c, 10), nd)
+            _s(c, 11, g(c, 10))
+        elif dd and de and de < dd:
+            self.mudou("C100_DT_E_S_ANTES", c, "DT_E_S", g(c, 11), g(c, 10), nd)
+            _s(c, 11, g(c, 10))
+        if g(c, 13) and g(c, 13) not in ("0", "1", "2", "9"):
+            self.mudou("C100_IND_PGTO", c, "IND_PGTO", g(c, 13), "2", nd)
+            _s(c, 13, "2")
+        if g(c, 17) and g(c, 17) not in ("0", "1", "2", "3", "4", "9"):
+            self.mudou("C100_IND_FRT", c, "IND_FRT", g(c, 17), "9", nd)
+            _s(c, 17, "9")
+        self._itens(d, oper, nd)
+        return self._resumo(d, nd)
+
+    def _itens(self, d, oper, nd):
+        c170 = [r for r in d if r[0] == "C170"]
+        nums = Counter(g(r, 2) for r in c170)
+        if any(q > 1 for q in nums.values()):
+            for n, r in enumerate(c170, 1):
+                if g(r, 2) != str(n):
+                    self.mudou("C170_NUM_ITEM", r, "NUM_ITEM", g(r, 2), n, nd)
+                    _s(r, 2, n)
+        for r in c170:
+            cst = g(r, 10)
+            if cst and not cst_ok(cst.zfill(3)):
+                novo = None
+                if re.fullmatch(r"\d{2}", cst) and cst_ok("0" + cst):
+                    novo = "0" + cst
+                elif re.fullmatch(r"\d{4}", cst):        # CSOSN do Simples na entrada: origem + 90
+                    novo = cst[0] + "90"
+                if novo:
+                    self.mudou("CST_INVALIDO", r, "CST_ICMS", cst, novo, nd)
+                    _s(r, 10, novo)
+            cf = g(r, 11)
+            if re.fullmatch(r"\d{4}", cf or ""):
+                if oper == "0" and cf[0] in "567":
+                    from .ajuste_sped import cfop_entrada
+                    novo = cfop_entrada(cf, None, g(r, 10)[-2:] in ("10", "30", "60", "70"))
+                    if novo and novo[0] in "123":
+                        self.mudou("CFOP_DIRECAO", r, "CFOP", cf, novo, nd)
+                        _s(r, 11, novo)
+                elif oper == "1" and cf[0] in "123":
+                    novo = str(int(cf[0]) + 4) + cf[1:]
+                    self.mudou("CFOP_DIRECAO", r, "CFOP", cf, novo, nd)
+                    _s(r, 11, novo)
+            if oper == "1" and g(r, 10)[-2:] in CST_ENTRADA_ZERO and any(num(g(r, n)) for n in (13, 14, 15)):
+                self.mudou("C170_CST_VALORES", r, "BC/alíquota/ICMS", f"{g(r, 13)}/{g(r, 14)}/{g(r, 15)}", "0/0/0", nd)
+                for n in (13, 14, 15):
+                    _s(r, n, "0")
+
+    # ------------------------------------------------------------------ C190 e totais da nota
+    def _resumo(self, d, nd) -> list[list[str]]:
+        c = d[0]
+        sit = g(c, 6)
+        c170 = [r for r in d if r[0] == "C170"]
+        c190 = [r for r in d if r[0] == "C190"]
+        if c170:
+            grupos = {}
+            for r in c170:
+                k = (g(r, 10).zfill(3), g(r, 11), round(num(g(r, 14)), 2))
+                s = grupos.setdefault(k, dict(merc=0.0, desc=0.0, bc=0.0, icms=0.0, bcst=0.0, st=0.0, ipi=0.0))
+                for nome, n in (("merc", 7), ("desc", 8), ("bc", 13), ("icms", 15), ("bcst", 16), ("st", 18), ("ipi", 24)):
+                    s[nome] += num(g(r, n))
+            velhos = {}
+            for r in c190:
+                k = (g(r, 2).zfill(3), g(r, 3), round(num(g(r, 4)), 2))
+                velhos[k] = None if k in velhos else r       # combinação repetida: refaz
+            iguais = lambda k: velhos.get(k) is not None and all(  # noqa: E731
+                abs(num(g(velhos[k], n)) - grupos[k][nome]) <= TOL
+                for n, nome in ((6, "bc"), (7, "icms"), (8, "bcst"), (9, "st")))
+            if set(velhos) != set(grupos) or not all(iguais(k) for k in grupos):
+                manter = {k: velhos[k] for k in grupos if iguais(k)}
+                fixo = sum(num(g(r, 5)) for r in manter.values())
+                novos_k = [k for k in sorted(grupos) if k not in manter]
+                base = {k: grupos[k]["merc"] - grupos[k]["desc"] + grupos[k]["st"] + grupos[k]["ipi"] for k in novos_k}
+                resto = round(num(g(c, 12)) - fixo - sum(base.values()), 2)
+                soma = sum(base.values())
+                novas, acum = {}, 0.0
+                for n, k in enumerate(novos_k):
+                    parte = resto - acum if n == len(novos_k) - 1 else round(
+                        resto * (base[k] / soma if soma else 1 / len(novos_k)), 2)
+                    acum += parte
+                    s = grupos[k]
+                    red = max(0.0, s["merc"] - s["desc"] - s["bc"]) if k[0][-2:] in ("20", "70") else 0.0
+                    obs = g(velhos[k], 12) if velhos.get(k) else ""
+                    novas[k] = ["C190", k[0], k[1], fv(k[2]), fv(base[k] + parte), fv(s["bc"]), fv(s["icms"]),
+                                fv(s["bcst"]), fv(s["st"]), fv(red), fv(s["ipi"]), obs]
+                linhas = [manter.get(k) or novas[k] for k in sorted(grupos)]
+                # C190 novos entram no lugar dos antigos (os C191 dos antigos saem: o PVA refaz o FCP se houver)
+                pos = next((n for n, r in enumerate(d) if r[0] >= "C190"), len(d))
+                d = [r for r in d[:pos] if r[0] not in ("C190", "C191")] + linhas + \
+                    [r for r in d[pos:] if r[0] not in ("C190", "C191")]
+                self.mudou("C190_SOMA_C170", c, "C190", f"{len(c190)} linhas",
+                           f"refeito pelos itens ({len(linhas)} linhas)", nd)
+                c190 = linhas
+            merc = sum(num(g(r, 7)) for r in c170)
+            if abs(merc - num(g(c, 16))) > TOL:
+                self.mudou("C100_VL_MERC", c, "VL_MERC", g(c, 16), fv(merc), nd)
+                _s(c, 16, fv(merc))
+        for r in c190:
+            if g(r, 2)[-2:] in ("20", "70") and sit in ("00", "01") and num(g(r, 10)) <= 0:
+                red = round(num(g(r, 5)) - num(g(r, 6)) - num(g(r, 9)) - num(g(r, 11)), 2)
+                if red > 0:
+                    self.mudou("C190_RED_BC", r, "VL_RED_BC", g(r, 10), fv(red), nd)
+                    _s(r, 10, fv(red))
+                else:
+                    self.pendente.append(dict(codigo="C190_RED_BC", registro="C190", campo="CST_ICMS", valor=g(r, 2), nota=nd,
+                                              motivo="CST 20/70 sem redução da base (base igual à operação): o CST "
+                                                     "certo é outro ou falta reduzir a base. Confira a nota no sistema."))
+        if c190:
+            for campo, n, m in (("VL_BC_ICMS", 21, 6), ("VL_ICMS", 22, 7), ("VL_BC_ICMS_ST", 23, 8), ("VL_ICMS_ST", 24, 9),
+                                ("VL_IPI", 25, 11)):
+                tot = sum(num(g(r, m)) for r in c190)
+                if g(c, n) != "" and abs(num(g(c, n)) - tot) > TOL:
+                    self.mudou("C100_SOMA_C190", c, campo, g(c, n), fv(tot), nd)
+                    _s(c, n, fv(tot))
+        return d
+
+    # ------------------------------------------------------------------ cadastros
+    def _usos(self):
+        uso = defaultdict(set)
+        for r in self.L:
+            reg = r[0]
+            if reg == "C100" and g(r, 4):
+                uso["0150"].add(g(r, 4))
+            elif reg == "C113":
+                uso["0150"].add(g(r, 4))
+            elif reg == "C170":
+                uso["0200"].add(g(r, 3))
+                uso["0190"].add(g(r, 6))
+                if g(r, 12):
+                    uso["0400"].add(g(r, 12))
+            elif reg == "0200":
+                uso["0190"].add(g(r, 6))
+            elif reg == "0220":
+                uso["0190"].add(g(r, 2))
+            elif reg == "C110":
+                uso["0450"].add(g(r, 2))
+            elif reg in ("C190",) and g(r, 12):
+                uso["0460"].add(g(r, 12))
+            elif reg == "C195":
+                uso["0460"].add(g(r, 2))
+            elif reg in ("H010", "K200", "K230", "1105"):
+                uso["0200"].add(g(r, 2))
+        return uso
+
+    def _pos_cad(self, reg: str) -> int:
+        """Posição para inserir um cadastro novo do registro reg, na ordem do bloco 0."""
+        ordem = ["0000", "0001", "0002", "0005", "0015", "0100", "0150", "0175", "0190", "0200", "0205", "0206", "0210",
+                 "0220", "0221", "0300", "0305", "0400", "0450", "0460", "0500", "0600", "0990"]
+        antes = set(ordem[:ordem.index(reg) + 1])
+        if reg == "0200":
+            antes |= {"0205", "0206", "0210", "0220", "0221"}
+        elif ordem.index(reg) > ordem.index("0221"):
+            antes |= {"0205", "0206", "0210", "0220", "0221"}
+        if ordem.index(reg) > ordem.index("0175"):
+            antes.add("0175")
+        pos = 1
+        for i, r in enumerate(self.L):
+            if r[0][0] != "0":
+                break
+            if r[0] in antes:
+                pos = i + 1
+        return pos
+
+    def _cadastros_faltando(self):
+        uso = self._usos()
+        tem = {reg: {g(r, 2) for r in self.L if r[0] == reg} for reg in ("0150", "0190", "0200", "0400", "0450", "0460")}
+        # unidade
+        for u in sorted(uso["0190"] - tem["0190"] - {""}):
+            novo = ["0190", u, u]
+            self.L.insert(self._pos_cad("0190"), novo)
+            self.mudou("0190_FALTA", novo, "UNID", "não cadastrada", u)
+        # produto: pela descrição do item no C170 ou no XML
+        falta = uso["0200"] - tem["0200"] - {""}
+        if falta:
+            info = {}
+            atual = None
+            for r in self.L:
+                if r[0] == "C100":
+                    atual = r
+                elif r[0] == "C170" and g(r, 3) in falta and g(r, 3) not in info:
+                    x = self._item_xml(atual, r)
+                    info[g(r, 3)] = (g(r, 4) or x.get("descricao") or g(r, 3), g(r, 6) or "UN", x.get("ncm") or "")
+            for cod in sorted(falta):
+                desc, unid, ncm = info.get(cod, (cod, "UN", ""))
+                novo = ["0200", cod, desc[:255], "", "", unid, "00", ncm, "", "", "", "", ""]
+                self.L.insert(self._pos_cad("0200"), novo)
+                self.mudou("0200_FALTA", novo, "COD_ITEM", "não cadastrado", f"{cod} criado ({desc[:40]})")
+        for nat in sorted(uso["0400"] - tem["0400"] - {""}):
+            novo = ["0400", nat, f"CFOP {nat}" if nat.isdigit() else nat]
+            self.L.insert(self._pos_cad("0400"), novo)
+            self.mudou("0400_FALTA", novo, "COD_NAT", "não cadastrada", nat)
+        for cod in sorted(uso["0450"] - tem["0450"] - {""}):
+            txt = next((g(r, 3) for r in self.L if r[0] == "C110" and g(r, 2) == cod and g(r, 3)), "") or f"Informação {cod}"
+            novo = ["0450", cod, txt[:255]]
+            self.L.insert(self._pos_cad("0450"), novo)
+            self.mudou("0450_FALTA", novo, "COD_INF", "não cadastrada", cod)
+        for cod in sorted(uso["0460"] - tem["0460"] - {""}):
+            novo = ["0460", cod, f"Observação {cod}"]
+            self.L.insert(self._pos_cad("0460"), novo)
+            self.mudou("0460_FALTA", novo, "COD_OBS", "não cadastrada", cod)
+            self.pendente.append(dict(codigo="0460_FALTA", registro="0460", campo="TXT", valor=cod,
+                                      motivo="Observação criada sem o texto: preencha no sistema."))
+
+    def _item_xml(self, c100, c170) -> dict:
+        if not self.con or c100 is None:
+            return {}
+        try:
+            r = self.con.execute("SELECT ncm, descricao FROM itens_nota WHERE origem='XML' AND chave=? AND num_item=?",
+                                 (g(c100, 9), g(c170, 2))).fetchone()
+        except Exception:
+            return {}
+        return dict(r) if r else {}
+
+    def _cadastros_repetidos(self):
+        filhos_de = {"0150": ("0175",), "0200": ("0205", "0206", "0210", "0220", "0221")}
+        for reg in ("0150", "0190", "0200", "0400", "0450", "0460"):
+            filhos = filhos_de.get(reg, ())
+            vistos = {}                     # código -> (linha, posição do primeiro)
+            i = 0
+            while i < len(self.L):
+                r = self.L[i]
+                if r[0] != reg:
+                    i += 1
+                    continue
+                cod = g(r, 2)
+                fim = i + 1
+                while fim < len(self.L) and self.L[fim][0] in filhos:
+                    fim += 1
+                if cod not in vistos:
+                    vistos[cod] = "|".join(r)
+                    i = fim
+                    continue
+                if "|".join(r) != vistos[cod]:
+                    self.pendente.append(dict(codigo=f"{reg}_REPETIDO", registro=reg, campo="código", valor=cod,
+                                              motivo="Cadastrado duas vezes com dados diferentes: escolha um no sistema."))
+                    i = fim
+                    continue
+                # repetido igual: sai; os filhos que o primeiro não tem passam para ele
+                meus = self.L[i + 1:fim]
+                del self.L[i:fim]
+                self.mudou(f"{reg}_REPETIDO", r, "código", cod, "repetido igual: excluído")
+                k = next(n for n, x in enumerate(self.L) if x[0] == reg and g(x, 2) == cod)
+                fk = k + 1
+                while fk < len(self.L) and self.L[fk][0] in filhos:
+                    fk += 1
+                tem = {"|".join(x) for x in self.L[k + 1:fk]}
+                novos = sorted((x for x in meus if "|".join(x) not in tem), key=lambda x: x[0])
+                if novos:
+                    juntos = sorted(self.L[k + 1:fk] + novos, key=lambda x: x[0])
+                    self.L[k + 1:fk] = juntos
+                    i += len(novos)
+
+    def _cadastros_sem_uso(self):
+        uso = self._usos()
+        for i, r in enumerate(self.L):
+            if r is None:
+                continue
+            reg = r[0]
+            if reg in ("0150", "0190", "0200", "0400", "0450", "0460") and g(r, 2) not in uso[reg]:
+                self.L[i] = None
+                k = i + 1
+                filhos = {"0150": ("0175",), "0200": ("0205", "0206", "0210", "0220", "0221")}.get(reg, ())
+                while k < len(self.L) and self.L[k] is not None and self.L[k][0] in filhos:
+                    self.L[k] = None
+                    k += 1
+                self.mudou(f"{reg}_NAO_USADO", r, "código", g(r, 2), "não usado: excluído")
+        self._compactar()
+        # unidade que só era usada por produto excluído
+        uso = self._usos()
+        for i, r in enumerate(self.L):
+            if r[0] == "0190" and g(r, 2) not in uso["0190"]:
+                self.L[i] = None
+                self.mudou("0190_NAO_USADO", r, "código", g(r, 2), "não usado: excluído")
+        self._compactar()
+
+    # ------------------------------------------------------------------ apuração
+    def _apuracao(self):
+        idx = [i for i, r in enumerate(self.L) if r[0] == "E110"]
+        if not idx:
+            return
+        e = self.L[idx[0]]
+        deb1, cred1 = self._icms()
+        v = {k: num(g(e, k)) for k in range(2, 16)}
+        antes = dict(v)
+        outros = bool({r[0] for r in self.L} & DOCS_ICMS)
+        if outros:
+            v[2] += deb1 - self.deb0
+            v[6] += cred1 - self.cred0
+        else:
+            v[2], v[6] = deb1, cred1
+        aj = defaultdict(float)
+        for r in self.L:
+            if r[0] == "E111" and len(g(r, 2)) == 8:
+                aj[g(r, 2)[3]] += num(g(r, 4))
+        for n, t in ((4, "0"), (5, "1"), (8, "2"), (9, "3"), (12, "4")):
+            v[n] = aj[t]
+        saldo = (v[2] + v[3] + v[4] + v[5]) - (v[6] + v[7] + v[8] + v[9] + v[10])
+        v[11] = max(saldo, 0.0)
+        v[13] = max(v[11] - v[12], 0.0)
+        v[14] = max(-saldo, 0.0)
+        nomes = {2: "VL_TOT_DEBITOS", 4: "VL_TOT_AJ_DEBITOS", 5: "VL_ESTORNOS_CRED", 6: "VL_TOT_CREDITOS",
+                 8: "VL_TOT_AJ_CREDITOS", 9: "VL_ESTORNOS_DEB", 11: "VL_SLD_APURADO", 12: "VL_TOT_DED",
+                 13: "VL_ICMS_RECOLHER", 14: "VL_SLD_CREDOR_TRANSPORTAR"}
+        for n, nome in nomes.items():
+            if abs(v[n] - antes[n]) > TOL:
+                self.mudou("E110", e, nome, g(e, n), fv(v[n]))
+                _s(e, n, fv(v[n]))
+        alvo = v[13] + v[15]
+        e116 = [r for r in self.L if r[0] == "E116"]
+        tot = sum(num(g(r, 3)) for r in e116)
+        if abs(tot - alvo) > TOL:
+            if e116:
+                r = e116[0]
+                novo = max(0.0, num(g(r, 3)) + alvo - tot)
+                self.mudou("E116_SOMA", r, "VL_OR", g(r, 3), fv(novo))
+                _s(r, 3, fv(novo))
+            else:
+                self.pendente.append(dict(codigo="E116_SOMA", registro="E116", campo="VL_OR", valor=fv(alvo),
+                                          motivo="Há ICMS a recolher e não há E116: inclua a obrigação (código de receita "
+                                                 "e vencimento) no sistema ou no PVA."))
+        if abs(v[13] - antes[13]) > TOL:
+            self.pendente.append(dict(codigo="E110", registro="E110", campo="VL_ICMS_RECOLHER",
+                                      valor=f"{fv(antes[13])} -> {fv(v[13])}",
+                                      motivo="O ICMS a recolher mudou: confira o recolhimento (DARE) do mês."))
+        if abs(v[14] - antes[14]) > TOL:
+            self.pendente.append(dict(codigo="E110", registro="E110", campo="VL_SLD_CREDOR_TRANSPORTAR",
+                                      valor=f"{fv(antes[14])} -> {fv(v[14])}",
+                                      motivo="O saldo credor mudou: o saldo credor anterior do mês seguinte também muda."))
+
+    # ------------------------------------------------------------------ contagens
+    def _contagens(self):
+        corpo = [r for r in self.L if r[0][0] != "9"]
+        antiga = [g(r, 2) for r in self.L if r[0] == "9900"]
+        bloco = Counter(r[0][0] for r in corpo)
+        for r in corpo:
+            if len(r[0]) == 4 and r[0].endswith("990") and g(r, 2) != str(bloco[r[0][0]]):
+                self.mudou("CONTAGEM", r, "QTD_LIN", g(r, 2), bloco[r[0][0]])
+                _s(r, 2, bloco[r[0][0]])
+        presentes = list(dict.fromkeys([r[0] for r in corpo] + ["9001", "9900", "9990", "9999"]))
+        if antiga and antiga == sorted(antiga):
+            ordem = sorted(presentes)
+        else:
+            ordem = [x for x in antiga if x in presentes] + [x for x in presentes if x not in antiga]
+        cont = Counter(r[0] for r in corpo)
+        cont.update({"9001": 1, "9990": 1, "9999": 1})
+        cont["9900"] = len(ordem)
+        nove1 = next((r for r in self.L if r[0] == "9001"), ["9001", "0"])
+        l9900 = [["9900", reg, str(cont[reg])] for reg in ordem]
+        bloco9 = [nove1] + l9900 + [["9990", str(len(l9900) + 3)]]
+        novo = corpo + bloco9 + [["9999", str(len(corpo) + len(bloco9) + 1)]]
+        velho = ["|".join(r) for r in self.L if r[0][0] == "9"]
+        if velho != ["|".join(r) for r in novo if r[0][0] == "9"]:
+            self.mudou("CONTAGEM", ["9900"], "bloco 9", "recontado", "ok")
+        self.L[:] = novo
+
+
+def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None = None) -> dict:
+    """Valida, corrige o que tem correção pela regra, grava o arquivo corrigido e valida de novo."""
+    brutas, enc, nl = ler(path)
+    L = campos(brutas)
+    from .validador_sped import Validador, comparar
+    antes = Validador([list(r) for r in L], brutas).executar()
+    c = Corretor(L, con, empresa_id)
+    for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
+        n = len(c.log)
+        c.executar()
+        if len(c.log) == n:
+            break
+    depois = validar_linhas(c.L)
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    saida.write_bytes((nl.join("|" + "|".join(r) + "|" for r in c.L) + nl).encode(enc, errors="replace"))
+    log = [m for m in c.log if not (m["codigo"] == "CONTAGEM" and m["antes"] == "recontado" and m["depois"] == "ok")
+           ] + [m for m in c.log if m["codigo"] == "CONTAGEM" and m["antes"] == "recontado"][:1]
+    vistos, pend = set(), []
+    for p in c.pendente:
+        k = (p["codigo"], p["campo"], p.get("valor"), p.get("nota"))
+        if k not in vistos:
+            vistos.add(k)
+            pend.append(p)
+    return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend,
+                comparacao=comparar(antes, depois))
+
+
+def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
+    from datetime import date
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    from ..reports.relatorios import NAVY, _livre
+    wb = Workbook()
+    head, fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=NAVY)
+    vermelho, amarelo = PatternFill("solid", fgColor="FDECEA"), PatternFill("solid", fgColor="FFF8E1")
+
+    def aba(ws, cols, larg):
+        ws.append(cols)
+        for i, w in enumerate(larg, 1):
+            c = ws.cell(row=1, column=i)
+            c.font, c.fill = head, fill
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+            ws.column_dimensions[get_column_letter(i)].width = w
+        ws.freeze_panes = "A2"
+
+    ws = wb.active
+    ws.title = "Resumo"
+    ws["A1"] = "Validação da EFD ICMS/IPI no padrão do PVA"
+    ws["A1"].font = Font(bold=True, size=14, color=NAVY)
+    ws["A2"] = f"{original} · {date.today().strftime('%d/%m/%Y')} · regras do Guia Prático da EFD ICMS/IPI (leiaute 020)"
+    a, d = r["antes"], r["depois"]
+    linhas = [("Erros no arquivo recebido", a["erros"]), ("Advertências no arquivo recebido", a["advertencias"]),
+              ("Alterações feitas pelo programa", len(r["mudancas"])), ("Erros depois da correção", d["erros"]),
+              ("Advertências depois da correção", d["advertencias"]),
+              ("Erros novos causados pela correção (tem de ser 0)", r["comparacao"]["erros_novos"]),
+              ("Itens para corrigir no sistema", len(r["pendentes"]))]
+    for n, (t, v) in enumerate(linhas, 4):
+        ws.cell(row=n, column=1, value=t)
+        ws.cell(row=n, column=2, value=v).font = Font(bold=True)
+    ws["A12"] = ("O PVA continua sendo o programa oficial: abra o arquivo corrigido nele, valide, assine e transmita. "
+                 "O arquivo corrigido sai sem assinatura digital.")
+    ws["A12"].alignment = Alignment(wrap_text=True)
+    ws.merge_cells("A12:F12")
+    ws.row_dimensions[12].height = 32
+    ws.column_dimensions["A"].width = 52
+    ws.column_dimensions["B"].width = 14
+    for titulo, res in (("Erros do arquivo recebido", a), ("Erros depois da correção", d)):
+        w = wb.create_sheet(titulo[:31])
+        aba(w, ["Gravidade", "Código", "Linha", "Registro", "Nota", "Campo", "Valor", "O que está errado"],
+            [12, 22, 8, 9, 12, 20, 28, 70])
+        for o in res["ocorrencias"]:
+            w.append([o["gravidade"], o["codigo"], o["linha"] or "", o["registro"], o["nota"], o["campo"], o["valor"],
+                      o["mensagem"]])
+            w.cell(row=w.max_row, column=1).fill = vermelho if o["gravidade"] == "ERRO" else amarelo
+        w.auto_filter.ref = w.dimensions
+    w = wb.create_sheet("O que mudou")
+    aba(w, ["Correção", "Registro", "Nota", "Campo", "Antes", "Depois"], [22, 9, 12, 26, 30, 40])
+    for m in r["mudancas"]:
+        w.append([m["codigo"], m["registro"], m["nota"], m["campo"], m["antes"], m["depois"]])
+    w.auto_filter.ref = w.dimensions
+    w = wb.create_sheet("Corrigir no sistema")
+    aba(w, ["Código", "Registro", "Nota", "Campo", "Valor", "Por que o programa não corrigiu"], [22, 9, 12, 20, 30, 80])
+    for p in r["pendentes"]:
+        w.append([p["codigo"], p["registro"], p.get("nota", ""), p["campo"], p.get("valor", ""), p["motivo"]])
+    out = _livre(pasta / f"{Path(original).stem}_validacao.xlsx")
+    wb.save(out)
+    return out
+
+
+def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) -> dict:
+    """O que a tela mostra: totais, grupos de erro antes/depois, mudanças por tipo e o que fica para o sistema."""
+    def grupos(res):
+        return res["resumo"]
+    return dict(antes=dict(erros=r["antes"]["erros"], advertencias=r["antes"]["advertencias"], grupos=grupos(r["antes"])),
+                depois=dict(erros=r["depois"]["erros"], advertencias=r["depois"]["advertencias"], grupos=grupos(r["depois"])),
+                erros_novos=r["comparacao"]["erros_novos"], alteracoes=len(r["mudancas"]),
+                mudancas_por_tipo=Counter(m["codigo"] for m in r["mudancas"]).most_common(),
+                pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
+                erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
+                excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
+                sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

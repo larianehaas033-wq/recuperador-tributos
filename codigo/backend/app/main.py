@@ -479,8 +479,17 @@ def corrigir_sped(empresa_id: int, body: Correcao):
             r = ajuste_sped.corrigir(con, empresa_id, body.periodo, body.opcoes, pasta)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    from .engine import correcao_validacao as cv
+    with db.tx() as con:                          # o arquivo corrigido passa no pré-validador e na correção automática
+        val = cv.validar_e_corrigir(r["sped"], r["sped"], con, empresa_id)
+    r["mudancas"] += [dict(chave="", registro=m["registro"], campo=m["campo"], antes=m["antes"], depois=m["depois"],
+                           motivo=f"Validação no padrão do PVA ({m['codigo']})", nota=m.get("nota", ""), item=None)
+                      for m in val["mudancas"] if m["codigo"] != "CONTAGEM"]
+    vx = cv.gerar_excel(val, r["sped"].name, pasta)
     rel = gerar_excel_correcao(empresa_id, body.periodo, r)
-    return {"sped": {"nome": r["sped"].name, "caminho": str(r["sped"])}, "relatorio": {"nome": rel.name, "caminho": str(rel)},
+    validacao = cv.resumo_api(val, vx)
+    return {"validacao": validacao,
+            "sped": {"nome": r["sped"].name, "caminho": str(r["sped"])}, "relatorio": {"nome": rel.name, "caminho": str(rel)},
             "notas_alteradas": r["notas_alteradas"], "alteracoes": len(r["mudancas"]),
             "nao_corrigido": len(r["nao_corrigido"]), "avisos": r["avisos"], "delta_debitos": r["delta_debitos"],
             "delta_creditos": r["delta_creditos"], "assinado": r["assinado"]}
@@ -981,6 +990,42 @@ async def comparar_notas(a: list[UploadFile], b: list[UploadFile], cnpj: str = "
         r = comparar.comparar(notas["a"], notas["b"], cnpj, de or None, ate or None)
         x = comparar.gerar_excel(r, nomes["a"], nomes["b"], config.DATA_DIR / "relatorios")
         return {**r, "nome_a": nomes["a"], "nome_b": nomes["b"], "excel": {"nome": x.name, "caminho": str(x)}}
+    return {"job": _job(rodar)}
+
+
+@app.post("/api/validar-sped")
+async def validar_sped(arquivo: UploadFile, corrigir: bool = True):
+    """Pré-validação da EFD ICMS/IPI no padrão do PVA e correção automática do que tem correção pela regra."""
+    destino = config.DATA_DIR / "uploads" / ("val-" + uuid.uuid4().hex[:8])
+    destino.mkdir(parents=True)
+    nome = Path(arquivo.filename or "sped.txt").name
+    with (destino / nome).open("wb") as out:
+        while chunk := await arquivo.read(1024 * 1024):
+            out.write(chunk)
+
+    def rodar(progress):
+        from .engine import correcao_validacao as cv
+        from .engine.validador_sped import campos, g, ler
+        entrada = destino / nome
+        progress("Lendo o arquivo", 0.1)
+        brutas, _, _ = ler(entrada)
+        z = campos(brutas[:1])[0] if brutas else []
+        if not z or z[0] != "0000":
+            raise ValueError("O arquivo não é uma EFD ICMS/IPI (a primeira linha tem de ser o registro 0000).")
+        progress("Validando e corrigindo", 0.4)
+        pasta = config.DATA_DIR / "relatorios"
+        saida = pasta / f"{Path(nome).stem}_validado.txt"
+        with db.tx() as con:
+            emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
+            r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None)
+        progress("Gerando o relatório", 0.9)
+        x = cv.gerar_excel(r, nome, pasta)
+        out = cv.resumo_api(r, x, saida if corrigir else None)
+        out["empresa"] = g(z, 6)
+        out["cnpj"] = g(z, 7)
+        out["periodo"] = f"{g(z, 4)[2:4]}/{g(z, 4)[4:]}" if len(g(z, 4)) == 8 else ""
+        out["assinado"] = b"SBRCAAEPDR" in entrada.read_bytes()[-200000:]
+        return out
     return {"job": _job(rodar)}
 
 

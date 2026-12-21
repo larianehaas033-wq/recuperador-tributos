@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { api, brl, cnpj, competencia } from '../api'
 import { Aviso, Icon, Kpi, TabelaRolavel, Titulo } from '../ui'
 import { ArquivoGerado, baixar } from './Analise'
+import { QuadroValidacao } from './ValidarSped'
 
 const GRAV = { ALTA: ['Alta', 'bg-red-50 text-bad'], MEDIA: ['Média', 'bg-amber-50 text-warn'], BAIXA: ['Baixa', 'bg-navy-50 text-muted'] }
 const POR_PAGINA = 100
@@ -193,6 +194,7 @@ function Corrigir({ id, d, periodo }) {
             {res.nao_corrigido > 0 && <> {res.nao_corrigido} ponto(s) não corrigido(s): veja a aba "Não corrigido" do relatório.</>}
           </Aviso>
           {res.avisos.map((a, i) => <Aviso key={i}>{a}</Aviso>)}
+          <QuadroValidacao v={res.validacao} titulo="O arquivo corrigido passou pela validação no padrão do PVA" />
         </div>
       )}
     </div>
