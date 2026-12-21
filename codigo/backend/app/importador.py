@@ -122,7 +122,11 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
         return {"arquivo": path.name, "status": "IGNORADO", "motivo": "Não é um arquivo SPED reconhecido."}
     h = sha256_file(path)
     with db.tx() as con:
-        if con.execute("SELECT 1 FROM arquivos_sped WHERE hash = ?", (h,)).fetchone():
+        ja = con.execute("SELECT id, caminho FROM arquivos_sped WHERE hash = ?", (h,)).fetchone()
+        if ja:
+            if tipo == "EFD_ICMS_IPI" and not Path(ja["caminho"] or "").is_file():
+                # importado antes da 2.1.1 (sem cópia guardada): guarda agora, para o "Corrigir SPED pelo SEFAZ"
+                con.execute("UPDATE arquivos_sped SET caminho=? WHERE id=?", (str(_guardar_copia(path, h)), ja["id"]))
             return {"arquivo": path.name, "status": "JA_IMPORTADO", "tipo": tipo}
 
     if progress:

@@ -215,3 +215,16 @@ def test_api_corrigir():
     r = c.post(f"/api/empresas/{EID}/cruzamento/corrigir", json={"periodo": "2024-11"})
     assert r.status_code == 200 and r.json()["sped"]["nome"].endswith("_corrigido_SEFAZ.txt")
     assert c.post(f"/api/empresas/{EID}/cruzamento/corrigir", json={"periodo": "2023-01"}).status_code == 400
+
+
+def test_reimportar_guarda_copia_se_o_arquivo_sumiu():
+    p = efd(TMP / "efd_copia.txt")
+    p2 = TMP / "efd_copia2.txt"
+    p2.write_bytes(p.read_bytes().replace(b"MERCADO AJUSTE LTDA", b"MERCADO AJUSTE LTDB"))
+    importar([p2])
+    with db.tx() as con:
+        a = con.execute("SELECT id, caminho FROM arquivos_sped WHERE nome='efd_copia2.txt'").fetchone()
+        Path(a["caminho"]).unlink()
+    assert importar([p2])[0]["status"] == "JA_IMPORTADO"
+    with db.tx() as con:
+        assert Path(con.execute("SELECT caminho FROM arquivos_sped WHERE id=?", (a["id"],)).fetchone()[0]).is_file()

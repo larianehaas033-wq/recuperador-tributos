@@ -9,6 +9,74 @@ const POR_PAGINA = 100
 const dataBR = (d) => (d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : d || '')
 const valor = (v) => (typeof v === 'number' ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : (v ?? '—'))
 
+// mesma regra do programa (ajuste_sped): a opção de correção de cada inconsistência
+const opcaoDe = (a) => (a.codigo === 'SO_NO_SEFAZ' && a.gravidade !== 'ALTA' ? 'SO_NO_SEFAZ_FIM_MES'
+  : a.codigo === 'ICMS_ST_DIVERGENTE' && a.operacao === 'Entrada' ? 'ICMS_ST_ENTRADA' : a.codigo)
+
+function Corrigir({ id, d, periodo }) {
+  const [opcoes, setOpcoes] = useState([])
+  const [sel, setSel] = useState(null)
+  const [gerando, setGerando] = useState(false)
+  const [res, setRes] = useState(null)
+  const [erro, setErro] = useState(null)
+  const mes = periodo || (d.meses.length === 1 ? d.meses[0] : '')
+  const icms = d.inconsistencias.filter((a) => a.escrituracao === 'EFD ICMS/IPI')
+  const qtd = useMemo(() => {
+    const c = {}
+    for (const a of icms) c[opcaoDe(a)] = (c[opcaoDe(a)] || 0) + 1
+    return c
+  }, [d])
+  useEffect(() => {
+    api.get('/api/cruzamento/opcoes').then((o) => { setOpcoes(o); setSel(new Set(o.filter((x) => x.padrao).map((x) => x.codigo))) })
+  }, [])
+  if (!icms.length || !sel) return null
+  const visiveis = opcoes.filter((o) => qtd[o.codigo])
+  const marcar = (c) => setSel((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n })
+  const gerar = async () => {
+    setGerando(true); setErro(null); setRes(null)
+    try {
+      const r = await api.post(`/api/empresas/${id}/cruzamento/corrigir`, { periodo: mes, opcoes: [...sel] })
+      baixar(r.sped); setTimeout(() => baixar(r.relatorio), 800)
+      setRes(r)
+    } catch (e) { setErro(e.message) } finally { setGerando(false) }
+  }
+  return (
+    <div className="card mb-6 p-5">
+      <div className="mb-1 font-semibold text-navy">Corrigir SPED pelo SEFAZ (EFD ICMS/IPI)</div>
+      <p className="mb-3 text-sm text-muted">
+        Gera uma cópia da EFD ICMS/IPI com as notas e os itens iguais aos XMLs, para importar no sistema contábil antes
+        de transmitir. O arquivo importado não muda. Desmarque o que não quiser corrigir.
+      </p>
+      <div className="grid gap-x-6 gap-y-1.5 text-sm md:grid-cols-2">
+        {visiveis.map((o) => (
+          <label key={o.codigo} className="flex cursor-pointer items-start gap-2">
+            <input type="checkbox" className="mt-1" checked={sel.has(o.codigo)} onChange={() => marcar(o.codigo)} />
+            <span>{o.titulo} <span className="num text-muted">({qtd[o.codigo]})</span></span>
+          </label>
+        ))}
+      </div>
+      {qtd.SO_NO_SPED ? <div className="mt-2 text-xs text-muted">Notas só no SPED ({qtd.SO_NO_SPED}) não são apagadas: confira se falta o XML.</div> : null}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button className="btn-gold" disabled={gerando || !mes} onClick={gerar}><Icon name="play" />{gerando ? 'Gerando...' : 'Gerar SPED corrigido'}</button>
+        {!mes && <span className="text-sm text-warn">Escolha o mês no alto da página.</span>}
+        {mes && <span className="text-sm text-muted">Competência {competencia(mes)}</span>}
+      </div>
+      {erro && <div className="mt-3"><Aviso tipo="erro">{erro}</Aviso></div>}
+      {res && (
+        <div className="mt-4 space-y-2">
+          <Aviso tipo="ok">
+            <b>{res.sped.nome}</b> e o relatório <b>{res.relatorio.nome}</b> foram salvos na pasta <b>Downloads</b>
+            {res.sped.caminho ? <> (cópia em {res.sped.caminho.replace(/[\\/][^\\/]*$/, '')})</> : null}.
+            {' '}{res.notas_alteradas} nota(s) alterada(s), {res.alteracoes} alteração(ões); ICMS: débitos {brl(res.delta_debitos)}, créditos {brl(res.delta_creditos)}.
+            {res.nao_corrigido > 0 && <> {res.nao_corrigido} ponto(s) não corrigido(s): veja a aba "Não corrigido" do relatório.</>}
+          </Aviso>
+          {res.avisos.map((a, i) => <Aviso key={i}>{a}</Aviso>)}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // Cruzamento SPED x SEFAZ: a escrituração do cliente contra as notas autorizadas (XML ou planilha do DF-e)
 export default function Cruzamento({ id, ir }) {
   const [periodo, setPeriodo] = useState('')
@@ -104,6 +172,8 @@ export default function Cruzamento({ id, ir }) {
               </table>
             </div>
           )}
+
+          <Corrigir id={id} d={d} periodo={periodo} />
 
           {res.total === 0 && res.notas_conferidas > 0 && <Aviso tipo="ok">Nenhuma inconsistência entre o SPED e as notas do SEFAZ importadas.</Aviso>}
 
