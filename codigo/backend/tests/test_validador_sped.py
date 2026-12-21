@@ -175,3 +175,94 @@ def test_erro_sem_regra_aparece_para_corrigir_no_sistema(tmp_path):
     r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
     assert any(o["codigo"] == "CST_INVALIDO" for o in r["depois"]["ocorrencias"])
     assert any(p["codigo"] == "CST_INVALIDO" for p in r["pendentes"])
+
+
+# ---------------------------------------------------------------- CFOP trocado de UF (dados fictícios)
+OUTRA_UF = "11222333000181"                     # participante de outra UF (PR), CNPJ fictício
+
+
+def _com_saida_itens(cfop, aliq, icms, part="F1", extra_0150=None):
+    """Arquivo-base com a nota de saída própria detalhada por item (C170), CFOP e alíquota escolhidos."""
+    vl_icms = f"{icms:.2f}".replace(".", ",")
+    al = f"{aliq:.2f}".replace(".", ",")
+    L = []
+    for ln in montar():
+        if ln.startswith("|C100|1|0|F1|"):
+            ln = ln.replace("|C100|1|0|F1|", f"|C100|1|0|{part}|").replace("|500,00|85,00|", f"|500,00|{vl_icms}|")
+            L.append(ln)
+            L.append(f"|C170|1|P1||5|UN|500,00|0|0|000|{cfop}||500,00|{al}|{vl_icms}|0|0|0|0|||0|0|0||0|0|0|0|0||0|0|0|0|0||0|")
+            continue
+        if ln.startswith("|C190|000|5102|"):
+            ln = f"|C190|000|{cfop}|{al}|500,00|500,00|{vl_icms}|0|0|0|0||"
+        if ln.startswith("|E110|"):
+            ln = ln.replace("|E110|85,00|", f"|E110|{vl_icms}|")
+        L.append(ln)
+    if extra_0150:
+        L.insert(3, extra_0150)
+    return L
+
+
+def _cfop_uf(r):
+    return [o for o in r["ocorrencias"] if o["codigo"] == "CFOP_UF"]
+
+
+def test_cfop_interestadual_para_participante_da_mesma_uf_vira_interno(tmp_path):
+    # nota própria com 6.949 para participante de SC (como a nota para o próprio CNPJ), a 12%
+    proprio = f"|0150|EU|EMPRESA TESTE LTDA|1058|{EMP}||255000001|4219200||RUA C|3||CENTRO|"
+    L = _com_saida_itens("6949", 12, 60, part="EU", extra_0150=proprio)
+    arq = gravar(tmp_path, L)
+    assert _cfop_uf(validar(arq))
+    r = validar_e_corrigir(arq, tmp_path / "c.txt", None, None)
+    B = campos(ler(tmp_path / "c.txt")[0])
+    assert next(x for x in B if x[0] == "C170" and x[10] in ("5949", "6949"))[10] == "5949"
+    assert any(x[0] == "C190" and x[2] == "5949" for x in B) and not any(x[0] == "C190" and x[2] == "6949" for x in B)
+    m = next(x for x in r["mudancas"] if x["codigo"] == "CFOP_UF")
+    assert (m["antes"], m["depois"]) == ("6949", "5949")         # relatório mostra o CFOP antigo e o novo
+    cce = next(p for p in r["pendentes"] if p["codigo"] == "CFOP_UF_CCE")
+    assert cce["valor"] == "6949 -> 5949" and "CC-e" in cce["motivo"]
+    al = next(p for p in r["pendentes"] if p["codigo"] == "CFOP_UF_ALIQUOTA")
+    assert "12,00%" in al["valor"] and "a menor" in al["motivo"]   # alíquota interestadual em operação interna
+    assert not _cfop_uf(r["depois"])
+    assert r["depois"]["erros"] == 0 and r["comparacao"]["erros_novos"] == 0
+    assert next(x for x in B if x[0] == "E110")[1] == "60,00"     # o imposto não muda: só o CFOP
+
+
+def test_cfop_de_entrada_de_terceiro_segue_a_uf_do_fornecedor(tmp_path):
+    L = [ln.replace("|000|1102|", "|000|2102|") if ln.startswith(("|C170|", "|C190|000|1102|")) else ln
+         for ln in montar()]
+    r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
+    B = campos(ler(tmp_path / "c.txt")[0])
+    assert {x[10] for x in B if x[0] == "C170"} == {"1102"}
+    assert any(x[0] == "C190" and x[2] == "1102" for x in B)
+    assert not any(p["codigo"] == "CFOP_UF_CCE" for p in r["pendentes"])   # nota de terceiro: sem CC-e
+    assert not _cfop_uf(r["depois"]) and r["comparacao"]["erros_novos"] == 0
+
+
+def test_venda_interna_a_consumidor_de_outra_uf_nao_e_trocada(tmp_path):
+    # sem IE: pode ser venda presencial, que é interna (5.xxx) e está certa
+    cons = f"|0150|C1|CLIENTE DE FORA|1058|{OUTRA_UF}|||4106902||RUA D|4||CENTRO|"
+    L = _com_saida_itens("5102", 17, 85, part="C1", extra_0150=cons)
+    r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
+    B = campos(ler(tmp_path / "c.txt")[0])
+    assert next(x for x in B if x[0] == "C170" and x[2] == "P1" and x[10][0] in "56")[10] == "5102"
+    assert any(p["codigo"] == "CFOP_UF" and "sem IE" in p["valor"] for p in r["pendentes"])
+    assert not any(m["codigo"] == "CFOP_UF" for m in r["mudancas"])
+
+
+def test_venda_interna_a_contribuinte_de_outra_uf_vira_interestadual(tmp_path):
+    cli = f"|0150|C2|CLIENTE CONTRIBUINTE|1058|{OUTRA_UF}||9012345678|4106902||RUA E|5||CENTRO|"
+    L = _com_saida_itens("5102", 17, 85, part="C2", extra_0150=cli)
+    r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
+    B = campos(ler(tmp_path / "c.txt")[0])
+    assert any(x[0] == "C170" and x[10] == "6102" for x in B)
+    assert any(p["codigo"] == "CFOP_UF_CCE" and p["valor"] == "5102 -> 6102" for p in r["pendentes"])
+    assert any(p["codigo"] == "CFOP_UF_ALIQUOTA" and "a maior" in p["motivo"] for p in r["pendentes"])
+    assert not _cfop_uf(r["depois"]) and r["comparacao"]["erros_novos"] == 0
+
+
+def test_cfop_sem_par_nao_e_trocado(tmp_path):
+    cli = f"|0150|C2|CLIENTE CONTRIBUINTE|1058|{OUTRA_UF}||9012345678|4106902||RUA E|5||CENTRO|"
+    L = _com_saida_itens("5927", 0, 0, part="C2", extra_0150=cli)
+    r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
+    assert not any(m["codigo"] == "CFOP_UF" for m in r["mudancas"])
+    assert any(p["codigo"] == "CFOP_UF" and "par" in p["valor"] for p in r["pendentes"])

@@ -8,6 +8,7 @@ Corrige só o que tem resposta única pela regra ou pelos documentos (XML/planil
 - nota: cancelada só com os campos permitidos e sem filhos; NFC-e sem participante; participante pelo CNPJ da
   chave; modelo/série/número pela chave; chave que falta pelo XML da própria empresa; data de entrada que falta ou
   é anterior à emissão; indicadores fora da tabela; itens com número repetido; CFOP de saída numa entrada (espelho);
+  CFOP trocado de UF (5.xxx/6.xxx e 1.xxx/2.xxx pela UF do participante), com aviso de CC-e e de alíquota;
   CST em 2 ou 4 dígitos; saída com CST 30/40/41/50/60 com ICMS;
 - somas: C190 refeito pelos C170 (grupos que não mudaram ficam iguais), VL_RED_BC, totais do C100, VL_MERC;
 - apuração: E110 pela diferença dos documentos e pelos E111, saldo e ICMS a recolher; E116 acompanha;
@@ -22,12 +23,18 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from .validador_sped import (CANC, CAMPOS, DATAS, DOCS_ICMS, NUMERICOS, VERSAO_ANO, campos, chave_ok,
+from .validador_sped import (CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, NUMERICOS, VERSAO_ANO, campos, chave_ok,
                              cnpj_ok, cpf_ok, cst_ok, data, documentos, g, ler, municipios, num, validar_linhas)
 
 TOL = 0.011
 CST_ENTRADA_ZERO = ("30", "40", "41", "50", "60")
 CSOSN = {"101", "102", "103", "201", "202", "203", "300", "400", "500", "900"}
+# CFOP sem par do outro lado (Tabela de CFOP, Convênio s/n.º 1970): só existe interno ou só interestadual, ou o par
+# não é a simples troca do 1º dígito. Esses não são trocados sozinhos.
+CFOP_SEM_PAR = {"6107", "6108", "6404", "5405", "5601", "5602", "5603", "5605", "5606", "5926", "5927", "5928",
+                "1601", "1602", "1603", "1604", "1605", "1926"}
+ALIQ_INTERESTADUAL = (4.0, 7.0, 12.0)
+CST_TRIBUTADO = ("00", "10", "20", "51", "70", "90")
 
 
 def fv(v: float, dec: int = 2) -> str:
@@ -230,9 +237,12 @@ class Corretor:
         self.novos_0150 = []
         self.part_doc = {}
         self.part_cod = set()
+        self.part_uf = {}                      # COD_PART -> (código IBGE da UF, tem IE)
         for r in self.L:
             if r[0] == "0150":
                 self.part_cod.add(g(r, 2))
+                if len(g(r, 8)) == 7 and g(r, 4) in ("1058", "01058", ""):
+                    self.part_uf[g(r, 2)] = (g(r, 8)[:2], bool(g(r, 7)))
                 for d in (g(r, 5), g(r, 6)):
                     if d:
                         self.part_doc.setdefault(d, g(r, 2))
@@ -328,6 +338,7 @@ class Corretor:
             self.mudou("C100_IND_FRT", c, "IND_FRT", g(c, 17), "9", nd)
             _s(c, 17, "9")
         self._itens(d, oper, nd)
+        self._cfop_uf(d, oper, nd)
         return self._resumo(d, nd)
 
     def _itens(self, d, oper, nd):
@@ -367,6 +378,70 @@ class Corretor:
                     if novo:
                         self.mudou("CST_INVALIDO", r, "CST_ICMS", g(r, 2), novo, nd)
                         _s(r, 2, novo)
+
+    def _cfop_uf(self, d, oper, nd):
+        """CFOP trocado de UF: 5.xxx/1.xxx com participante de outra UF, ou 6.xxx/2.xxx com participante da mesma UF.
+        O 1º dígito segue o local do participante (Tabela de CFOP): troca 5<->6 na saída e 1<->2 na entrada.
+        - Venda a participante de outra UF sem IE (consumidor) pode ser presencial, que é interna (5.xxx): não troca,
+          só lista para conferir.
+        - Nota própria: a nota autorizada continua com o CFOP antigo; avisa para emitir CC-e (ela corrige o CFOP).
+        - A CC-e não corrige imposto nem alíquota: interna com alíquota interestadual (ou o contrário) é alertada."""
+        c = d[0]
+        uf_emp = COD_UF.get(g(self.L[0], 9))
+        info = self.part_uf.get(g(c, 4))
+        if not uf_emp or not info:
+            return
+        mesma, tem_ie = info[0] == uf_emp, info[1]
+        propria = g(c, 3) == "0"
+        trocas, conferir, aliq = {}, set(), set()
+        for r in d:
+            if r[0] != "C170":
+                continue
+            cf = g(r, 11)
+            if not re.fullmatch(r"[1256]\d{3}", cf or "") or (cf[0] in "15") == mesma:
+                continue
+            if (oper == "0") != (cf[0] in "12"):
+                continue                                   # direção errada: é outra correção
+            novo = {"1": "2", "2": "1", "5": "6", "6": "5"}[cf[0]] + cf[1:]
+            if cf in CFOP_SEM_PAR or novo in CFOP_SEM_PAR:
+                conferir.add(f"{cf} (não há par simples do outro lado)")
+                continue
+            if cf[0] == "5" and not tem_ie:
+                conferir.add(f"{cf} (participante de outra UF sem IE)")
+                continue
+            self.mudou("CFOP_UF", r, f"CFOP (item {g(r, 2)})", cf, novo, nd)
+            _s(r, 11, novo)
+            trocas[cf] = novo
+            al, icms, cst2 = round(num(g(r, 14)), 2), num(g(r, 15)), g(r, 10)[-2:]
+            if oper == "1" and icms > 0 and cst2 in CST_TRIBUTADO:
+                if novo[0] == "5" and al in ALIQ_INTERESTADUAL:
+                    aliq.add((cf, novo, al, "menor"))
+                elif novo[0] == "6" and al not in ALIQ_INTERESTADUAL:
+                    aliq.add((cf, novo, al, "maior"))
+        if trocas and propria:
+            self.pendente.append(dict(
+                codigo="CFOP_UF_CCE", registro="C170", campo="CFOP", nota=nd,
+                valor=", ".join(f"{a} -> {b}" for a, b in sorted(trocas.items())),
+                motivo="O programa trocou o CFOP no SPED porque a nota foi emitida com o CFOP da UF errada. A nota "
+                       "autorizada continua com o CFOP antigo: emita CC-e trocando o CFOP, para o SPED e o XML "
+                       "ficarem iguais. A CC-e corrige o CFOP, mas não corrige imposto nem alíquota."))
+        for cf, novo, al, lado in sorted(aliq):
+            if lado == "menor":
+                motivo = (f"Operação interna ({novo}) com alíquota interestadual de {fv(al)}%: o ICMS pode ter saído a "
+                          "menor. Confira a alíquota interna do produto; se faltou ICMS, emita nota complementar "
+                          "(a CC-e não corrige alíquota) e recolha a diferença.")
+            else:
+                motivo = (f"Operação interestadual ({novo}) com alíquota de {fv(al)}%, que não é interestadual (4%, 7% "
+                          "ou 12%): o ICMS pode ter saído a maior, e o DIFAL pode ser devido. Confira a nota.")
+            self.pendente.append(dict(codigo="CFOP_UF_ALIQUOTA", registro="C170", campo="ALIQ_ICMS", nota=nd,
+                                      valor=f"{cf} -> {novo}, {fv(al)}%", motivo=motivo))
+        if conferir:
+            self.pendente.append(dict(
+                codigo="CFOP_UF", registro="C170", campo="CFOP", nota=nd, valor=", ".join(sorted(conferir)),
+                motivo="CFOP estadual com participante de outra UF (ou o contrário), mas a troca não é certa: venda "
+                       "presencial a consumidor de outro estado é interna (5.xxx) e está certa; se a mercadoria foi "
+                       "entregue em outro estado, emita CC-e com o CFOP 6.xxx. CFOP sem par do outro lado: confira "
+                       "na Tabela de CFOP."))
 
     def _origem_item(self, cod_item) -> str:
         """Origem da mercadoria (1º dígito do CST) usada nas outras linhas do mesmo produto; sem dado, 0 (nacional)."""
