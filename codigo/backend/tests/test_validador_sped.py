@@ -154,3 +154,24 @@ def test_advertencias_com_correcao_unica(tmp_path):
     assert next(x for x in B if x[0] == "C100" and x[7] == "500")[3] == "F1"
     assert next(x for x in B if x[0] == "C190" and x[2] == "5102")[4] == "500,00"
     assert r["depois"]["erros"] == 0 and r["depois"]["advertencias"] == 0, r["depois"]["resumo"]
+
+
+def test_csosn_do_simples_na_entrada_vira_cst_90(tmp_path):
+    # fornecedor do Simples: item com CSOSN 101 (crédito do Simples vai por ajuste, sem ICMS no item)
+    L = [ln.replace("|C170|2|P2||10|UN|100,00|0|0|000|1102||100,00|12,00|12,00|",
+                    "|C170|2|P2||10|UN|100,00|0|0|101|1102||0|0|0|") for ln in montar()]
+    r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
+    B = campos(ler(tmp_path / "c.txt")[0])
+    item = next(x for x in B if x[0] == "C170" and x[2] == "P2")
+    assert item[9] == "090"
+    assert not any(x[0] == "C190" and x[1] == "101" for x in B)
+    assert not any(o["codigo"] == "CST_INVALIDO" for o in r["depois"]["ocorrencias"])
+    assert r["comparacao"]["erros_novos"] == 0
+
+
+def test_erro_sem_regra_aparece_para_corrigir_no_sistema(tmp_path):
+    # CST com origem 9 não existe e não é CSOSN: o programa não adivinha, mas lista para corrigir
+    L = [ln.replace("|C170|2|P2||10|UN|100,00|0|0|000|", "|C170|2|P2||10|UN|100,00|0|0|999|") for ln in montar()]
+    r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
+    assert any(o["codigo"] == "CST_INVALIDO" for o in r["depois"]["ocorrencias"])
+    assert any(p["codigo"] == "CST_INVALIDO" for p in r["pendentes"])

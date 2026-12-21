@@ -27,6 +27,7 @@ from .validador_sped import (CANC, CAMPOS, DATAS, DOCS_ICMS, NUMERICOS, VERSAO_A
 
 TOL = 0.011
 CST_ENTRADA_ZERO = ("30", "40", "41", "50", "60")
+CSOSN = {"101", "102", "103", "201", "202", "203", "300", "400", "500", "900"}
 
 
 def fv(v: float, dec: int = 2) -> str:
@@ -339,15 +340,10 @@ class Corretor:
                     _s(r, 2, n)
         for r in c170:
             cst = g(r, 10)
-            if cst and not cst_ok(cst.zfill(3)):
-                novo = None
-                if re.fullmatch(r"\d{2}", cst) and cst_ok("0" + cst):
-                    novo = "0" + cst
-                elif re.fullmatch(r"\d{4}", cst):        # CSOSN do Simples na entrada: origem + 90
-                    novo = cst[0] + "90"
-                if novo:
-                    self.mudou("CST_INVALIDO", r, "CST_ICMS", cst, novo, nd)
-                    _s(r, 10, novo)
+            novo = self._cst_corrigido(cst, g(r, 3))
+            if novo:
+                self.mudou("CST_INVALIDO", r, "CST_ICMS", cst, novo, nd)
+                _s(r, 10, novo)
             cf = g(r, 11)
             if re.fullmatch(r"\d{4}", cf or ""):
                 if oper == "0" and cf[0] in "567":
@@ -364,6 +360,39 @@ class Corretor:
                 self.mudou("C170_CST_VALORES", r, "BC/alíquota/ICMS", f"{g(r, 13)}/{g(r, 14)}/{g(r, 15)}", "0/0/0", nd)
                 for n in (13, 14, 15):
                     _s(r, n, "0")
+        if not c170:                                  # nota só com C190 (sem itens): corrige o próprio resumo
+            for r in d:
+                if r[0] == "C190":
+                    novo = self._cst_corrigido(g(r, 2), None)
+                    if novo:
+                        self.mudou("CST_INVALIDO", r, "CST_ICMS", g(r, 2), novo, nd)
+                        _s(r, 2, novo)
+
+    def _origem_item(self, cod_item) -> str:
+        """Origem da mercadoria (1º dígito do CST) usada nas outras linhas do mesmo produto; sem dado, 0 (nacional)."""
+        if not hasattr(self, "_orig"):
+            cont = {}
+            for r in self.L:
+                if r and r[0] == "C170" and re.fullmatch(r"\d{3}", g(r, 10)) and cst_ok(g(r, 10)):
+                    cont.setdefault(g(r, 3), Counter())[g(r, 10)[0]] += 1
+            self._orig = {k: v.most_common(1)[0][0] for k, v in cont.items()}
+        return self._orig.get(cod_item, "0")
+
+    def _cst_corrigido(self, cst: str, cod_item) -> str | None:
+        """CST inválido com correção pela regra:
+        - 2 dígitos (sem a origem): 0 + CST;
+        - CSOSN do fornecedor do Simples (101, 103, 201, 203, 900, ou origem + CSOSN em 4 dígitos): na entrada o
+          destinatário escritura com a Tabela B; o crédito do Simples vai por ajuste (C197), então CST origem + 90.
+        CSOSN que também é CST válido (102, 300, 400, 500) não é mexido: não dá para saber qual dos dois é."""
+        if not cst or cst_ok(cst.zfill(3)):
+            return None
+        if re.fullmatch(r"\d{2}", cst) and cst_ok("0" + cst):
+            return "0" + cst
+        if re.fullmatch(r"\d{4}", cst) and cst[0] in "012345678" and cst[1:] in CSOSN:
+            return cst[0] + "90"
+        if cst in CSOSN:
+            return self._origem_item(cod_item) + "90"
+        return None
 
     # ------------------------------------------------------------------ C190 e totais da nota
     def _resumo(self, d, nd) -> list[list[str]]:
@@ -699,6 +728,14 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     saida.write_bytes((nl.join("|" + "|".join(r) + "|" for r in c.L) + nl).encode(enc, errors="replace"))
     log = [m for m in c.log if not (m["codigo"] == "CONTAGEM" and m["antes"] == "recontado" and m["depois"] == "ok")
            ] + [m for m in c.log if m["codigo"] == "CONTAGEM" and m["antes"] == "recontado"][:1]
+    cobertos = {(p["codigo"], p.get("nota")) for p in c.pendente} | {p["codigo"] for p in c.pendente}
+    for e in depois.get("ocorrencias", []):     # erro que ficou sem regra de correção também vai para a lista
+        if e.get("codigo") in cobertos or (e.get("codigo"), e.get("nota")) in cobertos:
+            continue
+        c.pendente.append(dict(codigo=e.get("codigo"), registro=e.get("registro"), campo=e.get("campo"),
+                               valor=e.get("valor"), nota=e.get("nota"), linha=e.get("linha"),
+                               motivo="O programa ainda não tem correção automática para este caso: "
+                                      + (e.get("msg") or e.get("mensagem") or "") + " Corrija no sistema de origem."))
     vistos, pend = set(), []
     for p in c.pendente:
         k = (p["codigo"], p["campo"], p.get("valor"), p.get("nota"))
