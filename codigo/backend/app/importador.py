@@ -261,6 +261,9 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                             " WHERE chave=? AND origem='XML' AND fin_nfe IS NULL",
                             (n.get("fin_nfe"), n.get("chave_ref"), n.get("vl_cred_sn"), n.get("crt_emit"), n["chave"]))
             resumo["completadas"] += c.rowcount
+            if n.get("fonte") == "DFE_EXCEL":  # 2.1.1: total da nota pela regra do vNF (antes vinha do vItem)
+                con.execute("UPDATE notas_fiscais SET vl_doc=? WHERE chave=? AND origem='XML' AND abs(vl_doc-?)>0.005",
+                            (n["vl_doc"], n["chave"], n["vl_doc"]))
         if con.execute("SELECT 1 FROM arquivos_sped WHERE hash=?", (h,)).fetchone() and not cancel:
             resumo["status"] = "JA_IMPORTADO"
             return resumo

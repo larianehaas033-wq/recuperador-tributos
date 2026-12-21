@@ -45,3 +45,28 @@ def test_planilha_vira_notas_como_xml():
     assert n["itens"][1]["cst_icms"] == "010"
     sn = notas["607043"]
     assert sn["crt_emit"] == "1" and sn["itens"][0]["cst_icms"] == "0101" and sn["vl_cred_sn"] == 1.5
+
+
+def test_total_da_nota_pela_regra_do_vnf():
+    """vNF = vProd - vDesc + vST + vFCPST + vFrete + vSeg + vOutro + vII + vIPI + vIPIDevol (MOC, W16). A coluna
+    ValorTotalItemNfe vem vazia ou incompleta em parte das notas; ICMS-ST retido antes (ValorIcmsstRet) não soma."""
+    import datetime
+    import openpyxl
+    cab = CAB + ["ValorFrete", "ValorSeguro", "ValorOutrasDespesas", "ValorIpi", "ValorIcmsstRet", "ValorTotalItemNfe"]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(cab)
+    ch = "42261174555666000177550010000009991000009990"
+    d = datetime.datetime(2026, 11, 3)
+    base = [ch, 1, 999, "S", "Autorizado", None, d, "SC", "0", "74555666000177", "74111222000133", "A1", "22030000",
+            "CERVEJA", "5405", 100, 2, "ICMS10", "10", "0", 0, 0, 0, None, None, "01", "01"]
+    l1 = list(base)
+    l1[5], l1[23] = 1, 15                       # ICMS-ST desta operação: soma
+    ws.append(l1 + [3, 1, 2.35, 5, 0, 0])       # frete, seguro, outras, IPI; vItem vazio
+    l2 = list(base)
+    l2[5], l2[23], l2[18] = 2, 0, "60"
+    ws.append(l2 + [0, 0, 0, 0, 9.9, 80])       # ST retido antes não soma; vItem errado é ignorado
+    p = TMP / "vnf.xlsx"
+    wb.save(p)
+    n = ler_planilha_dfe(p)[0]
+    assert n["vl_doc"] == round((100 - 2 + 15 + 3 + 1 + 2.35 + 5) + (100 - 2), 2)

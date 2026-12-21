@@ -421,6 +421,30 @@ def malha_fiscal(empresa_id: int):
     return {**malha.resumo(al), "alertas": al}
 
 
+# ------------------------------------------------------------------------- cruzamento SPED x SEFAZ
+@app.get("/api/empresas/{empresa_id}/cruzamento")
+def cruzamento_sped_sefaz(empresa_id: int, periodo: str | None = None):
+    from .engine import cruzamento
+    with db.tx() as con:
+        if not con.execute("SELECT 1 FROM empresas WHERE id=?", (empresa_id,)).fetchone():
+            raise HTTPException(404, "Empresa não encontrada")
+        meses = [r[0] for r in con.execute(
+            "SELECT DISTINCT substr(periodo_ini,1,7) FROM arquivos_sped WHERE empresa_id=? AND periodo_ini IS NOT NULL "
+            "AND tipo IN ('EFD_ICMS_IPI','EFD_CONTRIB') ORDER BY 1 DESC", (empresa_id,))]
+        r = cruzamento.cruzar(con, empresa_id, periodo or None)
+    return {**r, "meses": meses}
+
+
+class PeriodoCruz(BaseModel):
+    periodo: str | None = None
+
+
+@app.post("/api/empresas/{empresa_id}/cruzamento/abrir")
+def abrir_cruzamento(empresa_id: int, body: PeriodoCruz, request: Request):
+    from .reports.relatorios import gerar_excel_cruzamento
+    return _abrir(gerar_excel_cruzamento(empresa_id, body.periodo or None), request)
+
+
 # ------------------------------------------------------------------------- empresas e análises
 @app.get("/api/empresas")
 def empresas():

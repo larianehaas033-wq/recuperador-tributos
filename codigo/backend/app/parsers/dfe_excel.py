@@ -107,8 +107,14 @@ def ler_planilha_dfe(path: Path) -> list[dict]:
             cst_ibscbs=_s(r.get("CstIbscbs")), cclasstrib=_s(r.get("CClassTribIbscbs")),
         )
         n["itens"].append(it)
-        total_item = _f(r.get("ValorTotalItemNfe")) or (it["vl_item"] - it["vl_desc"] + it["vl_frete"] + it["vl_outro"]
-                                                       + it["vl_icms_st"] + it["vl_ipi"])
+        # vNF pela regra do MOC da NF-e (W16): vProd - vDesc - vICMSDeson (se deduz) + vST + vFCPST + vFrete + vSeg
+        # + vOutro + vII + vIPI + vIPIDevol. A coluna ValorTotalItemNfe (vItem) vem vazia ou incompleta em parte das
+        # notas, e o ICMS-ST retido anteriormente (ValorIcmsstRet) não soma no total.
+        total_item = (it["vl_item"] - it["vl_desc"] + it["vl_frete"] + _f(r.get("ValorSeguro")) + it["vl_outro"]
+                      + _f(r.get("ValorIcmsst")) + _f(r.get("ValorFcpRetSt")) + _f(r.get("ValorIiImposto"))
+                      + it["vl_ipi"] + _f(r.get("ValorIpiDevolucao")))
+        if _s(r.get("IndicaDeduzDeson")) == "1":
+            total_item -= _f(r.get("ValorIcmsDesonerado"))
         n["vl_doc"] += total_item
         n["vl_icms"] += it["vl_icms"]
         n["vl_icms_st"] += it["vl_icms_st"]

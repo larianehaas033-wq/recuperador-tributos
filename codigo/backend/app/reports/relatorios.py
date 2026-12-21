@@ -370,6 +370,73 @@ def gerar_excel_cadastro(empresa_id: int) -> Path:
     return out
 
 
+def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
+    """Cruzamento SPED x SEFAZ: aba Resumo (por tipo de inconsistência) e aba Inconsistências (nota a nota)."""
+    from ..engine import cruzamento as cz
+    with db.tx() as con:
+        e = dict(con.execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone())
+        r = cz.cruzar(con, empresa_id, periodo)
+    wb = Workbook()
+    head = Font(bold=True, color="FFFFFF")
+    fill = PatternFill("solid", fgColor=NAVY)
+    cor = {"ALTA": "B42318", "MEDIA": "B54708", "BAIXA": "475467"}
+    nome_g = {"ALTA": "Alta", "MEDIA": "Média", "BAIXA": "Baixa"}
+
+    def cabecalho(ws, cols, widths):
+        ws.append(cols)
+        for i, w in enumerate(widths, 1):
+            c = ws.cell(row=ws.max_row, column=i)
+            c.font, c.fill = head, fill
+            c.alignment = Alignment(vertical="center", wrap_text=True)
+            ws.column_dimensions[get_column_letter(i)].width = w
+        ws.freeze_panes = f"A{ws.max_row + 1}"  # string: não cria a linha 2 vazia
+
+    res = r["resumo"]
+    ws = wb.active
+    ws.title = "Resumo"
+    ws.append([f"Cruzamento SPED x SEFAZ: {e['nome']} ({_cnpj(e['cnpj'])})"])
+    ws.cell(row=1, column=1).font = Font(bold=True, size=13, color=NAVY)
+    ws.append([f"Gerado em {datetime.now():%d/%m/%Y %H:%M}. Notas do SPED: {res.get('notas_sped', 0)} · notas do SEFAZ "
+               f"(XML/DF-e): {res.get('notas_sefaz', 0)} · conferidas nas duas: {res.get('notas_conferidas', 0)} · "
+               f"itens conferidos: {res.get('itens_conferidos', 0)}"])
+    if res.get("cobertura_ini"):
+        ws.append([f"Notas do SEFAZ emitidas de {res['cobertura_ini']} a {res['cobertura_fim']}."])
+    for a in r["avisos"]:
+        ws.append([a])
+    ws.append([])
+    cabecalho(ws, ["Gravidade", "Inconsistência", "Escrituração", "Ocorrências", "Notas", "Diferença (SPED - SEFAZ)"],
+              [11, 70, 18, 12, 10, 22])
+    for l in res["por_tipo"]:
+        ws.append([nome_g[l["gravidade"]], l["titulo"], l["escrituracao"], l["qtd"], l["notas"], l["diferenca"]])
+        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color=cor[l["gravidade"]])
+        ws.cell(row=ws.max_row, column=6).number_format = '#,##0.00'
+    if not res["por_tipo"]:
+        ws.append(["", "Nenhuma inconsistência entre o SPED e as notas do SEFAZ importadas."])
+    ws.append([])
+    ws.append(["Alta = imposto a menor ou crédito a maior (o fisco cobra). Média = dado diferente do documento "
+               "(intimação, retificação). Baixa = conferir (forma de escriturar ou crédito não aproveitado)."])
+
+    ws = wb.create_sheet("Inconsistências")
+    cabecalho(ws, ["Gravidade", "Inconsistência", "Escrituração", "Entrada/Saída", "Competência", "Data", "Nº da nota",
+                   "Participante", "Item", "Produto", "Campo", "No SPED", "No SEFAZ", "Diferença", "Detalhe",
+                   "Como corrigir", "Fundamento", "Chave de acesso"],
+              [10, 46, 15, 11, 11, 11, 11, 17, 7, 40, 16, 16, 16, 12, 45, 55, 55, 47])
+    for a in r["inconsistencias"]:
+        ws.append([nome_g[a["gravidade"]], a["titulo"], a["escrituracao"], a["operacao"],
+                   f"{a['periodo'][5:]}/{a['periodo'][:4]}" if a["periodo"] else "", a["data"], a["numero"],
+                   _cnpj(a["participante"]), a["num_item"], a["produto"], a["campo"], a["sped"], a["sefaz"],
+                   a["diferenca"], a["detalhe"], a["corrigir"], a["fundamento"], a["chave"]])
+        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color=cor[a["gravidade"]])
+        ws.cell(row=ws.max_row, column=14).number_format = '#,##0.00'
+    ws.auto_filter.ref = ws.dimensions
+    nome = "".join(ch for ch in (e["nome"] or "empresa") if ch.isalnum() or ch in " -_")[:40].strip().replace(" ", "_")
+    suf = f"_{periodo}" if periodo else ""
+    out = _livre(config.DATA_DIR / "relatorios" / f"Cruzamento_SPED_SEFAZ_{nome}{suf}.xlsx")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(out)
+    return out
+
+
 # ------------------------------------------------------------------------------------------ PDF
 def _texto_pdf(v) -> str:
     """Tira caracteres de controle e símbolos fora da fonte (emoji etc.) para o PDF não falhar."""
