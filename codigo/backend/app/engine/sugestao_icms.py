@@ -103,9 +103,10 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         if cesta:
             if (data_iso or "") > "2026-12-31":
                 conferir.append("Redução da cesta básica prorrogada para 2027 com condições: confira.")
-            red = float((base.cesta_icms or {}).get("reducao_base", 41.667))
             al, _ = _aliq_interna(base, uf_emp, ncm, desc)
-            return fim("20", al, valor * (1 - red / 100),
+            if contribuinte and (data_iso or "9999") >= "2020-03-01":
+                al = 12.0                                  # base reduzida sobre a alíquota de 12% (mesma carga de 7%)
+            return fim("20", al, valor * float(cesta["carga"]) / al,
                        f"Cesta básica de SC ({cesta['item']}): base reduzida para carga de {cesta['carga']:g}% "
                        f"({cesta['fundamento']}).")
         al, fund = _aliq_interna(base, uf_emp, ncm, desc)
