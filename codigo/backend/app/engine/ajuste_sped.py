@@ -36,7 +36,8 @@ OPCOES = [
     ("CANCELADA_NO_SEFAZ", "Nota cancelada no SEFAZ (própria: COD_SIT 02; de terceiro: sai do SPED)", True),
     ("CANCELADA_NO_SPED", "Nota autorizada lançada como cancelada: lançar com itens e valores", True),
     ("CREDITO_MAIOR", "Crédito de ICMS igual ao destacado (base, alíquota e valor do XML)", True),
-    ("CREDITO_MENOR", "Crédito de ICMS menor que o destacado: lançar o destacado (só se o crédito não for vedado)", False),
+    ("CREDITO_MENOR", "Crédito de ICMS menor que o destacado: lançar o destacado só onde a sugestão é \"pode lançar\"",
+     True),
     ("DEBITO_MENOR", "Débito de ICMS igual ao destacado na venda", True),
     ("DEBITO_MAIOR", "Débito de ICMS maior que o destacado: lançar o destacado", True),
     ("ICMS_ST_DIVERGENTE", "ICMS-ST da venda igual ao do XML", True),
@@ -247,6 +248,9 @@ class Corretor:
         self.delta_cred = 0.0
         self._chave_atual = None
         self.avisos_nota_nova = False
+        self.avisos_pgto = False
+        self.avisos_data = False
+        self.novos_0150: list = []
 
     # ---------------------------------------------------------------------------------------- registro de mudança
     def log(self, nota, registro, campo, antes, depois, motivo, item=None):
@@ -330,6 +334,9 @@ class Corretor:
                     op = "ICMS_ST_ENTRADA"
                 if a["codigo"] in NAO_CORRIGE:
                     self.nao_corrigido(a, NAO_CORRIGE[a["codigo"]])
+                elif a["codigo"] == "CREDITO_MENOR" and a.get("sugestao") != "PODE_LANCAR":
+                    if op in self.opcoes:
+                        self.nao_corrigido(a, a.get("detalhe") or "Crédito não lançado: confira.")
                 elif op in self.opcoes:
                     sel.append(a)
             if not sel:
@@ -536,7 +543,7 @@ class Corretor:
                 antes = c100.set(i, cz._num(v))
                 self.log(num_doc, "C100", nome, antes, cz._num(v), "Série/número diferente do documento")
         if "PARTICIPANTE_DIVERGENTE" in cods and x:
-            cod = self.part_por_cnpj.get(x["cnpj_part"])
+            cod = self._participante(x["cnpj_part"], num_doc)
             if cod:
                 antes = c100.set(4, cod)
                 self.log(num_doc, "C100", "COD_PART", antes, cod, "Participante diferente do documento")
@@ -790,10 +797,11 @@ class Corretor:
         if x["modelo"] != "55":
             self.nao_corrigido(inc, "Só NF-e (modelo 55) é lançada automaticamente.")
             return []
-        cod_part = self.part_por_cnpj.get(x["cnpj_part"])
+        cod_part = self._participante(x["cnpj_part"], num_doc)
         if not cod_part:
-            self.nao_corrigido(inc, f"O participante (CNPJ/CPF {x['cnpj_part']}) não está no 0150 deste SPED: "
-                                    "cadastre-o no sistema e lance a nota, ou gere o SPED de novo.")
+            self.nao_corrigido(inc, f"O participante (CNPJ/CPF {x['cnpj_part']}) não está no 0150 deste SPED e não há "
+                                    "XML dele importado (a planilha do DF-e não traz nome e endereço): importe o XML da "
+                                    "nota ou cadastre-o no sistema.")
             return []
         if not xi:
             self.nao_corrigido(inc, "A nota não tem itens no XML/planilha importada.")
@@ -802,10 +810,18 @@ class Corretor:
             [r for r in (self._c170_do_xml(d, x, entrada, propria) for _, d in sorted(xi.items())) if r is not None]
         tam = self.tam.get("C100", 31)
         frete = sum(d.get("vl_frete") or 0 for d in xi.values())
+        # entrada emitida no mês anterior e lançada neste: a data de entrada tem de estar no período do arquivo
+        dt_es = fd(x["data"]) if (x["data"] or "")[:7] == self.periodo else fd(f"{self.periodo}-01")
+        ind_pgto = x.get("ind_pag") if x.get("ind_pag") in ("0", "1") else "2"
+        ind_frt = x.get("mod_frete") if x.get("mod_frete") in ("0", "1", "2", "3", "4", "9") else ("0" if frete else "9")
+        if ind_pgto == "2" or not x.get("mod_frete"):
+            self.avisos_pgto = True
+        if dt_es != fd(x["data"]):
+            self.avisos_data = True
         c100 = novo("C100", [x["ind_oper"], x["ind_emit"], cod_part, "55", "00", cz._num(x["serie"]), num_doc,
-                             x["chave"], fd(x["data"]), fd(x["data"]), fv(x["vl_doc"]), "2",
+                             x["chave"], fd(x["data"]), dt_es, fv(x["vl_doc"]), ind_pgto,
                              fv(sum(d["vl_desc"] or 0 for d in xi.values())), "0",
-                             fv(sum(d["vl_item"] or 0 for d in xi.values())), "0" if frete else "9", fv(frete),
+                             fv(sum(d["vl_item"] or 0 for d in xi.values())), ind_frt, fv(frete),
                              fv(sum(d.get("vl_seg") or 0 for d in xi.values())),
                              fv(sum(d.get("vl_outro") or 0 for d in xi.values())), "0", "0", "0", "0",
                              fv(sum(d["vl_ipi"] or 0 for d in xi.values())), fv(x["vl_pis"]), fv(x["vl_cofins"]), "0",
@@ -825,6 +841,27 @@ class Corretor:
             self.avisos_nota_nova = True
         return regs
 
+    # ---------------------------------------------------------------------------------------- 0150
+    def _participante(self, doc: str, num_doc) -> str | None:
+        """COD_PART do CNPJ/CPF no 0150; se não houver, cadastra com os dados do XML (emitente/destinatário)."""
+        if not doc:
+            return None
+        if doc in self.part_por_cnpj:
+            return self.part_por_cnpj[doc]
+        p = self.con.execute("SELECT * FROM participantes_xml WHERE cnpj=?", (doc,)).fetchone()
+        if not p or not p["nome"]:
+            return None
+        cod = doc
+        cnpj, cpf = (doc, "") if len(doc) == 14 else ("", doc)
+        ie = "" if (p["ie"] or "").upper() in ("ISENTO", "") else only_digits(p["ie"])
+        self.novos_0150.append(novo("0150", [cod, p["nome"][:100], "1058", cnpj, cpf, ie, p["cod_mun"] or "", "",
+                                             (p["endereco"] or "")[:60], (p["numero"] or "")[:10],
+                                             (p["complemento"] or "")[:60], (p["bairro"] or "")[:60]],
+                                    self.tam.get("0150", 15)))
+        self.part_por_cnpj[doc] = cod
+        self.log(num_doc, "0150", "participante novo", "", f"{cod} - {p['nome']}", "Participante cadastrado pelo XML")
+        return cod
+
     # ---------------------------------------------------------------------------------------- 0400
     def _natureza(self, cfop: str) -> str:
         if cfop not in self.naturezas:
@@ -836,6 +873,11 @@ class Corretor:
     # ---------------------------------------------------------------------------------------- cadastros novos
     def _inserir_cadastros(self):
         regs = self.arquivo.regs
+        if self.novos_0150:
+            i = max((j for j, r in enumerate(regs) if r.reg in ("0150", "0175")), default=None)
+            if i is None:
+                i = max(j for j, r in enumerate(regs) if r.reg in ("0000", "0001", "0005", "0015", "0100"))
+            regs[i + 1:i + 1] = self.novos_0150
         if self.novas_0400:
             i = max((j for j, r in enumerate(regs) if r.reg in ("0400",)), default=None)
             if i is None:
@@ -959,7 +1001,14 @@ def corrigir(con, empresa_id: int, periodo: str, opcoes: list[str] | None, pasta
     c.arquivo.gravar(out)
     if c.avisos_nota_nova:
         c.avisos.append("Notas de entrada lançadas pelo programa: a data de entrada foi preenchida com a data de "
-                        "emissão e a forma de pagamento como 2 (outros). Confira antes de transmitir.")
+                        "emissão (o XML não tem a data de chegada). Confira antes de transmitir.")
+    if c.avisos_data:
+        c.avisos.append("Notas emitidas no fim do mês anterior foram lançadas neste mês com data de entrada no dia 1º. "
+                        "Ajuste a data se a mercadoria chegou em outro dia.")
+    if c.avisos_pgto:
+        c.avisos.append("Em parte das notas lançadas a forma de pagamento ou o frete não vieram no arquivo do SEFAZ "
+                        "(a planilha do DF-e não traz): ficaram como 2 (outros) e pelo valor do frete. Com o XML, o "
+                        "programa usa o que está na nota.")
     if any(m["registro"] == "0200" and m["campo"] == "produto novo" for m in c.mudancas):
         c.avisos.append("Foram criados produtos no 0200 para itens sem código na empresa (código = raiz do CNPJ do "
                         "fornecedor + código dele). Confira no cadastro do sistema.")

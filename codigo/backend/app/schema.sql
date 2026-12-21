@@ -59,7 +59,9 @@ CREATE TABLE IF NOT EXISTS notas_fiscais (
     vl_icms       REAL,
     vl_icms_st    REAL,
     vl_pis        REAL,
-    vl_cofins     REAL
+    vl_cofins     REAL,
+    ind_pag       TEXT,                      -- XML: indicador da forma de pagamento (0 à vista, 1 a prazo)
+    mod_frete     TEXT                       -- XML: modalidade do frete (transp/modFrete)
 );
 CREATE INDEX IF NOT EXISTS ix_nf_chave ON notas_fiscais(chave);
 CREATE INDEX IF NOT EXISTS ix_nf_emp ON notas_fiscais(empresa_id, origem, periodo);
@@ -360,4 +362,18 @@ CREATE TABLE IF NOT EXISTS prec_grupos (
     ncm_prefixos    TEXT DEFAULT '',                  -- separados por vírgula (ex.: 22, 2106)
     margem          REAL NOT NULL,
     icms            REAL                               -- alíquota de ICMS própria do grupo (opcional)
+);
+
+-- Participantes lidos dos XMLs (emitente e destinatário): o "Corrigir SPED pelo SEFAZ" cadastra no 0150 quem falta
+CREATE TABLE IF NOT EXISTS participantes_xml (
+    cnpj          TEXT PRIMARY KEY,          -- CNPJ ou CPF (só dígitos)
+    nome          TEXT,
+    ie            TEXT,
+    cod_mun       TEXT,
+    uf            TEXT,
+    endereco      TEXT,
+    numero        TEXT,
+    complemento   TEXT,
+    bairro        TEXT,
+    atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP
 );

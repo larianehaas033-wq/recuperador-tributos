@@ -78,6 +78,15 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
     data = dh[:10] if dh else None
     tot = inf.find("total/ICMSTot")
 
+    def _part(el, ender):
+        if el is None:
+            return None
+        e = el.find(ender)
+        return dict(cnpj=only_digits(_t(el, "CNPJ") or _t(el, "CPF")), nome=_t(el, "xNome"), ie=_t(el, "IE"),
+                    cod_mun=_t(e, "cMun"), uf=_t(e, "UF"), endereco=_t(e, "xLgr"), numero=_t(e, "nro"),
+                    complemento=_t(e, "xCpl"), bairro=_t(e, "xBairro"))
+    ind_pag = _t(inf, "pag/detPag/indPag") or _t(ide, "indPag")  # NF-e 4.0: detPag/indPag; 3.10: ide/indPag
+
     nota = dict(
         tipo="NFE",
         arquivo=nome,
@@ -106,6 +115,9 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
         vl_pis=_f(tot, "vPIS"),
         vl_cofins=_f(tot, "vCOFINS"),
         itens=[],
+        ind_pag=ind_pag,                    # 0 à vista, 1 a prazo
+        mod_frete=_t(inf, "transp/modFrete"),
+        participantes=[p for p in (_part(emit, "enderEmit"), _part(dest, "enderDest")) if p and p["cnpj"]],
     )
     for det in inf.findall("det"):
         prod = det.find("prod")

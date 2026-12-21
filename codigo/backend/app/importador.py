@@ -22,7 +22,7 @@ ITEM_COLS = [
 NOTA_COLS = [
     "empresa_id", "arquivo_id", "origem", "chave", "modelo", "serie", "numero", "data", "periodo", "ind_oper",
     "ind_emit", "cnpj_emit", "cnpj_part", "crt_emit", "cod_sit", "cancelada", "vl_doc", "vl_icms", "vl_icms_st", "vl_pis",
-    "vl_cofins", "fin_nfe", "chave_ref", "vl_cred_sn", "resumo_pis",
+    "vl_cofins", "fin_nfe", "chave_ref", "vl_cred_sn", "resumo_pis", "ind_pag", "mod_frete",
 ]
 
 REGIME = {"1": "LUCRO_REAL", "2": "LUCRO_PRESUMIDO", "3": "MISTO"}
@@ -252,6 +252,21 @@ def _criar_empresas_dos_xmls(con, notas: list[dict], empresas: dict[str, int]) -
     return criadas
 
 
+def _gravar_participantes(con, notas: list[dict]) -> None:
+    """Nome, IE e endereço do emitente e do destinatário (só o XML traz; a planilha do DF-e não)."""
+    vistos = {}
+    for n in notas:
+        for p in n.get("participantes") or []:
+            if p.get("nome") and p.get("cnpj"):
+                vistos[p["cnpj"]] = p
+    con.executemany(
+        "INSERT INTO participantes_xml (cnpj, nome, ie, cod_mun, uf, endereco, numero, complemento, bairro) "
+        "VALUES (:cnpj,:nome,:ie,:cod_mun,:uf,:endereco,:numero,:complemento,:bairro) ON CONFLICT(cnpj) DO UPDATE SET "
+        "nome=excluded.nome, ie=excluded.ie, cod_mun=excluded.cod_mun, uf=excluded.uf, endereco=excluded.endereco, "
+        "numero=excluded.numero, complemento=excluded.complemento, bairro=excluded.bairro, "
+        "atualizado_em=CURRENT_TIMESTAMP", list(vistos.values()))
+
+
 def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_extra: list | None = None,
                   rotulo: str = "XMLs") -> dict:
     """Importa XMLs (arquivos, pastas, zip). Cada nota vai para a empresa cujo CNPJ (raiz) é emitente
@@ -283,11 +298,15 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
         h = hashlib.sha256("|".join(sorted(n["chave"] for n in notas)).encode()).hexdigest()
         # XMLs importados antes da 1.4.14 não guardaram finalidade, nota referenciada e crédito do Simples
         resumo["completadas"] = 0
+        _gravar_participantes(con, notas)
         for n in notas:
             c = con.execute("UPDATE notas_fiscais SET fin_nfe=?, chave_ref=?, vl_cred_sn=?, crt_emit=coalesce(crt_emit, ?)"
                             " WHERE chave=? AND origem='XML' AND fin_nfe IS NULL",
                             (n.get("fin_nfe"), n.get("chave_ref"), n.get("vl_cred_sn"), n.get("crt_emit"), n["chave"]))
             resumo["completadas"] += c.rowcount
+            if n["chave"] in existentes and (n.get("ind_pag") or n.get("mod_frete")):
+                con.execute("UPDATE notas_fiscais SET ind_pag=coalesce(ind_pag, ?), mod_frete=coalesce(mod_frete, ?) "
+                            "WHERE chave=? AND origem='XML'", (n.get("ind_pag"), n.get("mod_frete"), n["chave"]))
             if n["chave"] in existentes:
                 con.executemany(
                     "UPDATE itens_nota SET vl_frete=?, vl_seg=?, vl_outro=?, vl_cred_sn=?, aliq_icms_st=? WHERE chave=?"
@@ -335,7 +354,8 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                 crt_emit=n.get("crt_emit"),
                 fin_nfe=n.get("fin_nfe"), chave_ref=n.get("chave_ref"), vl_cred_sn=n.get("vl_cred_sn"),
                 cancelada=cancelada, vl_doc=n["vl_doc"], vl_icms=n["vl_icms"], vl_icms_st=n["vl_icms_st"],
-                vl_pis=n["vl_pis"], vl_cofins=n["vl_cofins"],
+                vl_pis=n["vl_pis"], vl_cofins=n["vl_cofins"], ind_pag=n.get("ind_pag") or None,
+                mod_frete=n.get("mod_frete") or None,
             )
             cur = con.execute(
                 f"INSERT INTO notas_fiscais ({','.join(NOTA_COLS)}) VALUES ({','.join('?' * len(NOTA_COLS))})",

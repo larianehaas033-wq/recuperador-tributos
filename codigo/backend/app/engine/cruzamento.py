@@ -395,7 +395,17 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
             "SELECT DISTINCT substr(periodo_ini,1,7) FROM arquivos_sped WHERE empresa_id=? AND tipo=?",
             (empresa_id, COMO_ESCRITURACAO[origem]))}
         for x in notas_xml:
-            if x["periodo"] not in meses or x["chave"] in todas_chaves_origem or x["cancelada"]:
+            if x["chave"] in todas_chaves_origem or x["cancelada"]:
+                continue
+            if x["periodo"] not in meses:
+                # entrada emitida no fim do mês anterior, que não está no SPED daquele mês nem neste: é deste mês
+                ant = _fim_do_mes_anterior(x, meses, meses_todos) if origem == "SPED_ICMS" else None
+                if ant and not entrada_do_emitente.get(x["id"]):
+                    out.add("SO_NO_SEFAZ", "ALTA", None, xml=x, escrit=origem, campo="C100",
+                            sefaz=_r(x["vl_doc"]), diferenca=_r(x["vl_doc"]),
+                            detalhe=f"Emitida em {x['data'][8:10]}/{x['data'][5:7]}/{x['data'][:4]}, no fim do mês "
+                                    f"anterior, e não está no SPED de {ant[5:]}/{ant[:4]} nem neste: lançar neste mês "
+                                    "(a data de entrada fica o 1º dia do mês; confira).")
                 continue
             if origem == "SPED_CONTRIB" and x["ind_oper"] == "0":
                 continue  # compra sem crédito não precisa estar na EFD-Contribuições
@@ -407,10 +417,14 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
             if x["ind_oper"] == "0" and x["data"]:
                 ano, mes, dia = (int(v) for v in x["data"].split("-"))
                 prox = f"{ano + (mes == 12)}-{(mes % 12) + 1:02d}"
-                if dia > calendar.monthrange(ano, mes)[1] - 5 and prox not in meses_todos:
+                if dia > calendar.monthrange(ano, mes)[1] - 5:
                     grav = "MEDIA"
-                    det = (f"Emitida no fim do mês; se a mercadoria chegou em {prox[5:]}/{prox[:4]}, a nota vai na "
-                           "EFD desse mês (importe-a para conferir).")
+                    if prox in meses_todos:
+                        det = (f"Emitida no fim do mês e também não está no SPED de {prox[5:]}/{prox[:4]}: a correção "
+                               f"do SPED de {prox[5:]}/{prox[:4]} lança a nota como entrada daquele mês.")
+                    else:
+                        det = (f"Emitida no fim do mês; se a mercadoria chegou em {prox[5:]}/{prox[:4]}, a nota vai na "
+                               "EFD desse mês (importe-a para conferir).")
             out.add("SO_NO_SEFAZ", grav, None, xml=x, escrit=origem, campo="C100",
                     sefaz=_r(x["vl_doc"]), diferenca=_r(x["vl_doc"]), detalhe=det)
 
@@ -501,7 +515,61 @@ def _cruzar_nota(out: _Coletor, origem: str, n: dict, x: dict, its: list, itx: l
             _cruzar_itens_contrib(out, origem, n, x, por_num_s, por_num_x, entrada, propria, stats)
 
 
-def _icms(out, origem, n, x, v_sped, v_doc, entrada, item, produto, campo):
+def _fim_do_mes_anterior(x: dict, meses: set, meses_todos: set) -> str | None:
+    """Entrada emitida nos últimos 5 dias do mês anterior a um mês em análise, com o SPED daquele mês importado.
+    Devolve o mês de emissão (AAAA-MM) ou None."""
+    if x["ind_oper"] != "0" or not x["data"] or not x["periodo"]:
+        return None
+    ano, mes, dia = (int(v) for v in x["data"].split("-"))
+    prox = f"{ano + (mes == 12)}-{(mes % 12) + 1:02d}"
+    if prox in meses and x["periodo"] in meses_todos and dia > calendar.monthrange(ano, mes)[1] - 5:
+        return x["periodo"]
+    return None
+
+
+_REGRAS = None
+
+
+def _regras():
+    global _REGRAS
+    if _REGRAS is None:
+        from ..rules.loader import carregar
+        _REGRAS = carregar()
+    return _REGRAS
+
+
+def sugestao_credito(cfop_sped: str, cst_doc: str, ncm: str, data: str, descricao: str, uf: str = "SC"):
+    """O crédito destacado e não lançado pode ser aproveitado? (decisão, texto). Decisões: VEDADO, CONFERIR,
+    PODE_LANCAR. Só decide com a regra na base; sem regra, CONFERIR."""
+    suf = (cfop_sped or "")[1:]
+    if suf in ("556", "407"):
+        return "VEDADO", ("Uso e consumo: sem crédito de ICMS (LC 87/96, art. 33, I).")
+    if suf in ("551", "406"):
+        return "VEDADO", "Ativo imobilizado: o crédito é pelo CIAP (1/48 por mês, LC 87/96, art. 20, § 5º), não no item."
+    if suf in ("910", "949", "911", "912", "913", "915", "916", "920", "921", "922", "923", "924", "925", "949"):
+        return "CONFERIR", "Entrada que não é compra (bonificação, remessa, outras): confira se dá crédito."
+    if _tem_st(cst_doc):
+        return "VEDADO", "Mercadoria com ICMS-ST na nota: o comprador não credita o ICMS próprio."
+    try:
+        r = _regras()
+        if r.na_st(uf, ncm, data, descricao):
+            return "CONFERIR", ("Produto da lista de ST de SC (RICMS/SC-01, Anexo 1-A), mas a nota veio sem ST: confira "
+                                "a tributação antes de lançar o crédito.")
+        cesta = r.cesta_icms or {}
+        for it in cesta.get("itens", []):
+            if ncm and any(ncm.startswith(p) for p in it.get("ncm_prefixos", [])):
+                return "CONFERIR", (f"Produto da cesta básica de SC ({it['item']}, RICMS/SC-01, Anexo 2, art. 11-A, "
+                                    f"carga de {cesta.get('carga', 7):g}%): confira o crédito permitido antes de lançar.")
+    except Exception:  # noqa: BLE001 - sem base de regras, não decide
+        return "CONFERIR", "Confira a destinação e a tributação da saída antes de lançar o crédito."
+    if suf in ("101", "102", "111", "113", "116", "117", "118", "120", "121", "122", "124", "125", "126", "128"):
+        return "PODE_LANCAR", ("Compra para revenda ou industrialização com ICMS destacado: crédito permitido (LC 87/96, "
+                               "arts. 20 e 23), desde que a saída do produto seja tributada (a base do programa ainda "
+                               "não tem as isenções de SC).")
+    return "CONFERIR", "Confira a destinação e a tributação da saída antes de lançar o crédito."
+
+
+def _icms(out, origem, n, x, v_sped, v_doc, entrada, item, produto, campo, ctx=None):
     v_sped, v_doc = v_sped or 0, v_doc or 0
     if abs(v_sped - v_doc) <= TOL:
         return
@@ -510,8 +578,16 @@ def _icms(out, origem, n, x, v_sped, v_doc, entrada, item, produto, campo):
         cod, grav = ("CREDITO_MAIOR", "ALTA") if dif > 0 else ("CREDITO_MENOR", "BAIXA")
     else:
         cod, grav = ("DEBITO_MENOR", "ALTA") if dif < 0 else ("DEBITO_MAIOR", "BAIXA")
+    det, decisao = "", None
+    if cod == "CREDITO_MENOR" and ctx:
+        decisao, det = sugestao_credito(ctx.get("cfop"), ctx.get("cst"), ctx.get("ncm"), x.get("data") or "",
+                                        produto or "")
+        det = {"VEDADO": "Sugestão: não lançar. ", "PODE_LANCAR": "Sugestão: pode lançar. ",
+               "CONFERIR": "Sugestão: conferir. "}[decisao] + det
     out.add(cod, grav, n, xml=x, escrit=origem, campo=campo, sped=_r(v_sped), sefaz=_r(v_doc), diferenca=dif,
-            item=item, produto=produto)
+            item=item, produto=produto, detalhe=det)
+    if decisao:
+        out.lista[-1]["sugestao"] = decisao
 
 
 def _cruzar_itens_icms(out, origem, n, x, por_s, por_x, entrada, propria, simples, stats):
@@ -571,7 +647,8 @@ def _cruzar_itens_icms(out, origem, n, x, por_s, por_x, entrada, propria, simple
                     sped=_r(s["vl_desc"]), sefaz=_r(d["vl_desc"]), diferenca=_r(s["vl_desc"]) - _r(d["vl_desc"]))
         # ICMS do item (fornecedor do Simples: o crédito é o vCredICMSSN da nota, conferido abaixo pelo total)
         if not (simples and entrada):
-            _icms(out, origem, n, x, s["vl_icms"], d["vl_icms"], entrada, it, prod, "VL_ICMS")
+            _icms(out, origem, n, x, s["vl_icms"], d["vl_icms"], entrada, it, prod, "VL_ICMS",
+                  ctx=dict(cfop=s["cfop"], cst=d["cst_icms"], ncm=d["ncm"] or s["ncm"]))
         # ICMS-ST retido nesta operação
         st_doc = d["vl_icms_st"] if _st_da_operacao(d["cst_icms"]) else 0.0
         if entrada and not propria:
