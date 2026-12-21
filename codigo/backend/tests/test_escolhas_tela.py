@@ -82,14 +82,14 @@ def test_cfop_cce_e_aliquota_marcados_como_resolvidos(tmp_path):
     r, B = rodar(tmp_path, _cfop_6949(), {cce["ref"]: {"acao": "resolvido"}, al["ref"]: {"acao": "resolvido"}})
     assert not any(p["codigo"].startswith("CFOP_UF") for p in r["pendentes"])
     assert {p["codigo"] for p in r["conferidos"]} == {"CFOP_UF_CCE", "CFOP_UF_ALIQUOTA"}
-    assert any(x[0] == "C170" and x[10] == "5949" for x in B)                 # a troca no SPED continua
+    assert any(x[0] == "C190" and x[2] == "5949" for x in B)                  # a troca no SPED continua
 
 
 def test_manter_o_cfop_desfaz_a_troca(tmp_path):
     r, _ = rodar(tmp_path, _cfop_6949())
     ref = pend(r, "CFOP_UF_CCE")["ref"]
     r, B = rodar(tmp_path, _cfop_6949(), {ref: {"acao": "manter_cfop"}})
-    assert any(x[0] == "C170" and x[10] == "6949" for x in B)
+    assert any(x[0] == "C190" and x[2] == "6949" for x in B)
     assert not any(p["codigo"].startswith("CFOP_UF") for p in r["pendentes"])
     assert r["depois"]["erros"] == 0                                         # fica só a advertência do CFOP
 

@@ -25,6 +25,7 @@ from datetime import date
 from pathlib import Path
 
 from .validador_sped import (CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, MODELOS_C100, MODELOS_FILHO, NUMERICOS, PAI,
+                             cest_existe, cod_rec_ok, nfe_propria_com_itens,
                              VERSAO_ANO, campos, chave_ok,
                              cnpj_ok, cpf_ok, cst_ok, data, documentos, g, gravar_sped, ler, municipios, num, validar_linhas)
 
@@ -49,6 +50,67 @@ def _s(r: list, n: int, v) -> None:
     r[n - 1] = "" if v is None else str(v)
 
 
+ROTULOS_APURACAO = [("Total de débitos (saídas + ajustes)", "debitos"), ("Total de créditos (entradas + ajustes)", "creditos"),
+                    ("Saldo credor do mês anterior", "saldo_credor_anterior"), ("Deduções", "deducoes"),
+                    ("ICMS a recolher", "a_recolher"), ("Saldo credor para o mês seguinte", "saldo_credor_transportar"),
+                    ("Débitos especiais", "debitos_especiais")]
+
+
+def resumo_apuracao(L: list[list[str]]) -> dict:
+    """Apuração do ICMS do arquivo, para a tela: E110 (débitos, créditos, saldo credor anterior, deduções, ICMS a
+    recolher, saldo credor a transportar), as guias do E116, e o ST (E210/E250) e o DIFAL/FCP (E316) por UF."""
+    e110 = next((r for r in L if r[0] == "E110"), None)
+    v = {k: num(g(e110, k)) for k in range(2, 16)} if e110 else {}
+    icms = dict(debitos=round(sum(v.get(k, 0) for k in (2, 3, 4, 5)), 2),
+                creditos=round(sum(v.get(k, 0) for k in (6, 7, 8, 9)), 2),
+                saldo_credor_anterior=v.get(10, 0.0), deducoes=v.get(12, 0.0), a_recolher=v.get(13, 0.0),
+                saldo_credor_transportar=v.get(14, 0.0), debitos_especiais=v.get(15, 0.0)) if e110 else None
+    guias = [dict(tipo="ICMS", uf="", cod_rec=g(r, 5), vencimento=g(r, 4), valor=num(g(r, 3))) for r in L if r[0] == "E116"]
+    uf = ""
+    for r in L:
+        if r[0] in ("E200", "E300"):
+            uf = g(r, 2)
+        elif r[0] == "E250":
+            guias.append(dict(tipo="ICMS-ST", uf=uf, cod_rec=g(r, 5), vencimento=g(r, 4), valor=num(g(r, 3))))
+        elif r[0] == "E316":
+            guias.append(dict(tipo="DIFAL/FCP", uf=uf, cod_rec=g(r, 5), vencimento=g(r, 4), valor=num(g(r, 3))))
+    return dict(icms=icms, guias=guias, total_guias=round(sum(x["valor"] for x in guias), 2))
+
+
+def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None = None) -> dict:
+    """Itens de uma nota para a correção na tela: os C170 do arquivo; sem C170 (NF-e própria), os itens do XML
+    importado (pela chave)."""
+    i100 = next((i for i, _ in documentos(L) if ref_nota(L[i]) == ref), None)
+    if i100 is None:
+        i100 = next((i for i, _ in documentos(L) if _sem_part(ref_nota(L[i])) == _sem_part(ref)), None)
+    if i100 is None:
+        return dict(fonte=None, itens=[], motivo="Nota não encontrada no arquivo.")
+    filhos = next(f for i, f in documentos(L) if i == i100)
+    c = L[i100]
+    desc = {g(r, 2): g(r, 3) for r in L if r[0] == "0200"}
+    c170 = [L[j] for j in filhos if L[j][0] == "C170"]
+    if c170:
+        return dict(fonte="SPED", nota=g(c, 8), itens=[dict(
+            num=g(r, 2), cod=g(r, 3), descricao=desc.get(g(r, 3), ""), cfop=g(r, 11), cst=g(r, 10),
+            vl_item=num(g(r, 7)), vl_desc=num(g(r, 8)), bc=num(g(r, 13)), aliq=num(g(r, 14)), icms=num(g(r, 15)),
+            bcst=num(g(r, 16)), st=num(g(r, 18)), ipi=num(g(r, 24)), outros=0.0) for r in c170])
+    if not con or empresa_id is None or not g(c, 9):
+        return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
+    try:
+        rs = con.execute("SELECT * FROM itens_nota WHERE empresa_id=? AND origem='XML' AND chave=? ORDER BY "
+                         "CAST(num_item AS INTEGER)", (empresa_id, g(c, 9))).fetchall()
+    except Exception:
+        rs = []
+    if not rs:
+        return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
+    return dict(fonte="XML", nota=g(c, 8), itens=[dict(
+        num=x["num_item"], cod=x["cod_item"], descricao=x["descricao"] or "", cfop=x["cfop"] or "",
+        cst=(x["cst_icms"] or "").zfill(3), vl_item=x["vl_item"] or 0.0, vl_desc=x["vl_desc"] or 0.0,
+        bc=x["vl_bc_icms"] or 0.0, aliq=x["aliq_icms"] or 0.0, icms=x["vl_icms"] or 0.0, bcst=x["vl_bc_icms_st"] or 0.0,
+        st=x["vl_icms_st"] or 0.0, ipi=x["vl_ipi"] or 0.0,
+        outros=(x["vl_frete"] or 0.0) + (x["vl_seg"] or 0.0) + (x["vl_outro"] or 0.0)) for x in rs])
+
+
 def ref_nota(c: list[str]) -> str:
     """Identifica a nota para a correção escolhida na tela: entrada/saída, emitente, participante, modelo, série
     e número (a situação e a chave ficam de fora, porque são justamente o que a correção muda)."""
@@ -70,14 +132,26 @@ def _valor(v) -> float | None:
         return None
 
 
-ACOES_TELA = {"chave", "cancelada", "inutilizada", "cst_sem_reducao", "base_reduzida", "manter_cfop", "resolvido"}
+ACOES_TELA = {"cod_rec", "chave", "cancelada", "inutilizada", "cst_sem_reducao", "base_reduzida", "manter_cfop", "resolvido"}
 
 
 def conferir_escolhas(escolhas: dict) -> str | None:
     """Confere as escolhas da tela antes de rodar: devolve a mensagem do primeiro problema (None = tudo certo)."""
     for ref, e in escolhas.items():
         acao = (e or {}).get("acao")
+        if ref.startswith("E116#"):
+            if acao != "cod_rec" or not re.fullmatch(r"\d{9}", re.sub(r"\D", "", str(e.get("codigo") or ""))):
+                return "Código de receita: informe os 9 dígitos (receita + classe de vencimento), ex.: 144910111."
+            continue
         nota = ref.split("#")[0].split("|")
+        if ref.endswith("#ITENS") and acao == "itens" and len(nota) == 6:
+            for x in e.get("itens") or []:
+                if not re.fullmatch(r"\d{3}", str(x.get("cst") or "").zfill(3)) or not re.fullmatch(r"\d{4}", str(x.get("cfop") or "")):
+                    return f"Nota {nota[5]}, item {x.get('num')}: CST (3 dígitos) e CFOP (4 dígitos) são obrigatórios."
+                for k in ("bc", "aliq"):
+                    if _valor(x.get(k)) is None or _valor(x.get(k)) < 0:
+                        return f"Nota {nota[5]}, item {x.get('num')}: base e alíquota têm de ser números."
+            continue
         if acao not in ACOES_TELA or len(nota) != 6:
             return "Correção desconhecida."
         if acao in ("chave", "cancelada"):
@@ -152,6 +226,7 @@ class Corretor:
         self._cadastros_sem_uso()
         self._compactar()
         self._apuracao()
+        self._cod_receita()
         self._contagens()
         return self.L
 
@@ -211,6 +286,11 @@ class Corretor:
                 novo = d if len(d) == 7 else ""
                 self.mudou("0200_CEST", r, "CEST", cest, novo or "(vazio)")
                 _s(r, 13, novo)
+            elif cest and not cest_existe(cest, data(g(self.L[0], 4))):
+                # o CEST é opcional no 0200; fora da tabela o PVA recusa. O certo vai no cadastro do produto no sistema.
+                self.mudou("0200_CEST_TABELA", r, f"CEST ({g(r, 2)})", cest,
+                           "(vazio): não existe na tabela de CEST do período; corrija o cadastro do produto")
+                _s(r, 13, "")
             if barra and (not barra.isdigit() or len(barra) not in (8, 12, 13, 14)):
                 self.mudou("0200_COD_BARRA", r, "COD_BARRA", barra, "(vazio)")
                 _s(r, 4, "")
@@ -309,6 +389,66 @@ class Corretor:
             self.mudou("C100_MANUAL", c, "CHV_NFE", g(c, 9) or "(vazio)", f"{k} (informada na tela)", nd)
             _s(c, 9, k)
             return d
+        return d
+
+    def _escolha_itens(self, d, itens: list[dict], nd):
+        """Itens corrigidos na tela (CST, CFOP, alíquota, base e ICMS de cada produto).
+        - Nota com C170 (terceiros, ou própria com C176/C177/C180/C181): o C170 de cada item muda e o C190 é refeito
+          pelos itens logo depois.
+        - NF-e própria sem C170 (Exceção 2): os itens vêm do XML e servem só para montar o C190 por CST/CFOP/alíquota;
+          o C170 não vai para o arquivo."""
+        c = d[0]
+        novos = {str(int(str(x.get("num")))) if str(x.get("num", "")).isdigit() else str(x.get("num")): x for x in itens}
+
+        def val(x, k):
+            v = _valor(x.get(k))
+            return 0.0 if v is None else v
+        c170 = [r for r in d if r[0] == "C170"]
+        if c170:
+            for r in c170:
+                x = novos.get(g(r, 2).lstrip("0") or "0")
+                if not x:
+                    continue
+                antes = f"CST {g(r, 10)} CFOP {g(r, 11)} BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
+                bc, al = val(x, "bc"), val(x, "aliq")
+                icms = _valor(x.get("icms"))
+                icms = round(bc * al / 100, 2) if icms is None else icms
+                _s(r, 10, str(x.get("cst") or g(r, 10)).zfill(3))
+                _s(r, 11, str(x.get("cfop") or g(r, 11)))
+                _s(r, 13, fv(bc))
+                _s(r, 14, fv(al))
+                _s(r, 15, fv(icms))
+                depois = f"CST {g(r, 10)} CFOP {g(r, 11)} BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
+                if antes != depois:
+                    self.mudou("ITEM_MANUAL", r, f"item {g(r, 2)} ({g(r, 3)})", antes, depois + " (corrigido na tela)", nd)
+            return d
+        grupos = {}
+        for x in itens:
+            k = (str(x.get("cst") or "").zfill(3), str(x.get("cfop") or ""), round(val(x, "aliq"), 2))
+            s_ = grupos.setdefault(k, dict(opr=0.0, bc=0.0, icms=0.0, bcst=0.0, st=0.0, ipi=0.0, merc=0.0))
+            bc = val(x, "bc")
+            icms = _valor(x.get("icms"))
+            s_["opr"] += val(x, "vl_item") - val(x, "vl_desc") + val(x, "st") + val(x, "ipi") + val(x, "outros")
+            s_["merc"] += val(x, "vl_item") - val(x, "vl_desc")
+            s_["bc"] += bc
+            s_["icms"] += round(bc * k[2] / 100, 2) if icms is None else icms
+            s_["bcst"] += val(x, "bcst")
+            s_["st"] += val(x, "st")
+            s_["ipi"] += val(x, "ipi")
+        if not grupos:
+            return d
+        linhas = []
+        for k in sorted(grupos):
+            s_ = grupos[k]
+            red = max(0.0, round(s_["merc"] - s_["bc"], 2)) if k[0][-2:] in ("20", "70") else 0.0
+            linhas.append(["C190", k[0], k[1], fv(k[2]), fv(s_["opr"]), fv(s_["bc"]), fv(s_["icms"]), fv(s_["bcst"]),
+                           fv(s_["st"]), fv(red), fv(s_["ipi"]), ""])
+        antes = "; ".join(f"{g(r, 2)}/{g(r, 3)}/{g(r, 4)}%: ICMS {g(r, 7)}" for r in d if r[0] == "C190")
+        pos = next((n for n, r in enumerate(d) if r[0] >= "C190"), len(d))
+        d = [r for r in d[:pos] if r[0] not in ("C190", "C191")] + linhas + \
+            [r for r in d[pos:] if r[0] not in ("C190", "C191")]
+        self.mudou("ITEM_MANUAL", c, "C190 pelos itens do XML",
+                   antes, "; ".join(f"{x[1]}/{x[2]}/{x[3]}%: ICMS {x[6]}" for x in linhas) + " (corrigido na tela)", nd)
         return d
 
     def _escolhas_da_nota(self):
@@ -527,6 +667,11 @@ class Corretor:
             if d is None:
                 return None
             c = d[0]
+        k_it = next((k for k in self.escolhas if k.endswith("#ITENS") and _sem_part(k[:-6]) == _sem_part(ref)), None)
+        if k_it and k_it not in self.aplicadas:
+            self.aplicadas.add(k_it)
+            d = self._escolha_itens(d, self.escolhas[k_it].get("itens") or [], nd)
+            c = d[0]
         sit, mod, emit, oper = g(c, 6), g(c, 5), g(c, 3), g(c, 2)
         if sit in CANC:
             return self._nota_cancelada(d, sit, mod, emit, oper, nd)
@@ -591,18 +736,25 @@ class Corretor:
         mod = g(d[0], 5)
         if mod not in MODELOS_C100:
             return d
+        # NF-e própria: o C170 só vai junto com C176/C177/C180/C181 (Exceção 2); sem eles, sai com os filhos
+        sem_itens = g(d[0], 3) == "0" and mod == "55" and g(d[0], 6) not in CANC and not nfe_propria_com_itens(d[1:])
         fora, caidos, novo = Counter(), set(), [d[0]]
         for r in d[1:]:
             reg = r[0]
-            if (reg in MODELOS_FILHO and mod not in MODELOS_FILHO[reg]) or PAI.get(reg) in caidos:
+            if (reg in MODELOS_FILHO and mod not in MODELOS_FILHO[reg]) or PAI.get(reg) in caidos or (
+                    sem_itens and reg == "C170"):
                 caidos.add(reg)
                 fora[reg] += 1
                 continue
             caidos.discard(reg)
             novo.append(r)
         if fora:
-            self.mudou("FILHO_MODELO", d[0], "registros filhos", ", ".join(f"{k} ({v})" for k, v in sorted(fora.items())),
-                       f"excluídos: não se informam para o modelo {mod} (Guia Prático)", nd)
+            self.mudou("C170_NFE_PROPRIA" if sem_itens and set(fora) <= {"C170", "C171", "C172", "C173", "C174",
+                                                                        "C175", "C177", "C178", "C179"}
+                       else "FILHO_MODELO", d[0], "registros filhos",
+                       ", ".join(f"{k} ({v})" for k, v in sorted(fora.items())),
+                       "excluídos: NF-e própria vai só com o C190 (Guia Prático, C100, Exceção 2)" if sem_itens
+                       else f"excluídos: não se informam para o modelo {mod} (Guia Prático)", nd)
         return novo
 
     def _itens(self, d, oper, nd):
@@ -986,6 +1138,29 @@ class Corretor:
         self._compactar()
 
     # ------------------------------------------------------------------ apuração
+    def _cod_receita(self):
+        """E116 com código de receita fora da tabela da UF. Em SC são 9 dígitos: receita (4) + classe de vencimento (5),
+        que depende da empresa (está no DARE). Vem da tela (escolha "E116#<receita>") ou do mês anterior (lembrado)."""
+        uf = g(self.L[0], 9)
+        for r in self.L:
+            if r[0] != "E116" or cod_rec_ok(uf, g(r, 5)):
+                continue
+            atual = g(r, 5)
+            ref = f"E116#{atual}"
+            e = self.escolhas.get(ref) or {}
+            novo = re.sub(r"\D", "", str(e.get("codigo") or ""))
+            if e.get("acao") == "cod_rec" and cod_rec_ok(uf, novo):
+                self.mudou("E116_COD_REC", r, "COD_REC", atual, novo + (" (o mesmo do mês anterior desta empresa)"
+                                                                      if e.get("lembrado") else " (informado na tela)"))
+                _s(r, 5, novo)
+                continue
+            self.pendente.append(dict(
+                codigo="E116_COD_REC", registro="E116", campo="COD_REC", valor=atual, nota="", ref=ref,
+                acoes=["cod_rec"], receita=atual[:4],
+                motivo="Em SC o código de receita do E116 tem 9 dígitos: os 4 da receita (1449 ICMS normal, 1473 ICMS-ST) "
+                       "+ os 5 da classe de vencimento (Portaria SEF 287/2011), ex.: 144910111. O código completo está no "
+                       "DARE do ICMS da empresa. Informe na tela: o programa lembra para os próximos meses desta empresa."))
+
     def _apuracao(self):
         idx = [i for i, r in enumerate(self.L) if r[0] == "E110"]
         if not idx:
@@ -1073,6 +1248,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     L = campos(brutas)
     from .validador_sped import Validador, comparar
     antes = Validador([list(r) for r in L], brutas).executar()
+    apur0 = resumo_apuracao(L)
     c = Corretor(L, con, empresa_id, escolhas)
     for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
         n = len(c.log)
@@ -1085,6 +1261,9 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     log = [m for m in c.log if not (m["codigo"] == "CONTAGEM" and m["antes"] == "recontado" and m["depois"] == "ok")
            ] + [m for m in c.log if m["codigo"] == "CONTAGEM" and m["antes"] == "recontado"][:1]
     cobertos = {(p["codigo"], p.get("nota")) for p in c.pendente} | {p["codigo"] for p in c.pendente} | c.tela_ok
+    refs_por_nota = defaultdict(set)
+    for i100, _ in documentos(c.L):
+        refs_por_nota[g(c.L[i100], 8)].add(ref_nota(c.L[i100]))
     for e in depois.get("ocorrencias", []):     # erro que ficou sem regra de correção também vai para a lista
         if e.get("codigo") in cobertos or (e.get("codigo"), e.get("nota")) in cobertos:
             continue
@@ -1092,6 +1271,9 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
                                valor=e.get("valor"), nota=e.get("nota"), linha=e.get("linha"),
                                motivo="O programa ainda não tem correção automática para este caso: "
                                       + (e.get("msg") or e.get("mensagem") or "") + " Corrija no sistema de origem."))
+    for p in c.pendente:                         # toda pendência de nota pode abrir a nota na tela
+        if p.get("nota") and not p.get("ref_nota") and len(refs_por_nota.get(p["nota"], ())) == 1:
+            p["ref_nota"] = next(iter(refs_por_nota[p["nota"]]))
     vistos, pend = set(), []
     for p in c.pendente:
         k = (p["codigo"], p["campo"], p.get("valor"), p.get("nota"))
@@ -1099,6 +1281,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
             vistos.add(k)
             pend.append(p)
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
+                apuracao=dict(antes=apur0, depois=resumo_apuracao(c.L)),
                 comparacao=comparar(antes, depois))
 
 
@@ -1144,6 +1327,22 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
     ws.row_dimensions[12].height = 32
     ws.column_dimensions["A"].width = 52
     ws.column_dimensions["B"].width = 14
+    ap = r.get("apuracao")
+    if ap:
+        w = wb.create_sheet("Apuração do ICMS")
+        aba(w, ["Apuração (E110)", "Arquivo recebido", "Arquivo corrigido", "Diferença"], [40, 18, 18, 14])
+        for rot, k in ROTULOS_APURACAO:
+            x, y = (ap["antes"]["icms"] or {}).get(k, 0.0), (ap["depois"]["icms"] or {}).get(k, 0.0)
+            w.append([rot, x, y, round(y - x, 2)])
+        w.append([])
+        w.append(["Guias (E116, E250, E316)", "Código da receita", "Vencimento", "Valor"])
+        for gx in ap["depois"]["guias"]:
+            w.append([f"{gx['tipo']} {gx['uf']}".strip(), gx["cod_rec"], gx["vencimento"], gx["valor"]])
+        w.append(["Total das guias", "", "", ap["depois"]["total_guias"]])
+        for row in w.iter_rows(min_row=2, min_col=2, max_col=4):
+            for cel in row:
+                if isinstance(cel.value, float):
+                    cel.number_format = "#,##0.00"
     for titulo, res in (("Erros do arquivo recebido", a), ("Erros depois da correção", d)):
         w = wb.create_sheet(titulo[:31])
         aba(w, ["Gravidade", "Código", "Linha", "Registro", "Nota", "Campo", "Valor", "O que está errado"],
@@ -1181,7 +1380,7 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 erros_novos=r["comparacao"]["erros_novos"], alteracoes=len(r["mudancas"]),
                 mudancas_por_tipo=Counter(m["codigo"] for m in r["mudancas"]).most_common(),
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
-                conferidos=r.get("conferidos", [])[:300],
+                conferidos=r.get("conferidos", [])[:300], apuracao=r.get("apuracao"),
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

@@ -1028,6 +1028,24 @@ def validar_sped_escolhas(lote: str, body: EscolhasValidacao):
     return {"job": _job(lambda progress: _validar_sped(destino, arqs[0].name, body.corrigir, body.escolhas, progress))}
 
 
+@app.get("/api/validar-sped/{lote}/nota")
+def validar_sped_nota(lote: str, ref: str):
+    """Itens da nota para corrigir na tela: os C170 do arquivo ou, na NF-e própria sem C170, os itens do XML."""
+    import re as _re
+    from .engine import correcao_validacao as cv
+    from .engine.validador_sped import campos, g, ler
+    destino = config.DATA_DIR / "uploads" / lote
+    if not _re.fullmatch(r"val-[0-9a-f]{8}", lote) or not destino.is_dir():
+        raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
+    arqs = [p for p in destino.iterdir() if p.is_file()]
+    if len(arqs) != 1:
+        raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
+    L = campos(ler(arqs[0])[0])
+    with db.tx() as con:
+        emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(L[0], 7),)).fetchone()
+        return cv.itens_da_nota(L, ref, con, emp["id"] if emp else None)
+
+
 def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress):
     from .engine import correcao_validacao as cv
     from .engine.validador_sped import campos, g, ler
@@ -1040,6 +1058,19 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
     progress("Validando e corrigindo", 0.4)
     pasta = config.DATA_DIR / "relatorios"
     saida = pasta / f"{Path(nome).stem}_validado.txt"
+    # código de receita do E116 informado na tela num mês: fica lembrado para os próximos meses da empresa
+    lembrar = config.DATA_DIR / "codigos_receita.json"
+    try:
+        memo = json.loads(lembrar.read_text(encoding="utf-8")) if lembrar.exists() else {}
+    except ValueError:
+        memo = {}
+    escolhas = dict(escolhas)
+    for k, e in list(escolhas.items()):
+        if k.startswith("E116#") and e.get("acao") == "cod_rec" and not e.get("lembrado"):
+            memo.setdefault(g(z, 7), {})[k[5:]] = "".join(ch for ch in str(e.get("codigo")) if ch.isdigit())
+            lembrar.write_text(json.dumps(memo, ensure_ascii=False), encoding="utf-8")
+    for rec, cod in memo.get(g(z, 7), {}).items():
+        escolhas.setdefault(f"E116#{rec}", {"acao": "cod_rec", "codigo": cod, "lembrado": True})
     with db.tx() as con:
         emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
         r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None, escolhas)

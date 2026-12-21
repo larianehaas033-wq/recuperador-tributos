@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { Fragment, useRef, useState } from 'react'
 import { aguardar, api } from '../api'
 import { Aviso, Icon, Kpi, Progresso, TabelaRolavel, Titulo } from '../ui'
 import { baixar } from './Analise'
@@ -50,6 +50,7 @@ export function QuadroValidacao({ v, titulo = 'Validação no padrão do PVA' })
 }
 
 const ROTULO = {
+  cod_rec: () => 'Informar o código completo (receita + classe de vencimento)',
   chave: () => 'Informar a chave certa',
   cancelada: () => 'Foi cancelada na SEFAZ: informar a chave',
   inutilizada: () => 'Número inutilizado na SEFAZ (tirar do arquivo)',
@@ -64,14 +65,122 @@ const ROTULO = {
       : 'Nota conferida: tirar da lista',
 }
 
-const GRUPO = (p) => p.codigo === 'C100_CHAVE_DV' ? 'Chave de acesso inválida'
+const GRUPO = (p) => p.codigo === 'E116_COD_REC' ? 'Código de receita do ICMS (E116)'
+  : p.codigo === 'C100_CHAVE_DV' ? 'Chave de acesso inválida'
   : p.codigo === 'C190_RED_BC' ? 'CST 20/70 sem redução da base'
     : p.codigo === 'CST_CCE' ? 'CST trocado em nota própria'
       : 'CFOP trocado de UF'
 
+const n2 = (v) => {
+  const t = String(v ?? '').trim()
+  const x = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t)
+  return Number.isFinite(x) ? x : 0
+}
+const br = (v) => n2(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+// Itens da nota para corrigir um a um (CST, CFOP, base, alíquota e ICMS de cada produto)
+function ItensDaNota({ lote, refNota, salvo, usar }) {
+  const [dados, setDados] = useState(null)
+  const [lista, setLista] = useState(null)
+  const [erro, setErro] = useState(null)
+  React.useEffect(() => {
+    api.get(`/api/validar-sped/${lote}/nota?ref=${encodeURIComponent(refNota)}`)
+      .then((d) => {
+        setDados(d)
+        const base = (d.itens || []).map((x) => ({ ...x, bc: br(x.bc), aliq: br(x.aliq), icms: br(x.icms) }))
+        const ja = salvo?.itens ? Object.fromEntries(salvo.itens.map((x) => [String(x.num), x])) : {}
+        setLista(base.map((x) => ({ ...x, ...(ja[String(x.num)] || {}) })))
+      })
+      .catch((e) => setErro(e.message))
+  }, [lote, refNota])
+  if (erro) return <Aviso tipo="erro">{erro}</Aviso>
+  if (!dados) return <div className="text-xs text-muted">Abrindo a nota...</div>
+  if (!dados.itens.length) return <div className="text-xs text-muted">{dados.motivo}</div>
+  const muda = (i, k, v) => setLista((l) => l.map((x, j) => {
+    if (j !== i) return x
+    const y = { ...x, [k]: v }
+    if (k === 'bc' || k === 'aliq') y.icms = br(n2(y.bc) * n2(y.aliq) / 100)
+    if (k === 'cst' && /(40|41|50|60)$/.test(v)) { y.bc = '0,00'; y.aliq = '0,00'; y.icms = '0,00' }
+    return y
+  }))
+  const tot = (k) => br(lista.reduce((a, x) => a + n2(x[k]), 0))
+  return (
+    <div>
+      <div className="mb-2 text-xs text-muted">
+        {dados.fonte === 'XML'
+          ? 'Itens do XML da nota. NF-e própria não leva C170 no SPED: os itens corrigidos servem para refazer o C190 (por CST, CFOP e alíquota), o C100 e o E110.'
+          : 'Itens do C170. Ao aplicar, o programa refaz o C190, o C100 e o E110 pelos itens.'}
+        {' '}Base, alíquota e ICMS de cada produto: o ICMS é recalculado ao mudar a base ou a alíquota (pode ajustar à mão).
+      </div>
+      <TabelaRolavel>
+        <table className="w-full min-w-[900px] text-xs">
+          <thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Produto</th><th>Valor</th><th>CST</th><th>CFOP</th><th>Base</th><th>Alíq. %</th><th>ICMS</th></tr></thead>
+          <tbody>{lista.map((x, i) => (
+            <tr key={x.num} className="border-t border-line">
+              <td className="num py-1">{x.num}</td>
+              <td className="max-w-[260px] truncate" title={x.descricao}>{x.cod} · {x.descricao}</td>
+              <td className="num">{br(n2(x.vl_item) - n2(x.vl_desc))}</td>
+              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cst} onChange={(ev) => muda(i, 'cst', ev.target.value)} /></td>
+              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cfop} onChange={(ev) => muda(i, 'cfop', ev.target.value)} /></td>
+              <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.bc} onChange={(ev) => muda(i, 'bc', ev.target.value)} /></td>
+              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.aliq} onChange={(ev) => muda(i, 'aliq', ev.target.value)} /></td>
+              <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.icms} onChange={(ev) => muda(i, 'icms', ev.target.value)} /></td>
+            </tr>
+          ))}
+            <tr className="border-t border-line font-semibold"><td colSpan={5} className="py-1">Total</td><td className="num">{tot('bc')}</td><td /><td className="num">{tot('icms')}</td></tr>
+          </tbody>
+        </table>
+      </TabelaRolavel>
+      <div className="mt-2 flex gap-2">
+        <button className="btn-gold" onClick={() => usar(lista.map((x) => ({ num: x.num, cst: x.cst, cfop: x.cfop, bc: x.bc, aliq: x.aliq, icms: x.icms, vl_item: x.vl_item, vl_desc: x.vl_desc, bcst: x.bcst, st: x.st, ipi: x.ipi, outros: x.outros })))}>Usar estes itens</button>
+        {salvo && <button className="btn-ghost" onClick={() => usar(null)}>Desfazer a correção dos itens</button>}
+      </div>
+    </div>
+  )
+}
+
+// Apuração do ICMS antes e depois das correções, e as guias
+function QuadroApuracao({ a }) {
+  if (!a || !a.depois?.icms) return null
+  const linhas = [['Total de débitos (saídas + ajustes)', 'debitos'], ['Total de créditos (entradas + ajustes)', 'creditos'],
+    ['Saldo credor do mês anterior', 'saldo_credor_anterior'], ['Deduções', 'deducoes'], ['ICMS a recolher', 'a_recolher'],
+    ['Saldo credor para o mês seguinte', 'saldo_credor_transportar']]
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-2 font-semibold text-navy">Apuração do ICMS e guias</div>
+      <table className="w-full max-w-[760px] text-sm">
+        <thead><tr className="text-left text-xs text-muted"><th className="py-1">E110</th><th className="text-right">Arquivo recebido</th><th className="text-right">Arquivo corrigido</th><th className="text-right">Diferença</th></tr></thead>
+        <tbody>{linhas.map(([rot, k]) => {
+          const x = a.antes?.icms?.[k] || 0, y = a.depois.icms[k] || 0, dif = y - x
+          return (
+            <tr key={k} className={`border-t border-line ${k === 'a_recolher' ? 'font-semibold' : ''}`}>
+              <td className="py-1">{rot}</td><td className="num text-right">{br(x)}</td><td className="num text-right">{br(y)}</td>
+              <td className={`num text-right ${Math.abs(dif) > 0.004 ? 'text-warn font-semibold' : 'text-muted'}`}>{Math.abs(dif) > 0.004 ? br(dif) : '-'}</td>
+            </tr>
+          )
+        })}</tbody>
+      </table>
+      {a.depois.guias.length > 0 && (
+        <table className="mt-3 w-full max-w-[760px] text-sm">
+          <thead><tr className="text-left text-xs text-muted"><th className="py-1">Guia</th><th>Código da receita</th><th>Vencimento</th><th className="text-right">Valor</th></tr></thead>
+          <tbody>
+            {a.depois.guias.map((gx, i) => (
+              <tr key={i} className="border-t border-line"><td className="py-1">{gx.tipo} {gx.uf}</td><td className="num">{gx.cod_rec}</td>
+                <td className="num">{gx.vencimento ? `${gx.vencimento.slice(0, 2)}/${gx.vencimento.slice(2, 4)}/${gx.vencimento.slice(4)}` : ''}</td>
+                <td className="num text-right">{br(gx.valor)}</td></tr>
+            ))}
+            <tr className="border-t border-line font-semibold"><td className="py-1" colSpan={3}>Valor das guias</td><td className="num text-right">{br(a.depois.total_guias)}</td></tr>
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
 // O que o programa não corrigiu sozinho e tem correção possível: a correção é escolhida aqui, item a item
-function CorrecoesManuais({ pendentes, conferidos = [], escolhas, setEscolhas, aplicar, rodando }) {
-  const itens = pendentes.filter((p) => p.ref && p.acoes)
+function CorrecoesManuais({ lote, pendentes, conferidos = [], escolhas, setEscolhas, aplicar, rodando }) {
+  const [aberta, setAberta] = useState(null)
+  const itens = pendentes.filter((p) => (p.ref && p.acoes) || p.ref_nota)
   if (!itens.length && !Object.keys(escolhas).length) return null
   const muda = (ref, e) => setEscolhas((x) => {
     const y = { ...x }
@@ -95,13 +204,19 @@ function CorrecoesManuais({ pendentes, conferidos = [], escolhas, setEscolhas, a
           <table className="w-full min-w-[900px] text-xs">
             <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Problema</th><th>Correção</th><th>Valor</th></tr></thead>
             <tbody>{itens.map((p) => {
-              const e = escolhas[p.ref] || {}
-              const [oper, emit, , mod, ser] = p.ref.split('#')[0].split('|')
+              const chaveLinha = p.ref || `${p.ref_nota}#${p.codigo}#${p.valor}`
+              const e = (p.ref && escolhas[p.ref]) || {}
+              const [oper, emit, , mod, ser] = (p.ref || p.ref_nota).split('#')[0].split('|')
+              const refNota = p.ref_nota || (p.ref && p.ref.split('#')[0].split('|').length === 6 ? p.ref.split('#')[0] : null)
+              const editada = refNota && escolhas[`${refNota}#ITENS`]
               return (
-                <tr key={p.ref} className="border-t border-line align-top">
+                <Fragment key={chaveLinha}>
+                <tr className="border-t border-line align-top">
                   <td className="px-3 py-1.5">
-                    <div className="num font-semibold">{p.nota}</div>
-                    <div className="text-muted">mod. {mod} · série {ser || '0'} · {emit === '0' ? 'emissão própria' : 'terceiros'} · {oper === '0' ? 'entrada' : 'saída'}</div>
+                    {p.codigo === 'E116_COD_REC' ? <div className="font-semibold">Apuração</div> : <>
+                      <div className="num font-semibold">{p.nota}</div>
+                      <div className="text-muted">mod. {mod} · série {ser || '0'} · {emit === '0' ? 'emissão própria' : 'terceiros'} · {oper === '0' ? 'entrada' : 'saída'}</div>
+                    </>}
                   </td>
                   <td className="max-w-[340px] py-1.5 pr-2">
                     <div className="font-semibold">{GRUPO(p)}
@@ -113,15 +228,26 @@ function CorrecoesManuais({ pendentes, conferidos = [], escolhas, setEscolhas, a
                     <div className="text-muted">{p.motivo}</div>
                   </td>
                   <td className="py-1.5">
-                    <select className="input text-xs" value={e.acao || ''} onChange={(ev) => muda(p.ref, ev.target.value ? { ...e, acao: ev.target.value } : null)}>
-                      <option value="">Deixar para corrigir no sistema</option>
-                      {p.acoes.map((a) => <option key={a} value={a}>{ROTULO[a](p)}</option>)}
-                    </select>
+                    {p.acoes && (
+                      <select className="input text-xs" value={e.acao || ''} onChange={(ev) => muda(p.ref, ev.target.value ? { ...e, acao: ev.target.value } : null)}>
+                        <option value="">Deixar para corrigir no sistema</option>
+                        {p.acoes.map((a) => <option key={a} value={a}>{ROTULO[a](p)}</option>)}
+                      </select>
+                    )}
+                    {refNota && (
+                      <button className="mt-1 text-xs font-semibold text-navy underline" onClick={() => setAberta(aberta === chaveLinha ? null : chaveLinha)}>
+                        {aberta === chaveLinha ? 'Fechar a nota' : 'Abrir a nota e corrigir os itens'}{editada ? ' (itens corrigidos)' : ''}
+                      </button>
+                    )}
                   </td>
                   <td className="py-1.5 pr-3">
                     {(e.acao === 'chave' || e.acao === 'cancelada') && (
                       <input className="input num w-full text-xs" placeholder="chave da consulta da SEFAZ (44 posições)" value={e.chave || ''}
                         onChange={(ev) => muda(p.ref, { ...e, chave: ev.target.value })} />
+                    )}
+                    {e.acao === 'cod_rec' && (
+                      <input className="input num w-full text-xs" placeholder={`9 dígitos, ex.: ${p.receita || '1449'}10111`} value={e.codigo || ''}
+                        onChange={(ev) => muda(p.ref, { ...e, codigo: ev.target.value })} />
                     )}
                     {e.acao === 'base_reduzida' && (
                       <input className="input num w-full text-xs" placeholder="base reduzida, ex.: 200,00" value={e.base || ''}
@@ -129,6 +255,13 @@ function CorrecoesManuais({ pendentes, conferidos = [], escolhas, setEscolhas, a
                     )}
                   </td>
                 </tr>
+                {aberta === chaveLinha && refNota && (
+                  <tr><td colSpan={4} className="bg-navy-50/40 px-3 py-2">
+                    <ItensDaNota lote={lote} refNota={refNota} salvo={escolhas[`${refNota}#ITENS`]}
+                      usar={(lista) => { muda(`${refNota}#ITENS`, lista ? { acao: 'itens', itens: lista } : null); setAberta(null) }} />
+                  </td></tr>
+                )}
+                </Fragment>
               )
             })}</tbody>
           </table>
@@ -205,7 +338,8 @@ export default function ValidarSped() {
           {res.assinado && <Aviso>O arquivo tem assinatura digital (já foi transmitido): a cópia corrigida sai sem a assinatura. Para entregar, transmita como retificadora pelo PVA.</Aviso>}
           <Aviso tipo="ok">A cópia corrigida <b>{res.sped?.nome}</b> e o relatório <b>{res.excel?.nome}</b> foram para a pasta <b>Downloads</b>. No PVA, importe o arquivo <b>.txt</b> (o Excel é só o relatório). Pode validar de novo a cópia corrigida (com os ajustes feitos na tela): o programa não repete correção.</Aviso>
           <QuadroValidacao v={res} />
-          <CorrecoesManuais pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <QuadroApuracao a={res.apuracao} />
+          <CorrecoesManuais lote={res.lote} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <div className="card overflow-hidden">
             <div className="px-5 py-3 font-semibold text-navy">Erros do arquivo recebido, por tipo</div>
             <TabelaRolavel>

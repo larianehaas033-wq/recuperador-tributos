@@ -92,6 +92,42 @@ def municipios() -> dict:
     return _MUN
 
 
+_CEST = None
+_LEIAUTE = None
+
+
+def leiaute() -> dict:
+    """Tabela de campos por registro extraída do Guia Prático 3.2.5 (nome, tipo, tamanho, fixo, decimais) e os
+    "Valores válidos" de cada campo."""
+    global _LEIAUTE
+    if _LEIAUTE is None:
+        p = Path(__file__).resolve().parents[1] / "rules" / "leiaute_efd.json"
+        _LEIAUTE = json.loads(p.read_text(encoding="utf-8"))["registros"]
+    return _LEIAUTE
+
+
+def cest_existe(cod: str, ref) -> bool:
+    """CEST na Tabela de Código Especificador da Substituição Tributária que o PVA usa (tabela externa
+    SPEDFISCAL_GLOBAL COD_CEST, versão 18; Convênio ICMS 142/18), vigente na data ref."""
+    global _CEST
+    if _CEST is None:
+        _CEST = defaultdict(list)
+        p = Path(__file__).resolve().parents[1] / "rules" / "cest_sped.txt"
+        for ln in p.read_text(encoding="utf-8").splitlines()[1:]:
+            c = ln.split("|")
+            if len(c) >= 4:
+                _CEST[c[0]].append((data(c[2]), data(c[3]) if c[3] else None))
+    return any((a is None or ref is None or a <= ref) and (b is None or ref is None or b >= ref) for a, b in _CEST.get(cod, ()))
+
+
+def cod_rec_ok(uf: str, cod: str) -> bool:
+    """Código de receita do E116 pela tabela da UF. SC (Portaria SEF 287/2011): 9 dígitos, os 4 do código da receita
+    (ex.: 1449 ICMS normal, 1473 ICMS-ST) + os 5 da classe de vencimento (ex.: 144910111)."""
+    if uf == "SC":
+        return bool(re.fullmatch(r"\d{9}", cod or ""))
+    return bool(cod)
+
+
 # ---------------------------------------------------------------------------------------------- utilidades
 def num(v) -> float:
     s = str(v or "").strip()
@@ -139,6 +175,13 @@ def g(r: list, n: int) -> str:
     return r[n - 1] if len(r) >= n else ""
 
 
+def nfe_propria_com_itens(filhos: list[list[str]]) -> bool:
+    """Exceção 2 do C100: na NF-e de emissão própria o C170 só é admitido quando a nota também tem C176, C177, C180
+    ou C181 (filhos do C170). Sem C170 a nota está certa."""
+    regs = {r[0] for r in filhos}
+    return "C170" not in regs or bool(regs & {"C176", "C177", "C180", "C181"})
+
+
 def documentos(L: list[list[str]]):
     """(índice do C100, [índices dos filhos]) de cada nota do bloco C."""
     atual = None
@@ -182,6 +225,7 @@ class Validador:
         self.ini, self.fim = data(g(z, 4)), data(g(z, 5))
         self.cnpj, self.uf = g(z, 7), g(z, 9)
         self._estrutura()
+        self._leiaute()
         self._abertura()
         self._cadastros()
         self._documentos()
@@ -189,6 +233,43 @@ class Validador:
         self._apuracao()
         self._contagens()
         return self.resultado()
+
+    def _leiaute(self):
+        """Conferência campo a campo pela tabela do Guia Prático (rules/leiaute_efd.json): tipo numérico, tamanho fixo
+        (campos com * no Guia), tamanho máximo dos campos texto, casas decimais e valores válidos. Uma ocorrência por
+        registro e campo (com a 1ª linha), para o relatório não virar milhares de linhas iguais."""
+        lay = leiaute()
+        vistos = {}
+        for i, r in enumerate(self.L, 1):
+            d = lay.get(r[0])
+            if not d:
+                continue
+            for n, (nome, tipo, tam, fixo, dec) in enumerate(d["campos"][1:], 2):
+                v = g(r, n)
+                if not v:
+                    continue
+                prob = None
+                if tipo == "N" and not re.fullmatch(r"-?\d+(,\d+)?", v):
+                    prob = "campo numérico com caractere que não é número"
+                elif tipo == "N" and dec is not None and "," in v and len(v.split(",")[1]) > dec:
+                    prob = f"mais de {dec} casas decimais"
+                elif fixo and tam and len(v) != tam and not (tipo == "N" and "," in v):
+                    prob = f"tem de ter exatamente {tam} posições"
+                elif tipo == "C" and tam and len(v) > tam:
+                    prob = f"mais de {tam} caracteres"
+                elif str(n) in d["validos"] and v not in d["validos"][str(n)]:
+                    prob = "valor fora da lista de valores válidos do Guia Prático (" + ", ".join(d["validos"][str(n)][:12]) + ")"
+                if prob:
+                    k = (r[0], nome)
+                    if k in vistos:
+                        vistos[k]["qtd"] += 1
+                        continue
+                    self.add(ERRO, f"LEIAUTE_{r[0]}_{nome}", i, r[0], f"{r[0]} campo {n:02d} ({nome}): {prob}.", nome, v)
+                    vistos[k] = self.oc[-1]
+                    vistos[k]["qtd"] = 1
+        for o in vistos.values():
+            if o["qtd"] > 1:
+                o["mensagem"] += f" ({o['qtd']} linhas; a 1ª está indicada)"
 
     def resultado(self) -> dict:
         self.oc.sort(key=lambda o: (o["gravidade"] != ERRO, o["linha"]))
@@ -316,6 +397,9 @@ class Validador:
                     self.add(ERRO, "0200_TIPO", i, reg, "Tipo do item inválido (00 a 10 ou 99).", "TIPO_ITEM", tipo)
                 if cest and not re.fullmatch(r"\d{7}", cest):
                     self.add(ERRO, "0200_CEST", i, reg, "CEST com formato inválido (7 dígitos).", "CEST", cest)
+                elif cest and not cest_existe(cest, self.ini):
+                    self.add(ERRO, "0200_CEST_TABELA", i, reg, "O CEST não existe na tabela de CEST (Convênio ICMS 142/18) "
+                             "vigente no período.", "CEST", cest)
                 if barra and len(barra) not in (8, 12, 13, 14) or barra and not barra.isdigit():
                     self.add(ERRO, "0200_COD_BARRA", i, reg, "Código de barras tem de ser GTIN-8, 12, 13 ou 14.", "COD_BARRA", barra)
 
@@ -356,6 +440,9 @@ class Validador:
                         self.add(ERRO, "C190_REPETIDO", j + 1, reg, "Combinação CST/CFOP/alíquota repetida no C190.", "", "", nd)
                     g190[k] = [num(g(r, n)) for n in (5, 6, 7, 8, 9, 11)]
                     self._cst_cfop(r, j + 1, reg, g(r, 2), g(r, 3), oper, nd)
+                    if g(r, 2)[-2:] in ("00", "10", "20", "70") and num(g(r, 4)) <= 0 and sit not in CANC:
+                        self.add(ADV, "ALIQ_ICMS_ZERO", j + 1, reg, "CST 00, 10, 20 ou 70 com alíquota do ICMS zerada: "
+                                 "a alíquota tem de ser maior que zero (ou o CST é outro).", "ALIQ_ICMS", g(r, 2), nd)
                     if g(r, 2)[-2:] in ("20", "70") and sit in ("00", "01") and num(g(r, 10)) <= 0:
                         self.add(ERRO, "C190_RED_BC", j + 1, reg, "CST 20 ou 70 exige VL_RED_BC maior que zero.", "VL_RED_BC", "", nd)
                     if g(r, 12):
@@ -368,6 +455,13 @@ class Validador:
                     self.uso["0150"].add(g(r, 4))
                 elif reg == "C195":
                     self.uso["0460"].add(g(r, 2))
+            if g(c, 3) == "0" and g(c, 5) == "55" and sit not in CANC and not nfe_propria_com_itens(
+                    [self.L[j] for j in filhos]):
+                for j in filhos:
+                    if self.L[j][0] == "C170":
+                        self.add(ERRO, "C170_NFE_PROPRIA", j + 1, "C170", "NF-e de emissão própria: só C100 e C190 (e "
+                                 "C101, C105, C110, C120, C185, C186, C195, C197); o C170 só vai com C176, C177, C180 ou "
+                                 "C181 (Guia Prático, C100, Exceção 2).", "", "", nd)
             if sit in CANC:
                 if filhos:
                     self.add(ERRO, "C100_CANCELADA", ln, "C100", "Nota cancelada, denegada ou inutilizada com registros "
@@ -480,6 +574,9 @@ class Validador:
 
     def _c170(self, r, ln, c, nd, nums, digitos):
         cod, unid, nat, oper = g(r, 3), g(r, 6), g(r, 12), g(c, 2)
+        if g(r, 10)[-2:] in ("00", "10", "20", "70") and num(g(r, 14)) <= 0 and g(c, 6) not in CANC:
+            self.add(ADV, "ALIQ_ICMS_ZERO", ln, "C170", "CST 00, 10, 20 ou 70 com alíquota do ICMS zerada: a alíquota "
+                     "tem de ser maior que zero (ou o CST é outro).", "ALIQ_ICMS", g(r, 10), nd)
         if g(r, 2) in nums:
             self.add(ERRO, "C170_NUM_ITEM", ln, "C170", "Número do item repetido na nota.", "NUM_ITEM", g(r, 2), nd)
         nums.add(g(r, 2))
@@ -568,6 +665,12 @@ class Validador:
             if abs(v[n] - certo) > TOL:
                 self.add(ERRO, "E110_SALDO", i + 1, "E110", "Saldo, ICMS a recolher ou saldo credor fora da fórmula do E110.",
                          campo, f"{g(e, n)} x {certo:.2f}")
+        uf = g(self.L[0], 9)
+        for n, r in enumerate(self.L, 1):
+            if r[0] == "E116" and not cod_rec_ok(uf, g(r, 5)):
+                self.add(ERRO, "E116_COD_REC", n, "E116", "Código de receita inválido pela tabela da UF"
+                         + (" (em SC: 4 dígitos da receita + 5 da classe de vencimento)." if uf == "SC" else "."),
+                         "COD_REC", g(r, 5))
         e116 = sum(num(g(r, 3)) for r in self.L if r[0] == "E116")
         if abs(e116 - (v[13] + v[15])) > TOL:
             self.add(ERRO, "E116_SOMA", i + 1, "E116", "Soma do E116 diferente do ICMS a recolher + débitos especiais.",

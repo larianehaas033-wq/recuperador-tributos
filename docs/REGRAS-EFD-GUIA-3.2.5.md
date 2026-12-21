@@ -1,0 +1,58 @@
+# Regras da EFD ICMS/IPI usadas pelo Fiscal TekHaas (Guia Prático 3.2.5, leiaute 020)
+
+Resumo de referência para não reler o Guia a cada erro do PVA. Fonte: Guia Prático da EFD ICMS/IPI versão 3.2.5
+(gov.br/sped). Sem dados de clientes.
+
+## Onde as regras estão no programa
+| Regra | Arquivo |
+|---|---|
+| Campos de 236 registros (nome, tipo N/C, tamanho, tamanho fixo, decimais, valores válidos) | `codigo/backend/app/rules/leiaute_efd.json` (conferido em `Validador._leiaute`, códigos `LEIAUTE_<REG>_<CAMPO>`) |
+| Filhos do C100 permitidos por modelo | `MODELOS_FILHO` em `validador_sped.py` |
+| Tabela CEST do PVA (SPEDFISCAL_GLOBAL COD_CEST, versão 18, com vigência) | `codigo/backend/app/rules/cest_sped.txt` |
+| Código de receita do E116 por UF | `cod_rec_ok` em `validador_sped.py` |
+| Municípios IBGE | `codigo/backend/app/rules/municipios_ibge.json` |
+
+Registros fora da conferência genérica de leiaute (o número de campos no Guia diverge do usado pelo programa ou
+a tabela do Guia não é sequencial): 0015, 0500, C113, C114, C191, C197, E111, E116. O campo 17 do C100 também fica de
+fora dos valores válidos.
+
+## Arquivo
+- ISO-8859-1 (Latin-1), sem BOM, primeira linha `|0000|`. O PVA recusa outro formato ("0000 não encontrado").
+- Números com vírgula decimal e sem separador de milhar. Datas em DDMMAAAA.
+- Bloco 9: o 9900 conta cada registro, o 9999 conta as linhas.
+
+## C100: situação do documento (COD_SIT, tabela 4.1.2)
+- 00/01/06/07/08: documento completo.
+- 02 (cancelado), 03 (cancelado extemporâneo): **Exceção 1**. Só REG, IND_OPER, IND_EMIT, COD_MOD, COD_SIT, SER,
+  NUM_DOC e CHV_NFE. Nenhum filho.
+- 04 (denegado), 05 (inutilizado): descontinuados desde 01/2023. Não são escriturados (a nota sai do arquivo).
+- O programa nunca troca sozinho uma chave inválida para 05: a escolha é feita na tela.
+
+## Filhos do C100 por modelo
+- **Exceção 2, NF-e própria (mod 55, IND_EMIT 0)**: só C100 + C190 (+ C101, C105, C110-C116, C120, C185, C191, C195,
+  C197). C170 só quando a nota tem C176, C177, C180 ou C181. Sem isso o C170 sai e o C190 fica valendo
+  (erro `C170_NFE_PROPRIA`). Os itens para corrigir vêm do XML.
+- **Exceção 9, NFC-e (mod 65)**: só C100, C185, C190, C191, C195 e C197. Nada de C170.
+- C140/C141 (fatura): só no modelo 01. C160: 01 e 04. C165, C172, C174, C179: só 01.
+- Mensagem do PVA "registro não deve ser informado para o modelo do Registro Pai" = filho fora desta tabela.
+
+## C190 e C170
+- C190 agrupa por CST + CFOP + alíquota. VL_OPR, VL_BC_ICMS e VL_ICMS somam os itens (C170 ou XML).
+- CST 20/70: VL_RED_BC é preenchido (valor da mercadoria menos a base). CST 20 sem redução: trocar o CST ou
+  informar a base reduzida (só na entrada).
+- CST 40/41/50/60: base, alíquota e ICMS zerados.
+- Alíquota zero com CST tributado: advertência `ALIQ_ICMS_ZERO` (o PVA avisa; conferir a nota).
+- CFOP: 1/2/3 na entrada, 5/6/7 na saída. 5 e 1 = mesma UF; 6 e 2 = outra UF.
+
+## E110, E116 e guias
+- Débitos = E110 campos 2 a 5; créditos = campos 6 a 9; saldo credor anterior = 10; deduções = 12;
+  ICMS a recolher = 13; saldo credor a transportar = 14.
+- Soma dos E116 = ICMS a recolher + débitos especiais.
+- **SC, COD_REC (E116 campo 5)**: 9 dígitos, 4 da receita + 5 da classe de vencimento (Portaria SEF 287/2011).
+  Ex.: 1449 ICMS normal, 1473 ICMS-ST: `144910111`. O programa lembra o código usado por CNPJ.
+- ST: E200/E210/E250. DIFAL/FCP: E300/E310/E316.
+
+## Cadastros
+- 0200: CEST precisa existir na tabela do PVA e estar vigente no período. CEST inexistente (ex.: 0000000) é apagado.
+- 0150: CNPJ com 14 posições ou CPF com 11 (nunca os dois). Município pela tabela IBGE.
+- 0190: unidade sem uso sai do arquivo.

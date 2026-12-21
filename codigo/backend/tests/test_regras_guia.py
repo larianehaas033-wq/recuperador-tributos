@@ -1,0 +1,114 @@
+"""Regras do Guia Prático 3.2.5 levadas para o programa (leiaute campo a campo, CEST, código de receita de SC,
+C170 em NF-e própria), correção item a item na tela e o resumo da apuração. Dados fictícios."""
+import os
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("RECUPERADOR_DATA", str(Path(tempfile.mkdtemp()) / "dados"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from app.engine.correcao_validacao import itens_da_nota, ref_nota, resumo_apuracao, validar_e_corrigir  # noqa: E402
+from app.engine.validador_sped import campos, cest_existe, cod_rec_ok, data, ler, validar  # noqa: E402
+from test_validador_sped import gravar, montar  # noqa: E402
+
+C170_SAI = "|C170|1|P1||5|UN|500,00|0|0|000|5102||500,00|17,00|85,00|0|0|0|0|||0|0|0||0|0|0|0|0||0|0|0|0|0||0|"
+
+
+def cods(r, grav="ERRO"):
+    return {o["codigo"] for o in r["ocorrencias"] if o["gravidade"] == grav}
+
+
+def com_item_na_saida():
+    L = montar()
+    i = next(n for n, x in enumerate(L) if x.startswith("|C190|000|5102|"))
+    return L[:i] + [C170_SAI] + L[i:]
+
+
+def rodar(tmp_path, L, escolhas=None, con=None, emp=None):
+    r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", con, emp, escolhas)
+    return r, campos(ler(tmp_path / "c.txt")[0])
+
+
+def test_leiaute_acha_tamanho_e_decimais_fora_do_guia(tmp_path):
+    L = [ln.replace("|99888777000100|", "|9988877700010|") if ln.startswith("|0150|") else ln for ln in montar()]
+    L = [ln.replace("|300,00|300,00|36,00|", "|300,000|300,00|36,00|") if ln.startswith("|C190|000|1102|") else ln
+         for ln in L]
+    c = cods(validar(gravar(tmp_path, L)))
+    assert any(x.startswith("LEIAUTE_0150") for x in c) and any(x.startswith("LEIAUTE_C190") for x in c), c
+
+
+def test_leiaute_nao_acusa_arquivo_certo(tmp_path):
+    assert not any(x.startswith("LEIAUTE") for x in cods(validar(gravar(tmp_path, montar()))))
+
+
+def test_cest_pela_tabela_do_pva_e_limpo_na_correcao(tmp_path):
+    assert not cest_existe("0000000", data("01112026"))
+    L = [ln.replace("|10063021||||||", "|10063021|||||0000000|") if ln.startswith("|0200|P1|") else ln for ln in montar()]
+    assert "0200_CEST_TABELA" in cods(validar(gravar(tmp_path, L)))
+    r, B = rodar(tmp_path, L)
+    assert "0200_CEST_TABELA" not in cods(r["depois"])
+    assert next(x for x in B if x[0] == "0200" and x[1] == "P1")[12] == ""
+
+
+def test_codigo_de_receita_de_sc_com_9_digitos(tmp_path):
+    assert cod_rec_ok("SC", "144910111") and not cod_rec_ok("SC", "1449")
+    L = [ln.replace("|144910111|", "|1449|") if ln.startswith("|E116|") else ln for ln in montar()]
+    r, _ = rodar(tmp_path, L)
+    p = next(p for p in r["pendentes"] if p["codigo"] == "E116_COD_REC")
+    assert p["acoes"] == ["cod_rec"]
+    r, B = rodar(tmp_path, L, {p["ref"]: {"acao": "cod_rec", "codigo": "144910111"}})
+    assert next(x for x in B if x[0] == "E116")[4] == "144910111"
+    assert "E116_COD_REC" not in cods(r["depois"])
+
+
+def test_nfe_propria_nao_leva_c170(tmp_path):
+    L = com_item_na_saida()
+    assert "C170_NFE_PROPRIA" in cods(validar(gravar(tmp_path, L)))
+    r, B = rodar(tmp_path, L)
+    assert sum(1 for x in B if x[0] == "C170") == 2                       # só os itens da nota de entrada
+    assert r["depois"]["erros"] == 0, cods(r["depois"])
+
+
+def test_itens_corrigidos_na_tela_na_nota_de_entrada(tmp_path):
+    L = montar()
+    c100 = next(campos([ln])[0] for ln in L if ln.startswith("|C100|0|1|"))
+    ref = ref_nota(c100)
+    it = itens_da_nota(campos(L), ref)
+    assert it["fonte"] == "SPED" and [x["num"] for x in it["itens"]] == ["1", "2"]
+    novos = [dict(it["itens"][0], aliq="7,00", icms="14,00"), dict(it["itens"][1], cst="020", bc="50,00", icms="6,00")]
+    r, B = rodar(tmp_path, L, {ref + "#ITENS": {"acao": "itens", "itens": novos}})
+    c190 = {(x[1], x[3]): x for x in B if x[0] == "C190" and x[2] == "1102"}
+    assert c190[("000", "7,00")][6] == "14,00" and c190[("020", "12,00")][5] == "50,00"
+    assert next(x for x in B if x[0] == "E110")[5] == "20,00"           # crédito 14 + 6
+    assert any(m["codigo"] == "ITEM_MANUAL" for m in r["mudancas"])
+    assert r["apuracao"]["depois"]["icms"]["creditos"] == 20.0
+
+
+def test_itens_do_xml_refazem_o_c190_da_nfe_propria(tmp_path):
+    L = montar()
+    c100 = next(campos([ln])[0] for ln in L if ln.startswith("|C100|1|0|"))
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE itens_nota (empresa_id, origem, chave, num_item, cod_item, descricao, cfop, cst_icms, "
+                "vl_item, vl_desc, vl_bc_icms, aliq_icms, vl_icms, vl_bc_icms_st, vl_icms_st, vl_ipi, vl_frete, vl_seg, "
+                "vl_outro)")
+    for n, (al, ic) in enumerate([(17, 51.0), (12, 24.0)], 1):
+        con.execute("INSERT INTO itens_nota VALUES (1,'XML',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (c100[8], str(n), f"P{n}", "X", "5102", "00", 300.0 if n == 1 else 200.0, 0, 300.0 if n == 1 else 200.0,
+                     al, ic, 0, 0, 0, 0, 0, 0))
+    it = itens_da_nota(campos(L), ref_nota(c100), con, 1)
+    assert it["fonte"] == "XML" and len(it["itens"]) == 2
+    r, B = rodar(tmp_path, L, {ref_nota(c100) + "#ITENS": {"acao": "itens", "itens": it["itens"]}}, con, 1)
+    c190 = sorted((x[3], x[6]) for x in B if x[0] == "C190" and x[2] == "5102")
+    assert c190 == [("12,00", "24,00"), ("17,00", "51,00")]
+    assert not any(x[0] == "C170" and x[10] == "5102" for x in B)
+    assert next(x for x in B if x[0] == "C100" and x[1] == "1")[21] == "75,00"
+
+
+def test_resumo_da_apuracao_e_guias():
+    a = resumo_apuracao(campos(montar()))
+    assert a["icms"]["debitos"] == 85.0 and a["icms"]["creditos"] == 36.0 and a["icms"]["a_recolher"] == 49.0
+    assert a["guias"][0]["cod_rec"] == "144910111" and a["total_guias"] == 49.0

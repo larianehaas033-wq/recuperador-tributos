@@ -47,7 +47,7 @@ def montar(extra=(), ini="01112026", fim="30112026"):
         "|D001|1|", "|D990|2|",
         "|E001|0|", "|E100|01112026|30112026|",
         "|E110|85,00|0|0|0|36,00|0|0|0|0|49,00|0|49,00|0|0|",
-        "|E116|000|49,00|10122026|1449|||||112026|",
+        "|E116|000|49,00|10122026|144910111|||||112026|",
         "|E990|5|",
         "|G001|1|", "|G990|2|", "|H001|1|", "|H990|2|", "|K001|1|", "|K990|2|", "|1001|1|", "|1990|2|",
         "|9001|0|",
@@ -215,7 +215,7 @@ def test_cfop_interestadual_para_participante_da_mesma_uf_vira_interno(tmp_path)
     assert _cfop_uf(validar(arq))
     r = validar_e_corrigir(arq, tmp_path / "c.txt", None, None)
     B = campos(ler(tmp_path / "c.txt")[0])
-    assert next(x for x in B if x[0] == "C170" and x[10] in ("5949", "6949"))[10] == "5949"
+    assert not any(x[0] == "C170" and x[10] in ("5949", "6949") for x in B)   # NF-e própria vai só com o C190
     assert any(x[0] == "C190" and x[2] == "5949" for x in B) and not any(x[0] == "C190" and x[2] == "6949" for x in B)
     m = next(x for x in r["mudancas"] if x["codigo"] == "CFOP_UF")
     assert (m["antes"], m["depois"]) == ("6949", "5949")         # relatório mostra o CFOP antigo e o novo
@@ -245,7 +245,7 @@ def test_venda_interna_a_consumidor_de_outra_uf_nao_e_trocada(tmp_path):
     L = _com_saida_itens("5102", 17, 85, part="C1", extra_0150=cons)
     r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
     B = campos(ler(tmp_path / "c.txt")[0])
-    assert next(x for x in B if x[0] == "C170" and x[2] == "P1" and x[10][0] in "56")[10] == "5102"
+    assert next(x for x in B if x[0] == "C190" and x[2][0] in "56")[2] == "5102"
     assert any(p["codigo"] == "CFOP_UF" and "sem IE" in p["valor"] for p in r["pendentes"])
     assert not any(m["codigo"] == "CFOP_UF" for m in r["mudancas"])
 
@@ -255,7 +255,7 @@ def test_venda_interna_a_contribuinte_de_outra_uf_vira_interestadual(tmp_path):
     L = _com_saida_itens("5102", 17, 85, part="C2", extra_0150=cli)
     r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None)
     B = campos(ler(tmp_path / "c.txt")[0])
-    assert any(x[0] == "C170" and x[10] == "6102" for x in B)
+    assert any(x[0] == "C190" and x[2] == "6102" for x in B)
     assert any(p["codigo"] == "CFOP_UF_CCE" and p["valor"] == "5102 -> 6102" for p in r["pendentes"])
     assert any(p["codigo"] == "CFOP_UF_ALIQUOTA" and "a maior" in p["motivo"] for p in r["pendentes"])
     assert not _cfop_uf(r["depois"]) and r["comparacao"]["erros_novos"] == 0
