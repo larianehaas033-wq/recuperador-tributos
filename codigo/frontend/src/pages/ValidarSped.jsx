@@ -203,7 +203,7 @@ export default function ValidarSped() {
             <Kpi rotulo="Erros depois da correção" valor={String(res.depois.erros)} detalhe={`${res.total_pendentes} para corrigir no sistema`} tom={res.depois.erros ? 'risco' : undefined} />
           </div>
           {res.assinado && <Aviso>O arquivo tem assinatura digital (já foi transmitido): a cópia corrigida sai sem a assinatura. Para entregar, transmita como retificadora pelo PVA.</Aviso>}
-          <Aviso tipo="ok">A cópia corrigida <b>{res.sped?.nome}</b> e o relatório <b>{res.excel?.nome}</b> foram para a pasta <b>Downloads</b>.</Aviso>
+          <Aviso tipo="ok">A cópia corrigida <b>{res.sped?.nome}</b> e o relatório <b>{res.excel?.nome}</b> foram para a pasta <b>Downloads</b>. No PVA, importe o arquivo <b>.txt</b> (o Excel é só o relatório). Para corrigir de novo, valide o arquivo original, não a cópia já corrigida.</Aviso>
           <QuadroValidacao v={res} />
           <CorrecoesManuais pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <div className="card overflow-hidden">
