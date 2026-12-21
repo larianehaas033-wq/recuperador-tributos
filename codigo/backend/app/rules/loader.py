@@ -60,6 +60,7 @@ class BaseRegras:
     reducao_linear: dict = field(default_factory=dict)
     sinonimos_ncm: dict = field(default_factory=dict)
     cesta_icms: dict = field(default_factory=dict)
+    reducao_carga: list = field(default_factory=list)
     origem: str = "embutida"
     _cache: dict = field(default_factory=dict)
 
@@ -220,6 +221,7 @@ def _parse(data: dict, origem: str) -> BaseRegras:
         reducao_linear=data.get("reducao_linear", {}),
         sinonimos_ncm=data.get("sinonimos_ncm", {}),
         cesta_icms=data.get("icms_cesta_basica", {}),
+        reducao_carga=data.get("icms_reducao_carga", []),
     )
 
 

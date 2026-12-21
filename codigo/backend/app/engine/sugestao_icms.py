@@ -54,6 +54,19 @@ def _base():
     return _BASE
 
 
+def reducao(base, ncm: str, data_iso: str | None, uf: str = "SC") -> dict | None:
+    """Redução de base por carga efetiva (RICMS/SC-01, Anexo 2, art. 7º, com as listas do Anexo 1)."""
+    d = data_iso or "9999-12-31"
+    melhor = None
+    for r in getattr(base, "reducao_carga", None) or []:
+        if r.get("uf") != uf or (r.get("fim") and r["fim"] < d) or (r.get("inicio") and r["inicio"] > d):
+            continue
+        n = max((len(x) for x in r["ncm_prefixos"] if ncm.startswith(x)), default=0)
+        if n and (not melhor or n > melhor[0]):
+            melhor = (n, r)
+    return melhor[1] if melhor else None
+
+
 def _aliq_interna(base, uf: str, ncm: str, desc: str) -> tuple[float, str]:
     from .icms import MotorIcms
     modal = base.icms_modal.get(uf) or {"aliquota": 17.0, "fundamento": "alíquota interna"}
@@ -133,6 +146,13 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
             return fim("20", al, valor * float(cesta["carga"]) / al,
                        f"Cesta básica de SC ({cesta['item']}): base reduzida para carga de {cesta['carga']:g}% "
                        f"({cesta['fundamento']}; cBenef SC820030).")
+        red = reducao(base, ncm, data_iso, uf_emp)
+        if red:
+            al = float((base.icms_modal.get(uf_emp) or {}).get("aliquota", 17.0))
+            conferir.append("A redução também pode ser feita aplicando direto a carga sobre a base cheia, com a observação "
+                            "do dispositivo na nota.")
+            return fim("20", al, valor * float(red["carga"]) / al,
+                       f"Base reduzida para carga de {float(red['carga']):g}% ({red['fundamento']}; cBenef {red['cbenef']}).")
         al, fund = _aliq_interna(base, uf_emp, ncm, desc)
         modal = float((base.icms_modal.get(uf_emp) or {}).get("aliquota", 17.0))
         if al == modal and contribuinte and (data_iso or "9999") >= "2020-03-01" and not ncm.startswith(FORA_12_CONTRIB):
@@ -169,6 +189,8 @@ def classificar(ncm: str, descricao: str, cfop: str, data_iso: str | None, uf_em
         return "isento"
     if interna and cesta_sc(base, ncm, descricao, uf_emp):
         return "cesta"
+    if interna and reducao(base, ncm, data_iso, uf_emp):
+        return "reducao"
     if beneficios(ncm, data_iso):
         return "beneficio"
     return "normal"

@@ -100,7 +100,7 @@ def test_cesta_basica_destacada_e_icms_7_em_sc():
     pr = p.calcular(c, {"descricao": "BATATA PRINGLES", "ncm": "19059090", "custo_unit": 10})
     assert not pr["cesta_nacional"] and not pr["cesta_sc"] and pr["cclasstrib"] == "000001"   # só pão francês
     sem = _cli("PRESUMIDO", uf="SC", cesta_sc=0, nome="Sem cesta")
-    assert p.calcular(sem, {"descricao": "ARROZ TIPO 1", "ncm": "10063021", "custo_unit": 20})["percentuais"]["ICMS"] == 17.0
+    assert p.calcular(sem, {"descricao": "ARROZ TIPO 1", "ncm": "10063021", "custo_unit": 20})["percentuais"]["ICMS"] == 12.0  # sem a cesta: consumo popular (Anexo 1, Seção II)
 
 
 def test_sped_fiscal_entradas_com_rateio_e_ultima_compra():

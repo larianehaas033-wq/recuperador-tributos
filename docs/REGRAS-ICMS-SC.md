@@ -14,6 +14,11 @@ Fontes (arquivos da SEF/SC entregues pelo usuário, guardados fora do repositór
 | ST de SC (Anexo 1-A) | `regras_base.json` `icms_st_incluidos` |
 | 581 cBenef com tipo, CST, dispositivo, NCMs citados no texto, condições e vigência | `rules/beneficios_sc.json` (gerado por `build/extrair_beneficios_sc.py`) |
 
-O que depende do Anexo 1 (ainda não carregado): 25% de todos os supérfluos (Seção I), 12% de consumo popular (Seção II) e
-produtos primários (Seção III), informática (Seção XIX, Anexo 2 art. 7º, VII), ferros e aços (Seção XI), cesta básica
-da construção civil (Seção XXXII).
+Do Anexo 1 (carregado em 21/12/2026), em `regras_base.json`:
+- 25%: Seção I (bebidas alcoólicas 2203-2208, fumo 2402/2403, cosméticos 3303-3307, peleteria cap. 43, armas cap. 93).
+- 12% para todos: Seção II, consumo popular (lista por descrição, NCMs atribuídos com confiança MEDIA) e Seção III, produtos
+  primários em estado natural; Seção XXXII, cesta básica da construção civil.
+- Redução por carga (`icms_reducao_carga`): Seção XIX informática (Anexo 2, art. 7º, VII, carga 12%, cBenef SC820006) e
+  Seção XI ferros e aços (art. 7º, IV, carga 12%, até 31/12/2026, cBenef SC820004).
+- NCMs das Seções XI, XIX e XXXII extraídos por `build/extrair_secoes_anexo1.py`.
+Isso também muda os motores de recuperação (alíquota esperada): cerveja passa a 25% e arroz sem cesta a 12%.

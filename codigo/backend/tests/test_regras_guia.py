@@ -124,7 +124,7 @@ def entrada_020(ncms=None):
 
 
 def test_cst_20_sem_reducao_vira_00_sozinho_quando_nenhum_produto_tem_reducao(tmp_path):
-    L = entrada_020(("84713012", "85171231"))
+    L = entrada_020(("39241000", "73239900"))
     r, B = rodar(tmp_path, L)
     assert {x[9] for x in B if x[0] == "C170"} == {"000"}
     assert not any(p["codigo"] == "C190_RED_BC" for p in r["pendentes"])
@@ -178,3 +178,14 @@ def test_aliquotas_do_art_26_e_avisos_de_beneficio():
     assert s and "Possível benefício" in s["conferir"]
     assert beneficios("96190000", "2026-11-10") and classificar("96190000", "ABSORVENTE", "5102", "2026-11-10") == "beneficio"
     assert classificar("07020000", "TOMATE", "5102", "2026-11-10") == "isento"
+
+
+def test_listas_do_anexo_1():
+    from app.engine.sugestao_icms import sugerir
+    def s(ncm, desc, contrib=False, aliq=17):
+        return sugerir(dict(ncm=ncm, descricao=desc, cst="000", cfop="5102", vl_item=100, aliq=aliq), "SC", "SC",
+                       "2026-11-10", contribuinte=contrib)
+    assert s("22042100", "VINHO TINTO")["aliq"] == 25.0               # Seção I
+    assert s("04061010", "QUEIJO MUSSARELA")["aliq"] == 12.0          # Seção II, consumo popular
+    x = s("84713012", "NOTEBOOK")                                     # Seção XIX: carga de 12%
+    assert x["cst"] == "020" and x["icms"] == 12.0

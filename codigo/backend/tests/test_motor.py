@@ -105,9 +105,9 @@ def test_icms_st_tributado(analise):
 
 
 def test_ressarcimento_st(analise):
-    # base presumida 120/10 = 12/un; vendeu 10 un por 90 -> diferença 30 x 17% = 5,10
+    # base presumida 120/10 = 12/un; vendeu 10 un por 90 -> diferença 30 x 25% (cerveja: Anexo 1, Seção I) = 7,50
     r = _find(analise, "ICMS_ST_RESSARCIMENTO", "ICMS", "P5")
-    assert r and r[0]["valor_recuperar"] == 5.10
+    assert r and r[0]["valor_recuperar"] == 7.50
 
 
 def test_aliquota_icms(analise):

@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.21.2",
+ "versao": "2026.12.21.3",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -1224,6 +1224,467 @@
    ],
    "aliquota": 12.0,
    "fundamento": "RICMS/SC-01, art. 26, III, g (óleo diesel)",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_25_BEBIDAS_ALCOOLICAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "2203",
+    "2204",
+    "2205",
+    "2206",
+    "2208"
+   ],
+   "aliquota": 25.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção I, itens 1 e 2 (cervejas, chope e demais bebidas alcoólicas); RICMS/SC-01, art. 26, II, b",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_25_FUMO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "2402",
+    "2403"
+   ],
+   "aliquota": 25.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção I, item 3 (cigarros, charutos e fumo manufaturado); art. 26, II, b",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_25_PELETERIA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "43"
+   ],
+   "aliquota": 25.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção I, item 5 (peleteria, Capítulo 43); art. 26, II, b",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_25_ARMAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "93"
+   ],
+   "aliquota": 25.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção I, item 9 (armas e munições, Capítulo 93); art. 26, II, b",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_CARNES",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0201",
+    "0202",
+    "0203",
+    "0204",
+    "0206",
+    "0207",
+    "02081000",
+    "02102000"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, itens 1 a 3 (carnes e miudezas de aves, bovinos, suínos, ovinos, caprinos e coelho; charque e carne de sol); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_ERVA_MATE",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0903"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 4 (erva-mate beneficiada); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_ACUCAR",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "1701"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 5 (açúcar); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_CAFE",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "090121",
+    "090122"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 6 (café torrado em grão ou moído); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_FARINHAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "1101",
+    "110220",
+    "11062000"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 7 (farinha de trigo, de milho e de mandioca); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_FARINHA_ARROZ",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "11029000"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 7 (farinha de arroz); art. 26, III, d",
+   "confianca": "MEDIA",
+   "palavras": [
+    "ARROZ"
+   ]
+  },
+  {
+   "codigo": "SC_12_POP_LEITE_MANTEIGA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0401",
+    "0402",
+    "040510"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 8 (leite e manteiga; Lei 18.368/2022); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_BANHA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "15010000",
+    "150110"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 9 (banha de porco prensada); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_OLEO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "15079011",
+    "15079019",
+    "15152910",
+    "15152919"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 10 (óleo refinado de soja e de milho); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_MARGARINA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "15171000",
+    "15179010"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 11 (margarina e creme vegetal); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_MASSAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "190211",
+    "190219"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 12 (espaguete, macarrão e aletria); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_PAO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "190590"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 13 (pão); art. 26, III, d",
+   "confianca": "MEDIA",
+   "palavras": [
+    "PAO",
+    "PÃO",
+    "BISNAG",
+    "CACETINHO",
+    "BAGUETE"
+   ]
+  },
+  {
+   "codigo": "SC_12_POP_SARDINHA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "16041310"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 14 (sardinha em lata); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_VINAGRE",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "2209"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 15 (vinagre); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_SAL",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "25010020"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 16 (sal de cozinha); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_QUEIJO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0406"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 17 (queijo; Lei 10.727/1998); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_ARROZ",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "100620",
+    "100630"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 18 (arroz polido, parboilizado e integral, sem temperos); art. 26, III, d",
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    "TEMPERAD",
+    "PRONTO",
+    "C/ ",
+    "COM "
+   ]
+  },
+  {
+   "codigo": "SC_12_POP_MISTURA_PAO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "19012000"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 19 (misturas e pastas para pães, 1901.20.00); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_FEIJAO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "071333",
+    "071335",
+    "071339"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 20 (feijão); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_POP_MEL",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0409"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 21 (mel); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_POP_MANJUBA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "16041390"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 23 (manjuba em lata, 1604.13.90); art. 26, III, d",
+   "confianca": "ALTA"
+  },
+  {
+   "codigo": "SC_12_PRIM_ANIMAIS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0101",
+    "0102",
+    "0103",
+    "0104",
+    "0105",
+    "010614"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 1 (animais vivos); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_PESCADO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0302",
+    "0303",
+    "0306",
+    "0307"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 2 (peixes frescos, resfriados ou congelados, crustáceos e moluscos); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_HORTICOLAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0701",
+    "0702",
+    "0703",
+    "0704",
+    "0705",
+    "0706",
+    "0707",
+    "0708",
+    "0709",
+    "0714"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 3 (hortícolas, raízes e tubérculos frescos); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_FRUTAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "0803",
+    "0804",
+    "0805",
+    "0806",
+    "0807",
+    "0808",
+    "0809",
+    "0810"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 4 (frutas frescas); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_CAFE_ESPECIARIAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "090111",
+    "090112",
+    "0905",
+    "0906",
+    "0907",
+    "0908",
+    "0909",
+    "0910"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 5 (café não torrado, mate em rama, especiarias); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_CEREAIS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "1001",
+    "1002",
+    "1003",
+    "1004",
+    "1005",
+    "100610",
+    "100640",
+    "1007",
+    "1008"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 6 (cereais); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_OLEAGINOSAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "1201",
+    "1202",
+    "1203",
+    "1204",
+    "1205",
+    "1206",
+    "1207",
+    "12129300"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 7 (soja, amendoim, sementes oleaginosas, cana-de-açúcar); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_OUTROS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "2401",
+    "4401",
+    "4403",
+    "5001",
+    "040721",
+    "040729"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, itens 8 a 11 (fumo em folha, lenha e toras, casulos, ovos frescos); art. 26, III, e",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_CESTA_CONSTRUCAO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "25051000",
+    "39172",
+    "39174",
+    "392210",
+    "39222000",
+    "39229000",
+    "392510",
+    "39259000",
+    "4408",
+    "441820",
+    "68030000",
+    "68109100",
+    "681099",
+    "68112000",
+    "69041000",
+    "69051000",
+    "69060000",
+    "70052",
+    "730830",
+    "73142000",
+    "732410",
+    "8302",
+    "8481801",
+    "84818019",
+    "84818093",
+    "84818095",
+    "85381000",
+    "854411",
+    "94036000"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção XXXII (cesta básica da construção civil; Lei 13.841/2006); art. 26, III, m",
    "confianca": "MEDIA"
   }
  ],
@@ -7484,5 +7945,229 @@
     ]
    }
   ]
- }
+ },
+ "icms_reducao_carga": [
+  {
+   "codigo": "SC_RED_INFORMATICA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "84433111",
+    "84433112",
+    "84433113",
+    "84433114",
+    "84433115",
+    "84433116",
+    "84433119",
+    "84433199",
+    "84433221",
+    "84433223",
+    "84433229",
+    "84433231",
+    "84433232",
+    "84433233",
+    "84433234",
+    "84433235",
+    "84433236",
+    "84433237",
+    "84433239",
+    "84433240",
+    "84433251",
+    "84433252",
+    "84433259",
+    "84439199",
+    "84439911",
+    "84439919",
+    "84439921",
+    "84439922",
+    "84439923",
+    "84439929",
+    "84439931",
+    "84439932",
+    "84439933",
+    "84439939",
+    "84439942",
+    "84439950",
+    "84439960",
+    "84439970",
+    "84439980",
+    "84439990",
+    "84702",
+    "847050",
+    "84705011",
+    "8471",
+    "847141",
+    "84714110",
+    "84714190",
+    "847149",
+    "84714900",
+    "84715010",
+    "84715020",
+    "847160",
+    "84716052",
+    "84716053",
+    "84716054",
+    "84716059",
+    "84716061",
+    "84716062",
+    "84716090",
+    "847170",
+    "84717011",
+    "84717012",
+    "84717021",
+    "84717029",
+    "84717032",
+    "84717033",
+    "84717039",
+    "84717090",
+    "84718000",
+    "84719011",
+    "84719012",
+    "84719013",
+    "84719014",
+    "84719019",
+    "84719090",
+    "84729010",
+    "84729021",
+    "84729029",
+    "84729030",
+    "84732990",
+    "84733011",
+    "84733019",
+    "84733039",
+    "8473304",
+    "84733041",
+    "84733042",
+    "84733043",
+    "84733049",
+    "84733092",
+    "84733099",
+    "84734070",
+    "84735010",
+    "84735040",
+    "84735050",
+    "85044010",
+    "85044021",
+    "85044029",
+    "85044040",
+    "85171100",
+    "851712",
+    "85171810",
+    "85171820",
+    "85171891",
+    "85171899",
+    "85176119",
+    "85176199",
+    "85176211",
+    "85176221",
+    "85176222",
+    "85176223",
+    "85176224",
+    "85176229",
+    "85176239",
+    "85176241",
+    "85176248",
+    "85176249",
+    "85176251",
+    "85176254",
+    "85176255",
+    "85176259",
+    "85176262",
+    "85176277",
+    "85176278",
+    "85176291",
+    "85176294",
+    "85176296",
+    "85176299",
+    "85176900",
+    "85177010",
+    "85177091",
+    "85177099",
+    "85235110",
+    "85235200",
+    "85284110",
+    "85284120",
+    "85284910",
+    "85284929",
+    "85285110",
+    "85285120",
+    "85285910",
+    "85285920",
+    "85318000",
+    "85322111",
+    "85322190",
+    "85322310",
+    "85322390",
+    "85322410",
+    "85322490",
+    "85322510",
+    "85322590",
+    "85323010",
+    "85323090",
+    "85334012",
+    "85334091",
+    "85363000",
+    "85364100",
+    "85364900",
+    "85365090",
+    "85369010",
+    "85369030",
+    "85369040",
+    "85371011",
+    "85371090",
+    "85389010",
+    "85411011",
+    "85411012",
+    "85412110",
+    "85412910",
+    "85413011",
+    "85423110",
+    "85423120",
+    "85423190",
+    "85423221",
+    "85423229",
+    "85423291",
+    "85423390",
+    "85423911",
+    "85423919",
+    "85423920",
+    "85423931",
+    "85423939",
+    "85423991",
+    "85429010",
+    "85429020",
+    "85429090",
+    "85437036",
+    "85444200",
+    "85444900",
+    "85447010",
+    "85447090",
+    "90308990",
+    "90328911",
+    "90328919",
+    "90328983"
+   ],
+   "carga": 12.0,
+   "cbenef": "SC820006",
+   "fundamento": "RICMS/SC-01, Anexo 2, art. 7º, VII e Anexo 1, Seção XIX: equipamentos de automação, informática e telecomunicações, base reduzida em 29,412% (carga de 12%), nas operações internas",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_RED_FERROS_ACOS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "721310",
+    "721320",
+    "721420",
+    "721440",
+    "721621",
+    "721631",
+    "721632"
+   ],
+   "carga": 12.0,
+   "cbenef": "SC820004",
+   "fim": "2026-12-31",
+   "fundamento": "RICMS/SC-01, Anexo 2, art. 7º, IV e Anexo 1, Seção XI: ferros e aços não planos (Convênio ICMS 33/96, prorrogado até 31/12/2026), carga de 12%",
+   "confianca": "MEDIA"
+  }
+ ]
 }
