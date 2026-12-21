@@ -431,7 +431,7 @@ class Validador:
             self.add(ERRO, "C100_SEM_PART", ln, "C100", "NF-e sem participante.", "COD_PART", "", nd)
         if mod in ("55", "65") and sit != "05":
             if not chave_ok(ch):
-                self.add(ERRO, "C100_CHAVE_DV", ln, "C100", "Chave de acesso inválida (44 dígitos e dígito verificador)."
+                self.add(ERRO, "C100_CHAVE_DV", ln, "C100", "Chave de acesso inválida (44 posições e dígito verificador)."
                          + (" Nota cancelada também leva a chave, a da nota cancelada na SEFAZ." if sit in ("02", "03")
                             else ""), "CHV_NFE", ch, nd)
             else:
