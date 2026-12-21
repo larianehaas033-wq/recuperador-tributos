@@ -539,34 +539,28 @@ def _regras():
 
 
 def sugestao_credito(cfop_sped: str, cst_doc: str, ncm: str, data: str, descricao: str, uf: str = "SC"):
-    """O crédito destacado e não lançado pode ser aproveitado? (decisão, texto). Decisões: VEDADO, CONFERIR,
-    PODE_LANCAR. Só decide com a regra na base; sem regra, CONFERIR."""
+    """O crédito destacado e não lançado vai para o SPED? Regra da usuária: o SPED segue a nota autorizada.
+    Fica de fora só o que a lei veda pela destinação que a própria empresa deu à mercadoria (uso e consumo, ativo)
+    ou quando a nota não tem ICMS próprio para creditar (ST). Devolve (decisão, texto): VEDADO ou PODE_LANCAR."""
     suf = (cfop_sped or "")[1:]
     if suf in ("556", "407"):
-        return "VEDADO", ("Uso e consumo: sem crédito de ICMS (LC 87/96, art. 33, I).")
+        return "VEDADO", "Uso e consumo: sem crédito de ICMS (LC 87/96, art. 33, I)."
     if suf in ("551", "406"):
         return "VEDADO", "Ativo imobilizado: o crédito é pelo CIAP (1/48 por mês, LC 87/96, art. 20, § 5º), não no item."
-    if suf in ("910", "949", "911", "912", "913", "915", "916", "920", "921", "922", "923", "924", "925", "949"):
-        return "CONFERIR", "Entrada que não é compra (bonificação, remessa, outras): confira se dá crédito."
     if _tem_st(cst_doc):
         return "VEDADO", "Mercadoria com ICMS-ST na nota: o comprador não credita o ICMS próprio."
+    texto = "Lançar o crédito destacado na nota (LC 87/96, arts. 20 e 23)."
     try:
-        r = _regras()
-        if r.na_st(uf, ncm, data, descricao):
-            return "CONFERIR", ("Produto da lista de ST de SC (RICMS/SC-01, Anexo 1-A), mas a nota veio sem ST: confira "
-                                "a tributação antes de lançar o crédito.")
-        cesta = r.cesta_icms or {}
+        cesta = _regras().cesta_icms or {}
         for it in cesta.get("itens", []):
             if ncm and any(ncm.startswith(p) for p in it.get("ncm_prefixos", [])):
-                return "CONFERIR", (f"Produto da cesta básica de SC ({it['item']}, RICMS/SC-01, Anexo 2, art. 11-A, "
-                                    f"carga de {cesta.get('carga', 7):g}%): confira o crédito permitido antes de lançar.")
-    except Exception:  # noqa: BLE001 - sem base de regras, não decide
-        return "CONFERIR", "Confira a destinação e a tributação da saída antes de lançar o crédito."
-    if suf in ("101", "102", "111", "113", "116", "117", "118", "120", "121", "122", "124", "125", "126", "128"):
-        return "PODE_LANCAR", ("Compra para revenda ou industrialização com ICMS destacado: crédito permitido (LC 87/96, "
-                               "arts. 20 e 23), desde que a saída do produto seja tributada (a base do programa ainda "
-                               "não tem as isenções de SC).")
-    return "CONFERIR", "Confira a destinação e a tributação da saída antes de lançar o crédito."
+                texto += (f" Produto da cesta básica de SC ({it['item']}), vendido com base reduzida (RICMS/SC-01, "
+                          "Anexo 2, art. 11-A): na apuração vale o estorno proporcional do crédito, se a lei de SC não "
+                          "permitir mantê-lo (STF, RE 635.688, Tema 299).")
+                break
+    except Exception:  # noqa: BLE001
+        pass
+    return "PODE_LANCAR", texto
 
 
 def _icms(out, origem, n, x, v_sped, v_doc, entrada, item, produto, campo, ctx=None):
@@ -582,8 +576,7 @@ def _icms(out, origem, n, x, v_sped, v_doc, entrada, item, produto, campo, ctx=N
     if cod == "CREDITO_MENOR" and ctx:
         decisao, det = sugestao_credito(ctx.get("cfop"), ctx.get("cst"), ctx.get("ncm"), x.get("data") or "",
                                         produto or "")
-        det = {"VEDADO": "Sugestão: não lançar. ", "PODE_LANCAR": "Sugestão: pode lançar. ",
-               "CONFERIR": "Sugestão: conferir. "}[decisao] + det
+        det = {"VEDADO": "Não lançar: ", "PODE_LANCAR": "Lançar: "}[decisao] + det
     out.add(cod, grav, n, xml=x, escrit=origem, campo=campo, sped=_r(v_sped), sefaz=_r(v_doc), diferenca=dif,
             item=item, produto=produto, detalhe=det)
     if decisao:

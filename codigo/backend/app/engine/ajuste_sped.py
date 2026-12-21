@@ -36,12 +36,11 @@ OPCOES = [
     ("CANCELADA_NO_SEFAZ", "Nota cancelada no SEFAZ (própria: COD_SIT 02; de terceiro: sai do SPED)", True),
     ("CANCELADA_NO_SPED", "Nota autorizada lançada como cancelada: lançar com itens e valores", True),
     ("CREDITO_MAIOR", "Crédito de ICMS igual ao destacado (base, alíquota e valor do XML)", True),
-    ("CREDITO_MENOR", "Crédito de ICMS menor que o destacado: lançar o destacado só onde a sugestão é \"pode lançar\"",
-     True),
+    ("CREDITO_MENOR", "Crédito de ICMS igual ao destacado na nota (fora uso e consumo, ativo e ST)", True),
     ("DEBITO_MENOR", "Débito de ICMS igual ao destacado na venda", True),
     ("DEBITO_MAIOR", "Débito de ICMS maior que o destacado: lançar o destacado", True),
     ("ICMS_ST_DIVERGENTE", "ICMS-ST da venda igual ao do XML", True),
-    ("ICMS_ST_ENTRADA", "ICMS-ST retido pelo fornecedor nos itens da compra (C170), igual ao XML", False),
+    ("ICMS_ST_ENTRADA", "ICMS-ST retido pelo fornecedor nos itens da compra (C170), igual ao XML", True),
     ("CFOP_ST", "CFOP de entrada com ST (ex.: 5.405 = 1.403)", True),
     ("CFOP_SEM_ST", "CFOP de entrada sem ST (ex.: 5.102 = 1.102)", True),
     ("CFOP_DEVOLUCAO", "CFOP de devolução x compra", True),
@@ -336,7 +335,7 @@ class Corretor:
                     self.nao_corrigido(a, NAO_CORRIGE[a["codigo"]])
                 elif a["codigo"] == "CREDITO_MENOR" and a.get("sugestao") != "PODE_LANCAR":
                     if op in self.opcoes:
-                        self.nao_corrigido(a, a.get("detalhe") or "Crédito não lançado: confira.")
+                        self.nao_corrigido(a, a.get("detalhe") or "Crédito vedado pela destinação da mercadoria.")
                 elif op in self.opcoes:
                     sel.append(a)
             if not sel:
