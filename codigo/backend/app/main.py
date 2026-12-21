@@ -949,6 +949,41 @@ async def ncm_lote(files: list[UploadFile], data: str = ""):
     return {"job": _job(lambda progress: consulta_lote.processar(caminhos, data or None, progress))}
 
 
+@app.post("/api/comparar")
+async def comparar_notas(a: list[UploadFile], b: list[UploadFile], cnpj: str = "", de: str = "", ate: str = ""):
+    """Compara duas listas de notas (planilhas, planilha do DF-e, SPED ou XMLs): o que está numa e falta na outra."""
+    destino = config.DATA_DIR / "uploads" / ("cmp-" + uuid.uuid4().hex[:8])
+    lados = {}
+    for lado, arquivos in (("a", a), ("b", b)):
+        pasta = destino / lado
+        pasta.mkdir(parents=True)
+        caminhos = []
+        for f in arquivos:
+            nome = Path(f.filename or "arquivo").name
+            with (pasta / nome).open("wb") as out:
+                while chunk := await f.read(1024 * 1024):
+                    out.write(chunk)
+            caminhos.append(pasta / nome)
+        lados[lado] = caminhos
+
+    def rodar(progress):
+        from .engine import comparar
+        notas, nomes = {}, {}
+        for i, lado in enumerate(("a", "b")):
+            progress(f"Lendo a lista {lado.upper()}", 0.1 + 0.4 * i)
+            ns, tipos = [], []
+            for p in lados[lado]:
+                lidos, tipo = comparar.ler(p)
+                ns += lidos
+                tipos.append(f"{p.name} ({tipo})")
+            notas[lado], nomes[lado] = ns, "; ".join(tipos)
+        progress("Comparando", 0.9)
+        r = comparar.comparar(notas["a"], notas["b"], cnpj, de or None, ate or None)
+        x = comparar.gerar_excel(r, nomes["a"], nomes["b"], config.DATA_DIR / "relatorios")
+        return {**r, "nome_a": nomes["a"], "nome_b": nomes["b"], "excel": {"nome": x.name, "caminho": str(x)}}
+    return {"job": _job(rodar)}
+
+
 class PreviaNcm(BaseModel):
     lote: str
     idx: int
