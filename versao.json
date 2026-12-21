@@ -1,13 +1,12 @@
 {
-  "versao": "2.1.8",
+  "versao": "2.1.9",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.8.zip",
-  "sha256": "01ea7cfb256994ce5e6f1ac5ab915e23ca25b85a6562270206d7454abafbf7c1",
+  "pacote": "atualizacoes/sistema-2.1.9.zip",
+  "sha256": "87fa187892c4d2f8497b330fc082e7af005313d68d29ba5736be4509006f1133",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "CNPJ alfanumérico (em vigor desde julho de 2026): a leitura do XML da NF-e, da planilha DF-e e do SPED mantém as letras do CNPJ e da chave de acesso, e o Validar SPED confere o dígito verificador pela regra nova.",
-    "Validar SPED: nota cancelada leva a chave da nota cancelada na SEFAZ, e numeração inutilizada segue o Guia Prático 3.2.5; a correção é escolhida na tela.",
-    "Validar SPED: CFOP trocado de UF (5.xxx com participante de outro estado ou 6.xxx com participante do mesmo estado; 1.xxx/2.xxx na entrada) é corrigido sozinho. O que mudou mostra o CFOP antigo e o novo; nota própria ganha o aviso de emitir CC-e; alíquota interestadual numa operação interna (ou o contrário) é alertada, porque a CC-e não corrige imposto. Venda a consumidor de outro estado sem IE e CFOP sem par ficam para conferir."
+    "Validar SPED: o quadro \"Ajustar pela tela\" vale também para CST 20/70 sem redução da base (trocar o CST para 00/10 ou, na entrada, informar a base reduzida; o crédito, o C190, o C100 e o E110 acompanham).",
+    "Validar SPED: no CFOP trocado de UF, dá para marcar \"CC-e já emitida\" ou \"complementar emitida/alíquota ok\" (sai da lista e fica registrado na aba Conferido na tela do Excel) ou manter o CFOP da nota. A tela mostra \"fora do SPED\" onde a nota autorizada também precisa mudar."
   ]
 }
