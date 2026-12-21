@@ -9,6 +9,88 @@ const POR_PAGINA = 100
 const dataBR = (d) => (d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : d || '')
 const valor = (v) => (typeof v === 'number' ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : (v ?? '—'))
 
+const num2 = (v) => (v == null ? '—' : (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+
+// Totais do mês: SPED x SEFAZ. Saídas têm de bater; nas entradas a diferença é explicada pelas datas de lançamento.
+function Totais({ id, mes }) {
+  const [c, setC] = useState(null)
+  const [aberto, setAberto] = useState(null)
+  useEffect(() => { setC(null); if (mes) api.get(`/api/empresas/${id}/conferencia?periodo=${mes}`).then(setC).catch(() => {}) }, [id, mes])
+  if (!c || !c.saidas) return null
+  const Tabela = ({ chave, titulo }) => (
+    <div className="mb-4">
+      <div className="mb-1 text-sm font-semibold text-navy">{titulo}</div>
+      <table className="w-full text-xs">
+        <thead><tr className="bg-navy-50 text-left text-muted">
+          <th className="px-3 py-1.5">Modelo</th><th>Fonte</th><th className="text-right">Notas</th><th className="text-right">Valor</th>
+          <th className="text-right">Base ICMS</th><th className="text-right">ICMS</th><th className="text-right">ICMS-ST</th><th className="pl-4">Situação</th>
+        </tr></thead>
+        <tbody>
+          {c[chave].linhas.map((l) => [['SEFAZ', l.sefaz], ['SPED', l.sped], ['Diferença', l.dif]].map(([f, t], i) => (
+            <tr key={l.modelo + f} className={`${i === 0 ? 'border-t border-line' : ''} ${f === 'Diferença' ? 'font-semibold' : ''}`}>
+              <td className="px-3 py-1">{i === 0 ? l.modelo : ''}</td><td>{f}</td>
+              {t ? <>
+                <td className="num text-right">{t.n}</td><td className="num text-right">{num2(t.vl)}</td><td className="num text-right">{num2(t.bc)}</td>
+                <td className="num text-right">{num2(t.icms)}</td><td className="num text-right">{num2(t.st)}</td>
+              </> : <td colSpan={5} className="text-muted">{f === 'SEFAZ' ? 'XML/planilha do SEFAZ não importado' : ''}</td>}
+              <td className="pl-4">{i === 1 && l.bate === true && <span className="chip bg-green-50 text-ok">Bate</span>}
+                {i === 1 && l.bate === false && <span className={`chip ${chave === 'saidas' ? 'bg-red-50 text-bad' : 'bg-amber-50 text-warn'}`}>{chave === 'saidas' ? 'Não bate' : 'Diferença explicada abaixo'}</span>}</td>
+            </tr>
+          )))}
+        </tbody>
+      </table>
+      {c[chave].composicao.map((g) => g.itens.map((it) => {
+        const k = `${chave}${g.modelo}${it.codigo}`
+        return (
+          <div key={k} className="border-b border-line text-xs">
+            <button className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-navy-50/60" onClick={() => setAberto(aberto === k ? null : k)}>
+              <span className="text-muted">{aberto === k ? '▾' : '▸'}</span>
+              <span className="flex-1">{g.modelo}: {it.titulo}</span>
+              <span className="num w-16 text-right">{it.total.n}</span><span className="num w-28 text-right">{num2(it.total.vl)}</span>
+              <span className="num w-24 text-right">ICMS {num2(it.total.icms)}</span>
+            </button>
+            {aberto === k && (
+              <table className="mb-2 ml-8 w-[calc(100%-2rem)]">
+                <tbody>{it.notas.slice(0, 100).map((n, j) => (
+                  <tr key={j} className="border-t border-line/60"><td className="num py-0.5">{n.numero}</td><td className="num">{dataBR(n.data)}</td>
+                    <td className="num">{cnpj(n.participante)}</td><td className="num text-right">{num2(n.vl)}</td><td className="num text-right">{num2(n.icms)}</td>
+                    <td className="pl-3 text-muted">{n.detalhe}</td></tr>
+                ))}</tbody>
+              </table>
+            )}
+          </div>
+        )
+      }))}
+    </div>
+  )
+  const a = c.apuracao
+  return (
+    <div className="card mb-6 p-5">
+      <div className="mb-1 font-semibold text-navy">Conferência dos totais de {competencia(mes)}: EFD ICMS/IPI x SEFAZ</div>
+      <p className="mb-3 text-xs text-muted">Saídas: o SPED tem de bater com o SEFAZ. Entradas: a diferença vem das notas lançadas em outro mês e das divergências, nota a nota (clique para ver).</p>
+      {c.avisos.map((x, i) => <div key={i} className="mb-1 text-xs text-warn">{x}</div>)}
+      <Tabela chave="saidas" titulo="Saídas" />
+      <Tabela chave="entradas" titulo="Entradas" />
+      {a && (
+        <div>
+          <div className="mb-1 text-sm font-semibold text-navy">ICMS do mês</div>
+          <table className="w-full max-w-2xl text-xs">
+            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5" /><th className="text-right">No SPED</th><th className="text-right">Esperado pelo SEFAZ</th><th className="pr-3 text-right">Diferença</th></tr></thead>
+            <tbody>
+              {[['Débitos (documentos)', a.sped.debitos_documentos, a.sefaz.debitos], ['Créditos (documentos)', a.sped.creditos_documentos, a.sefaz.creditos],
+                ['ICMS a recolher (E110)', a.sped.recolher, a.sefaz.recolher], ['Saldo credor a transportar', a.sped.saldo_credor, a.sefaz.saldo_credor]].map(([r, x, y]) => (
+                <tr key={r} className="border-t border-line"><td className="px-3 py-1">{r}</td><td className="num text-right">{num2(x)}</td><td className="num text-right">{num2(y)}</td>
+                  <td className={`num pr-3 text-right font-semibold ${x != null && y != null && Math.abs(y - x) > 0.05 ? 'text-bad' : ''}`}>{x != null && y != null ? num2(y - x) : '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-1 text-xs text-muted">Crédito lançado acima do destacado: {brl(a.credito_acima_destacado)} · débito de saídas autorizadas e não lançadas: {brl(a.debito_saidas_nao_lancadas)} · sem XML do SEFAZ (vale o SPED): débitos {brl(a.sem_xml.debitos)}, créditos {brl(a.sem_xml.creditos)}</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // mesma regra do programa (ajuste_sped): a opção de correção de cada inconsistência
 const opcaoDe = (a) => (a.codigo === 'SO_NO_SEFAZ' && a.gravidade !== 'ALTA' ? 'SO_NO_SEFAZ_FIM_MES'
   : a.codigo === 'ICMS_ST_DIVERGENTE' && a.operacao === 'Entrada' ? 'ICMS_ST_ENTRADA' : a.codigo)
@@ -146,6 +228,8 @@ export default function Cruzamento({ id, ir }) {
               <Kpi rotulo="Baixa (conferir)" valor={res.baixa} detalhe="Forma de escriturar ou crédito não usado" />
             </div>
           ) : null}
+
+          <Totais id={id} mes={periodo || d.meses[0]} />
 
           {res.por_tipo.length > 0 && (
             <div className="card mb-6 overflow-hidden">

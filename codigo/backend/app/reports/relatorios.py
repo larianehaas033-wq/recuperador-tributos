@@ -433,12 +433,80 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
         ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color=cor[a["gravidade"]])
         ws.cell(row=ws.max_row, column=14).number_format = '#,##0.00'
     ws.auto_filter.ref = ws.dimensions
+    _abas_totais(wb, empresa_id, periodo, cabecalho)
     nome = "".join(ch for ch in (e["nome"] or "empresa") if ch.isalnum() or ch in " -_")[:40].strip().replace(" ", "_")
     suf = f"_{periodo}" if periodo else ""
     out = _livre(config.DATA_DIR / "relatorios" / f"Cruzamento_SPED_SEFAZ_{nome}{suf}.xlsx")
     out.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out)
     return out
+
+
+def _abas_totais(wb, empresa_id: int, periodo: str | None, cabecalho) -> None:
+    """Abas Totais do mês e Notas da diferença (conferência dos totais da EFD ICMS/IPI com o SEFAZ)."""
+    from ..engine import conferencia
+    with db.tx() as con:
+        meses = [periodo] if periodo else [r[0] for r in con.execute(
+            "SELECT DISTINCT substr(periodo_ini,1,7) FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_ICMS_IPI' "
+            "ORDER BY 1", (empresa_id,))]
+        confs = [conferencia.conferir(con, empresa_id, m) for m in meses]
+    ws = wb.create_sheet("Totais do mês")
+    wn = wb.create_sheet("Notas da diferença")
+    cabecalho(wn, ["Competência", "Operação", "Modelo", "Motivo", "Nº da nota", "Data", "Participante", "Valor",
+                   "ICMS", "ICMS-ST", "Detalhe", "Chave de acesso"], [11, 10, 8, 50, 11, 11, 17, 13, 11, 11, 45, 47])
+    ws.column_dimensions["A"].width = 52
+    for col in "BCDEFGH":
+        ws.column_dimensions[col].width = 15
+    for c in confs:
+        if c["saidas"] is None:
+            continue
+        comp = f"{c['periodo'][5:]}/{c['periodo'][:4]}"
+        ws.append([f"Conferência dos totais: EFD ICMS/IPI x SEFAZ, {comp}"])
+        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, size=12, color=NAVY)
+        for a in c["avisos"]:
+            ws.append([a])
+        for chave, nome_op in (("saidas", "Saídas"), ("entradas", "Entradas")):
+            ws.append([])
+            ws.append([nome_op, "Notas", "Valor", "Base ICMS", "ICMS", "ICMS-ST", "Situação"])
+            for i in range(1, 8):
+                ws.cell(row=ws.max_row, column=i).font = Font(bold=True)
+            for l in c[chave]["linhas"]:
+                for fonte, t in (("SEFAZ", l["sefaz"]), ("SPED", l["sped"]), ("Diferença (SPED - SEFAZ)", l["dif"])):
+                    if t is None:
+                        if fonte == "SEFAZ":
+                            ws.append([f"{l['modelo']} · SEFAZ", "não importado"])
+                        continue
+                    sit = "" if fonte != "SPED" else ("Bate" if l["bate"] else ("Não bate" if l["bate"] is False else ""))
+                    ws.append([f"{l['modelo']} · {fonte}", t["n"], t["vl"], t["bc"], t["icms"], t["st"], sit])
+                    for i in range(3, 7):
+                        ws.cell(row=ws.max_row, column=i).number_format = '#,##0.00'
+            for g in c[chave]["composicao"]:
+                for it in g["itens"]:
+                    t = it["total"]
+                    ws.append([f"   {g['modelo']}: {it['titulo']}", t["n"], t["vl"], t["bc"], t["icms"], t["st"]])
+                    for i in range(3, 7):
+                        ws.cell(row=ws.max_row, column=i).number_format = '#,##0.00'
+                    for n in it["notas"]:
+                        wn.append([comp, nome_op, g["modelo"], it["titulo"], n["numero"], _data_br(n["data"]),
+                                   _cnpj(n["participante"] or ""), n["vl"], n["icms"], n["st"], n["detalhe"], n["chave"]])
+        a = c["apuracao"]
+        ws.append([])
+        ws.append(["ICMS do mês", "No SPED", "Esperado pelo SEFAZ", "Diferença"])
+        for i in range(1, 5):
+            ws.cell(row=ws.max_row, column=i).font = Font(bold=True)
+        sp, sf = a["sped"], a["sefaz"]
+        for rot, v1, v2 in (("Débitos (documentos)", sp["debitos_documentos"], sf["debitos"]),
+                            ("Créditos (documentos)", sp["creditos_documentos"], sf["creditos"]),
+                            ("ICMS a recolher (E110)", sp["recolher"], sf.get("recolher")),
+                            ("Saldo credor a transportar (E110)", sp["saldo_credor"], sf.get("saldo_credor"))):
+            ws.append([rot, v1, v2, round((v2 or 0) - (v1 or 0), 2) if v1 is not None and v2 is not None else None])
+            for i in range(2, 5):
+                ws.cell(row=ws.max_row, column=i).number_format = '#,##0.00'
+        ws.append([f"Crédito lançado acima do destacado: {_brl(a['credito_acima_destacado'])}. Débito de saídas "
+                   f"autorizadas e não lançadas: {_brl(a['debito_saidas_nao_lancadas'])}. Sem XML do SEFAZ (vale o "
+                   f"SPED): débitos {_brl(a['sem_xml']['debitos'])}, créditos {_brl(a['sem_xml']['creditos'])}."])
+        ws.append([])
+    wn.auto_filter.ref = wn.dimensions
 
 
 def gerar_excel_correcao(empresa_id: int, periodo: str, res: dict) -> Path:

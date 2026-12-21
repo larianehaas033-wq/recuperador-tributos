@@ -435,6 +435,14 @@ def cruzamento_sped_sefaz(empresa_id: int, periodo: str | None = None):
     return {**r, "meses": meses}
 
 
+@app.get("/api/empresas/{empresa_id}/conferencia")
+def conferencia_totais(empresa_id: int, periodo: str):
+    """Totais do mês: EFD ICMS/IPI x SEFAZ (saídas têm de bater; entradas com a diferença explicada) e ICMS esperado."""
+    from .engine import conferencia
+    with db.tx() as con:
+        return conferencia.conferir(con, empresa_id, periodo)
+
+
 class PeriodoCruz(BaseModel):
     periodo: str | None = None
 

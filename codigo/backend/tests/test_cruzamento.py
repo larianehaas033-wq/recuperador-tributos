@@ -215,7 +215,7 @@ def test_excel_do_cruzamento():
     from app.reports.relatorios import gerar_excel_cruzamento
     p = gerar_excel_cruzamento(EID)
     wb = load_workbook(p)
-    assert wb.sheetnames == ["Resumo", "Inconsistências"]
+    assert wb.sheetnames == ["Resumo", "Inconsistências", "Totais do mês", "Notas da diferença"]
     assert wb["Inconsistências"].max_row == len(INC) + 1
 
 
