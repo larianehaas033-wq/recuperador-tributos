@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.17.7",
+ "versao": "2026.12.21.1",
  "publicado_em": "2026-12-11",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -4636,7 +4636,8 @@
     "SPRITE",
     "ITUBAINA",
     "H2OH",
-    "LIMONADA"
+    "LIMONADA",
+    "COCA"
    ],
    "palavras_excluir": [
     "SUCO",
@@ -4675,7 +4676,8 @@
     "SPRITE",
     "ITUBAINA",
     "H2OH",
-    "LIMONADA"
+    "LIMONADA",
+    "COCA"
    ],
    "palavras_excluir": [
     "SUCO",
@@ -4714,7 +4716,8 @@
     "SPRITE",
     "ITUBAINA",
     "H2OH",
-    "LIMONADA"
+    "LIMONADA",
+    "COCA"
    ],
    "palavras_excluir": [
     "SUCO",
@@ -4753,7 +4756,8 @@
     "SPRITE",
     "ITUBAINA",
     "H2OH",
-    "LIMONADA"
+    "LIMONADA",
+    "COCA"
    ],
    "palavras_excluir": [
     "SUCO",

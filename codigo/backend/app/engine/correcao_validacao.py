@@ -88,12 +88,13 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
     filhos = next(f for i, f in documentos(L) if i == i100)
     c = L[i100]
     desc = {g(r, 2): g(r, 3) for r in L if r[0] == "0200"}
+    ncm = {g(r, 2): g(r, 8) for r in L if r[0] == "0200"}
     c170 = [L[j] for j in filhos if L[j][0] == "C170"]
     if c170:
-        return dict(fonte="SPED", nota=g(c, 8), itens=[dict(
+        return _com_sugestao(L, c, dict(fonte="SPED", nota=g(c, 8), itens=[dict(ncm=ncm.get(g(r, 3), ""),
             num=g(r, 2), cod=g(r, 3), descricao=desc.get(g(r, 3), ""), cfop=g(r, 11), cst=g(r, 10),
             vl_item=num(g(r, 7)), vl_desc=num(g(r, 8)), bc=num(g(r, 13)), aliq=num(g(r, 14)), icms=num(g(r, 15)),
-            bcst=num(g(r, 16)), st=num(g(r, 18)), ipi=num(g(r, 24)), outros=0.0) for r in c170])
+            bcst=num(g(r, 16)), st=num(g(r, 18)), ipi=num(g(r, 24)), outros=0.0) for r in c170]))
     if not con or empresa_id is None or not g(c, 9):
         return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
     try:
@@ -103,12 +104,32 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
         rs = []
     if not rs:
         return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
-    return dict(fonte="XML", nota=g(c, 8), itens=[dict(
-        num=x["num_item"], cod=x["cod_item"], descricao=x["descricao"] or "", cfop=x["cfop"] or "",
+    return _com_sugestao(L, c, dict(fonte="XML", nota=g(c, 8), itens=[dict(
+        ncm=x["ncm"] or "", num=x["num_item"], cod=x["cod_item"], descricao=x["descricao"] or "", cfop=x["cfop"] or "",
         cst=(x["cst_icms"] or "").zfill(3), vl_item=x["vl_item"] or 0.0, vl_desc=x["vl_desc"] or 0.0,
         bc=x["vl_bc_icms"] or 0.0, aliq=x["aliq_icms"] or 0.0, icms=x["vl_icms"] or 0.0, bcst=x["vl_bc_icms_st"] or 0.0,
         st=x["vl_icms_st"] or 0.0, ipi=x["vl_ipi"] or 0.0,
-        outros=(x["vl_frete"] or 0.0) + (x["vl_seg"] or 0.0) + (x["vl_outro"] or 0.0)) for x in rs])
+        outros=(x["vl_frete"] or 0.0) + (x["vl_seg"] or 0.0) + (x["vl_outro"] or 0.0)) for x in rs]))
+
+
+def uf_participante(L: list[list[str]], cod_part: str) -> str:
+    """UF do participante pelo município do 0150 (os 2 primeiros dígitos do código IBGE)."""
+    r = next((r for r in L if r[0] == "0150" and g(r, 2) == cod_part), None)
+    cod = g(r, 8)[:2] if r else ""
+    return next((uf for uf, n in COD_UF.items() if n == cod), "")
+
+
+def _com_sugestao(L, c, res: dict) -> dict:
+    """Sugestão de CST e alíquota por item (ST, isentos, cesta básica, alíquota interna/interestadual)."""
+    from .sugestao_icms import sugerir
+    dt = data(g(c, 10))
+    uf_emp, uf_part = g(L[0], 9), uf_participante(L, g(c, 4))
+    for x in res["itens"]:
+        try:
+            x["sugestao"] = sugerir(x, uf_emp, uf_part, dt.isoformat() if dt else None)
+        except Exception:                                    # sugestão nunca impede abrir a nota
+            x["sugestao"] = None
+    return res
 
 
 def ref_nota(c: list[str]) -> str:
@@ -132,7 +153,7 @@ def _valor(v) -> float | None:
         return None
 
 
-ACOES_TELA = {"cod_rec", "chave", "cancelada", "inutilizada", "cst_sem_reducao", "base_reduzida", "manter_cfop", "resolvido"}
+ACOES_TELA = {"desfazer", "cod_rec", "chave", "cancelada", "inutilizada", "cst_sem_reducao", "base_reduzida", "manter_cfop", "resolvido"}
 
 
 def conferir_escolhas(escolhas: dict) -> str | None:
@@ -184,6 +205,7 @@ class Corretor:
         self.escolhas = escolhas or {}          # correções escolhidas na tela, por nota (ver ref_nota)
         self.aplicadas: set[str] = set()
         self.conferidos: list[dict] = []
+        self.automaticos: list[dict] = []        # correções que o programa aplicou pela regra (a tela permite desfazer)
         self.tela_ok: set[tuple] = set()       # (código, nota) que o usuário decidiu manter: não volta como pendência        # pendências que o usuário marcou na tela como já resolvidas fora do SPED
         self._ref = ""
         self.log: list[dict] = []
@@ -898,6 +920,70 @@ class Corretor:
         return None
 
     # ------------------------------------------------------------------ C190 e totais da nota
+    def _ncm_0200(self) -> dict:
+        if getattr(self, "_ncm", None) is None:
+            self._ncm = {g(r, 2): (g(r, 8), g(r, 3)) for r in self.L if r and r[0] == "0200"}
+        return self._ncm
+
+    def _red_pela_regra(self, c, c170, r190) -> tuple:
+        """CST 20/70 com base igual à operação: o programa olha o NCM de cada produto do grupo (C170 ou XML) na regra
+        de SC. Todos sem redução -> ('normal', motivo): a nota foi calculada sem redução e o CST vira x00/x10 sozinho.
+        Cesta básica -> ('cesta', motivo, base sugerida). Sem NCM ou misturado -> fica para a tela."""
+        from .sugestao_icms import classificar
+        cst, cfop = g(r190, 2).zfill(3), g(r190, 3)
+        dt = data(g(c, 10))
+        dt = dt.isoformat() if dt else None
+        uf = g(self.L[0], 9)
+        itens = [self._ncm_0200().get(g(x, 3), ("", "")) for x in c170
+                 if g(x, 10).zfill(3) == cst and g(x, 11) == cfop]
+        if not c170 and self.con is not None and chave_ok(g(c, 9)):
+            try:
+                rs = self.con.execute("SELECT ncm, descricao, cst_icms FROM itens_nota WHERE origem='XML' AND chave=? "
+                                      "AND cfop=?", (g(c, 9), cfop)).fetchall()
+                itens = [(x[0] or "", x[1] or "") for x in rs if str(x[2] or "")[-2:] == cst[-2:]]
+            except Exception:
+                itens = []
+        if not itens or any(not n for n, _ in itens):
+            return ("", "O programa não achou o NCM dos produtos desta nota (importe o XML para ele conferir sozinho).")
+        cls = [classificar(n, dsc, cfop, dt, uf) for n, dsc in itens]
+        if not all(cls):
+            return ("", "")
+        if all(x == "normal" for x in cls):
+            return ("normal", "A nota foi calculada sem redução (base igual ao valor da operação) e nenhum produto do "
+                              "grupo tem redução de base na regra de SC que o programa confere (cesta básica, RICMS/SC, "
+                              "Anexo 2, art. 11-A): o CST passa para sem redução e o imposto não muda.")
+        if all(x == "cesta" for x in cls):
+            from .sugestao_icms import _base
+            red = float((_base().cesta_icms or {}).get("reducao_base", 41.667))
+            opr = num(g(r190, 5)) - num(g(r190, 9)) - num(g(r190, 11))
+            base_red = fv(round(opr * (1 - red / 100), 2))
+            if g(c, 3) == "0":
+                return ("cesta", "Produtos da cesta básica de SC (RICMS/SC, Anexo 2, art. 11-A): a nota podia ter base "
+                                 "reduzida (carga de 7%), mas saiu com a base cheia. O SPED segue a nota: troque o CST "
+                                 "para sem redução e confira com a contadora se o ICMS pago a maior pode ser recuperado.")
+            return ("cesta", "Produtos da cesta básica de SC (RICMS/SC, Anexo 2, art. 11-A): a base devia ser reduzida "
+                             f"para a carga de 7%. Base pela regra: {base_red}.", base_red)
+        nomes = {"st": "com ST", "isento": "isento", "cesta": "da cesta básica", "normal": "tributado sem redução"}
+        return ("", "Produtos com tratamento diferente no mesmo grupo: " + ", ".join(
+            sorted({nomes[x] for x in cls})) + ". Abra a nota e corrija item a item.")
+
+    def _red_sem_reducao(self, c, c170, r190, k_red, motivo, nd):
+        cst, cfop = g(r190, 2).zfill(3), g(r190, 3)
+        novo = cst[0] + {"20": "00", "70": "10"}.get(cst[1:], cst[1:])
+        for x in c170:
+            if g(x, 10).zfill(3) == cst and g(x, 11) == cfop and abs(num(g(x, 14)) - num(g(r190, 4))) < 0.005:
+                _s(x, 10, novo)
+        _s(r190, 2, novo)
+        self.mudou("C190_RED_AUTO", r190, f"CST_ICMS (CFOP {cfop})", cst, f"{novo}: {motivo}", nd)
+        self.automaticos.append(dict(codigo="C190_RED_AUTO", ref=k_red, nota=nd, valor=f"{cst} -> {novo}",
+                                     cfop=cfop, motivo=motivo))
+        if g(c, 3) == "0":
+            self._pendente(dict(
+                codigo="CST_CCE", registro="C190", campo="CST_ICMS", nota=nd, valor=f"{cst} -> {novo}",
+                ref=self._ref + f"#CST_CCE|{cst}|{cfop}", acoes=["resolvido"], fora_do_sped="CC-e",
+                motivo="Nota própria: o SPED ficou com o CST novo, mas a nota autorizada continua com o "
+                       "antigo. Emita CC-e trocando o CST (o imposto não muda)."))
+
     def _resumo(self, d, nd) -> list[list[str]]:
         c = d[0]
         sit = g(c, 6)
@@ -953,9 +1039,15 @@ class Corretor:
                     self.mudou("C190_RED_BC", r, "VL_RED_BC", g(r, 10), fv(red), nd)
                     _s(r, 10, fv(red))
                 else:
+                    k_red = f"{self._ref}#RED|{g(r, 2).zfill(3)}|{g(r, 3)}|{num(g(r, 4)):.2f}"
+                    regra = self._red_pela_regra(c, c170, r)
+                    if regra[0] == "normal" and k_red not in self.escolhas:
+                        self._red_sem_reducao(c, c170, r, k_red, regra[1], nd)
+                        continue
                     self.pendente.append(dict(
                         codigo="C190_RED_BC", registro="C190", campo="CST_ICMS", valor=g(r, 2), nota=nd,
-                        ref=f"{self._ref}#RED|{g(r, 2).zfill(3)}|{g(r, 3)}|{num(g(r, 4)):.2f}",
+                        regra=regra[1], base_sugerida=regra[2] if len(regra) > 2 else None,
+                        ref=k_red,
                         acoes=["cst_sem_reducao"] + (["base_reduzida"] if g(c, 2) == "0" else []),
                         cfop=g(r, 3), aliq=fv(num(g(r, 4))), vl_opr=g(r, 5), vl_bc=g(r, 6),
                         motivo="CST 20/70 sem redução da base (base igual à operação): o CST "
@@ -1282,6 +1374,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
             pend.append(p)
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 apuracao=dict(antes=apur0, depois=resumo_apuracao(c.L)),
+                automaticos=c.automaticos,
                 comparacao=comparar(antes, depois))
 
 
@@ -1381,6 +1474,7 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 mudancas_por_tipo=Counter(m["codigo"] for m in r["mudancas"]).most_common(),
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
                 conferidos=r.get("conferidos", [])[:300], apuracao=r.get("apuracao"),
+                automaticos=r.get("automaticos", [])[:300],
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

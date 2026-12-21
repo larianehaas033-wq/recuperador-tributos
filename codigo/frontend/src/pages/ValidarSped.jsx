@@ -104,17 +104,22 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
     return y
   }))
   const tot = (k) => br(lista.reduce((a, x) => a + n2(x[k]), 0))
+  const aceita = (x) => x.sugestao && x.cst === x.sugestao.cst && n2(x.aliq) === x.sugestao.aliq
+  const comSug = (x) => (x.sugestao ? { ...x, cst: x.sugestao.cst, aliq: br(x.sugestao.aliq), bc: br(x.sugestao.bc), icms: br(x.sugestao.icms) } : x)
+  const usarSug = (i) => setLista((l) => l.map((x, j) => (j === i ? comSug(x) : x)))
+  const pendSug = lista.filter((x) => x.sugestao && !aceita(x)).length
   return (
     <div>
       <div className="mb-2 text-xs text-muted">
         {dados.fonte === 'XML'
           ? 'Itens do XML da nota. NF-e própria não leva C170 no SPED: os itens corrigidos servem para refazer o C190 (por CST, CFOP e alíquota), o C100 e o E110.'
           : 'Itens do C170. Ao aplicar, o programa refaz o C190, o C100 e o E110 pelos itens.'}
+        {' '}A coluna "Sugerido pela regra" mostra o CST e a alíquota pela regra de SC (ST, isentos, cesta básica, alíquota interna ou interestadual) com o motivo; nada muda sem você clicar em "usar".
         {' '}Base, alíquota e ICMS de cada produto: o ICMS é recalculado ao mudar a base ou a alíquota (pode ajustar à mão).
       </div>
       <TabelaRolavel>
         <table className="w-full min-w-[900px] text-xs">
-          <thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Produto</th><th>Valor</th><th>CST</th><th>CFOP</th><th>Base</th><th>Alíq. %</th><th>ICMS</th></tr></thead>
+          <thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Produto</th><th>Valor</th><th>CST</th><th>CFOP</th><th>Base</th><th>Alíq. %</th><th>ICMS</th><th>Sugerido pela regra</th></tr></thead>
           <tbody>{lista.map((x, i) => (
             <tr key={x.num} className="border-t border-line">
               <td className="num py-1">{x.num}</td>
@@ -125,13 +130,25 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
               <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.bc} onChange={(ev) => muda(i, 'bc', ev.target.value)} /></td>
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.aliq} onChange={(ev) => muda(i, 'aliq', ev.target.value)} /></td>
               <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.icms} onChange={(ev) => muda(i, 'icms', ev.target.value)} /></td>
+              <td className="max-w-[300px] pl-2">
+                {x.sugestao ? (
+                  <div title={`${x.sugestao.motivo} ${x.sugestao.conferir || ''}`}>
+                    <span className="num font-semibold">CST {x.sugestao.cst} · {br(x.sugestao.aliq)}%</span>
+                    {aceita(x) ? <span className="ml-1 text-ok">✓</span>
+                      : <button className="ml-1 text-xs font-semibold text-navy underline" onClick={() => usarSug(i)}>usar</button>}
+                    <div className="truncate text-muted">{x.sugestao.motivo}</div>
+                    {x.sugestao.conferir && <div className="truncate text-warn">{x.sugestao.conferir}</div>}
+                  </div>
+                ) : <span className="text-muted">-</span>}
+              </td>
             </tr>
           ))}
-            <tr className="border-t border-line font-semibold"><td colSpan={5} className="py-1">Total</td><td className="num">{tot('bc')}</td><td /><td className="num">{tot('icms')}</td></tr>
+            <tr className="border-t border-line font-semibold"><td colSpan={5} className="py-1">Total</td><td className="num">{tot('bc')}</td><td /><td className="num">{tot('icms')}</td><td /></tr>
           </tbody>
         </table>
       </TabelaRolavel>
       <div className="mt-2 flex gap-2">
+        {pendSug > 0 && <button className="btn-ghost" onClick={() => setLista((l) => l.map(comSug))}>Usar todas as sugestões ({pendSug})</button>}
         <button className="btn-gold" onClick={() => usar(lista.map((x) => ({ num: x.num, cst: x.cst, cfop: x.cfop, bc: x.bc, aliq: x.aliq, icms: x.icms, vl_item: x.vl_item, vl_desc: x.vl_desc, bcst: x.bcst, st: x.st, ipi: x.ipi, outros: x.outros })))}>Usar estes itens</button>
         {salvo && <button className="btn-ghost" onClick={() => usar(null)}>Desfazer a correção dos itens</button>}
       </div>
@@ -178,10 +195,10 @@ function QuadroApuracao({ a }) {
 }
 
 // O que o programa não corrigiu sozinho e tem correção possível: a correção é escolhida aqui, item a item
-function CorrecoesManuais({ lote, pendentes, conferidos = [], escolhas, setEscolhas, aplicar, rodando }) {
+function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], escolhas, setEscolhas, aplicar, rodando }) {
   const [aberta, setAberta] = useState(null)
   const itens = pendentes.filter((p) => (p.ref && p.acoes) || p.ref_nota)
-  if (!itens.length && !Object.keys(escolhas).length) return null
+  if (!itens.length && !automaticos.length && !Object.keys(escolhas).length) return null
   const muda = (ref, e) => setEscolhas((x) => {
     const y = { ...x }
     if (!e || !e.acao) delete y[ref]; else y[ref] = e
@@ -226,6 +243,7 @@ function CorrecoesManuais({ lote, pendentes, conferidos = [], escolhas, setEscol
                       {p.codigo === 'C190_RED_BC' ? `CST ${p.valor} · CFOP ${p.cfop} · ${p.aliq}% · operação ${p.vl_opr} · base ${p.vl_bc}` : (p.valor || '(vazio)')}
                     </div>
                     <div className="text-muted">{p.motivo}</div>
+                    {p.regra && <div className="mt-0.5 text-navy">Regra: {p.regra}</div>}
                   </td>
                   <td className="py-1.5">
                     {p.acoes && (
@@ -253,6 +271,11 @@ function CorrecoesManuais({ lote, pendentes, conferidos = [], escolhas, setEscol
                       <input className="input num w-full text-xs" placeholder="base reduzida, ex.: 200,00" value={e.base || ''}
                         onChange={(ev) => muda(p.ref, { ...e, base: ev.target.value })} />
                     )}
+                    {e.acao === 'base_reduzida' && p.base_sugerida && e.base !== p.base_sugerida && (
+                      <button className="mt-1 text-xs font-semibold text-navy underline" onClick={() => muda(p.ref, { ...e, base: p.base_sugerida })}>
+                        usar a base pela regra ({p.base_sugerida})
+                      </button>
+                    )}
                   </td>
                 </tr>
                 {aberta === chaveLinha && refNota && (
@@ -266,6 +289,30 @@ function CorrecoesManuais({ lote, pendentes, conferidos = [], escolhas, setEscol
             })}</tbody>
           </table>
         </TabelaRolavel>
+      )}
+      {automaticos.length > 0 && (
+        <div className="mt-3">
+          <div className="mb-1 text-sm font-semibold text-navy">Corrigido pelo programa pela regra ({automaticos.length})</div>
+          <TabelaRolavel>
+            <table className="w-full min-w-[700px] text-xs">
+              <tbody>{automaticos.map((a) => {
+                const desfeito = escolhas[a.ref]?.acao === 'desfazer'
+                return (
+                  <tr key={a.ref} className="border-t border-line align-top">
+                    <td className="num py-1.5 pr-2">{a.nota}</td>
+                    <td className="num pr-2">CST {a.valor} · CFOP {a.cfop}</td>
+                    <td className="text-muted">{a.motivo}</td>
+                    <td className="pl-2">
+                      <button className="text-xs font-semibold text-navy underline" onClick={() => muda(a.ref, desfeito ? null : { acao: 'desfazer' })}>
+                        {desfeito ? 'Manter a correção' : 'Desfazer'}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}</tbody>
+            </table>
+          </TabelaRolavel>
+        </div>
       )}
       {conferidos.length > 0 && (
         <div className="mt-2 text-xs text-muted">Marcado como resolvido fora do SPED: {conferidos.map((p) => `${p.nota} (${p.codigo})`).join(', ')}. Fica registrado na aba "Conferido na tela" do Excel.</div>
@@ -339,7 +386,7 @@ export default function ValidarSped() {
           <Aviso tipo="ok">A cópia corrigida <b>{res.sped?.nome}</b> e o relatório <b>{res.excel?.nome}</b> foram para a pasta <b>Downloads</b>. No PVA, importe o arquivo <b>.txt</b> (o Excel é só o relatório). Pode validar de novo a cópia corrigida (com os ajustes feitos na tela): o programa não repete correção.</Aviso>
           <QuadroValidacao v={res} />
           <QuadroApuracao a={res.apuracao} />
-          <CorrecoesManuais lote={res.lote} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <div className="card overflow-hidden">
             <div className="px-5 py-3 font-semibold text-navy">Erros do arquivo recebido, por tipo</div>
             <TabelaRolavel>

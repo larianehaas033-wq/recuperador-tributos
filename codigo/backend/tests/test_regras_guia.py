@@ -92,12 +92,12 @@ def test_itens_do_xml_refazem_o_c190_da_nfe_propria(tmp_path):
     c100 = next(campos([ln])[0] for ln in L if ln.startswith("|C100|1|0|"))
     con = sqlite3.connect(":memory:")
     con.row_factory = sqlite3.Row
-    con.execute("CREATE TABLE itens_nota (empresa_id, origem, chave, num_item, cod_item, descricao, cfop, cst_icms, "
+    con.execute("CREATE TABLE itens_nota (empresa_id, origem, chave, num_item, cod_item, descricao, ncm, cfop, cst_icms, "
                 "vl_item, vl_desc, vl_bc_icms, aliq_icms, vl_icms, vl_bc_icms_st, vl_icms_st, vl_ipi, vl_frete, vl_seg, "
                 "vl_outro)")
     for n, (al, ic) in enumerate([(17, 51.0), (12, 24.0)], 1):
-        con.execute("INSERT INTO itens_nota VALUES (1,'XML',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (c100[8], str(n), f"P{n}", "X", "5102", "00", 300.0 if n == 1 else 200.0, 0, 300.0 if n == 1 else 200.0,
+        con.execute("INSERT INTO itens_nota VALUES (1,'XML',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (c100[8], str(n), f"P{n}", "X", "84713012", "5102", "00", 300.0 if n == 1 else 200.0, 0, 300.0 if n == 1 else 200.0,
                      al, ic, 0, 0, 0, 0, 0, 0))
     it = itens_da_nota(campos(L), ref_nota(c100), con, 1)
     assert it["fonte"] == "XML" and len(it["itens"]) == 2
@@ -112,3 +112,47 @@ def test_resumo_da_apuracao_e_guias():
     a = resumo_apuracao(campos(montar()))
     assert a["icms"]["debitos"] == 85.0 and a["icms"]["creditos"] == 36.0 and a["icms"]["a_recolher"] == 49.0
     assert a["guias"][0]["cod_rec"] == "144910111" and a["total_guias"] == 49.0
+
+
+def entrada_020(ncms=None):
+    L = [ln.replace("|000|1102|", "|020|1102|") if ln.startswith(("|C170|", "|C190|000|1102|")) else ln
+         for ln in montar()]
+    if ncms:
+        L = [ln.replace("|10063021|", f"|{ncms[0]}|").replace("|07133319|", f"|{ncms[1]}|") if ln.startswith("|0200|")
+             else ln for ln in L]
+    return L
+
+
+def test_cst_20_sem_reducao_vira_00_sozinho_quando_nenhum_produto_tem_reducao(tmp_path):
+    L = entrada_020(("84713012", "85171231"))
+    r, B = rodar(tmp_path, L)
+    assert {x[9] for x in B if x[0] == "C170"} == {"000"}
+    assert not any(p["codigo"] == "C190_RED_BC" for p in r["pendentes"])
+    assert r["automaticos"] and r["automaticos"][0]["valor"] == "020 -> 000"
+    assert r["depois"]["erros"] == 0
+    ref = r["automaticos"][0]["ref"]
+    r, B = rodar(tmp_path, L, {ref: {"acao": "desfazer"}})            # desfeito na tela: volta para a escolha
+    assert any(p["codigo"] == "C190_RED_BC" for p in r["pendentes"]) and not r["automaticos"]
+
+
+def test_cesta_basica_fica_na_tela_com_a_base_sugerida(tmp_path):
+    r, _ = rodar(tmp_path, entrada_020())                              # arroz e feijão: cesta básica de SC
+    p = next(p for p in r["pendentes"] if p["codigo"] == "C190_RED_BC")
+    assert p["base_sugerida"] == "175,00" and "cesta básica" in p["regra"]
+    assert not r["automaticos"]
+
+
+def test_sugestao_por_item():
+    from app.engine.sugestao_icms import sugerir
+    item = dict(ncm="07020000", descricao="TOMATE KG", cst="000", cfop="5102", vl_item=10, aliq=17)
+    assert sugerir(item, "SC", "SC", "2026-11-10")["cst"] == "040"
+    assert sugerir(dict(item, cst="040", aliq=0), "SC", "SC", "2026-11-10") is None
+    refri = dict(ncm="22021000", descricao="REFRIGERANTE 2L", cst="000", cfop="5102", vl_item=10, aliq=17)
+    assert sugerir(refri, "SC", "SC", "2026-11-10")["cst"] == "060"
+    outro = dict(ncm="84713012", descricao="NOTEBOOK", cst="000", cfop="6102", vl_item=100, aliq=17)
+    assert sugerir(outro, "SC", "BA", "2026-11-10")["aliq"] == 7.0
+    assert sugerir(outro, "SC", "PR", "2026-11-10")["aliq"] == 12.0
+    assert sugerir(dict(outro, cst="100"), "SC", "PR", "2026-11-10")["aliq"] == 4.0
+    farinha = dict(ncm="11010010", descricao="FARINHA DE TRIGO", cst="000", cfop="5102", vl_item=100, aliq=17)
+    s = sugerir(farinha, "SC", "SC", "2026-11-10")
+    assert s["cst"] == "020" and s["icms"] == 9.92                   # carga de 7%

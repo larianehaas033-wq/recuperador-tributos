@@ -1,0 +1,137 @@
+"""Sugestão de CST e alíquota de ICMS por item, para a tela "Abrir a nota e corrigir os itens".
+
+A sugestão não muda nada sozinha: aparece ao lado do item, com o motivo, e só vale se o usuário aceitar.
+Ordem de análise de cada item (empresa de SC):
+  1. Produto da lista de ST de SC (RICMS/SC-01, Anexo 1-A), em operação interna -> CST x60, sem ICMS próprio.
+  2. Hortifrutícola em estado natural, frutas frescas, maçã/pera e ovos -> CST x40, isento
+     (RICMS/SC-01, Anexo 2, art. 2º, I, II e LXXVI). Não vale para produto destinado à industrialização,
+     nem para amêndoa, avelã, castanha e noz (§ 1º).
+  3. Cesta básica de SC em operação interna -> CST x20, base reduzida para carga de 7% (Anexo 2, art. 11-A).
+  4. Demais: CST x00, alíquota interna do produto (17% ou a do NCM) ou a interestadual
+     (4% importado; 12% para Sul/Sudeste menos ES; 7% para os demais).
+Na entrada, o CST e o destaque seguem a nota do fornecedor: a sugestão só aponta isento/ST, sem trocar a alíquota.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from .consulta_ncm import cesta_sc
+
+# Anexo 2, art. 2º, I (hortifrutícolas em estado natural, frutas frescas), II (ovos) e LXXVI (maçã e pera)
+HORTIFRUTI = ("0701", "0702", "07031", "0704", "0705", "0706", "0707", "0708", "0709", "0714", "09101100",
+              "0803", "0804", "0805", "08061", "0807", "0808", "0809", "0810", "0603", "04072")
+FORA_HORTIFRUTI = ("070320",)            # alho não está na lista do inciso I
+UF_12 = {"PR", "RS", "SP", "RJ", "MG"}     # de SC para Sul e Sudeste (menos ES): 12%; demais destinos: 7%
+ORIGEM_4 = {"1", "2", "3", "8"}            # importado (Resolução do Senado 13/2012): 4%
+CEST_SEM_ICMS = {"40", "41", "50", "60"}
+
+_BASE = None
+
+
+def _base():
+    global _BASE
+    if _BASE is None:
+        from ..rules.loader import carregar
+        _BASE = carregar()
+    return _BASE
+
+
+def _aliq_interna(base, uf: str, ncm: str, desc: str) -> tuple[float, str]:
+    from .icms import MotorIcms
+    modal = base.icms_modal.get(uf) or {"aliquota": 17.0, "fundamento": "alíquota interna"}
+    al, fund, _, _ = MotorIcms._aliq_esperada(SimpleNamespace(base=base, uf=uf, modal=modal), ncm, desc)
+    return float(al), fund
+
+
+def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, base=None) -> dict | None:
+    """Sugestão para um item: dict(cst, aliq, bc, icms, motivo, conferir) ou None quando o item já está como a
+    regra pede (ou não há regra para ele)."""
+    base = base or _base()
+    uf_emp = (uf_emp or "").upper()
+    if uf_emp != "SC":
+        return None
+    ncm = "".join(ch for ch in str(item.get("ncm") or "") if ch.isdigit())
+    desc = str(item.get("descricao") or "")
+    cst = str(item.get("cst") or "").zfill(3)
+    origem = cst[0] if cst[0] in "012345678" else "0"
+    cfop = str(item.get("cfop") or "")
+    if not ncm or not cfop or cfop[0] not in "1235567":
+        return None
+    entrada = cfop[0] in "123"
+    interna = cfop[0] in "15"
+    conferir = []
+    if uf_part and cfop[0] in "1256" and interna != (uf_part == uf_emp):
+        interna = uf_part == uf_emp                       # o CFOP está com a UF trocada: vale a UF do participante
+        conferir.append(f"CFOP {cfop} não combina com o participante de {uf_part}: a sugestão usa a operação "
+                        f"{'interna' if interna else 'interestadual'}.")
+    valor = round(float(item.get("vl_item") or 0) - float(item.get("vl_desc") or 0), 2)
+
+    def fim(cst2, aliq, bc, motivo):
+        novo = origem + cst2
+        if entrada and cst2 == "00":
+            return None                                   # na entrada, o destaque é o da nota do fornecedor
+        atual = (cst[-2:], round(float(item.get("aliq") or 0), 2))
+        if atual == (cst2, round(aliq, 2)):
+            return None
+        if cst[-2:] == "40" and cst2 != "40":
+            conferir.append(f"O item está como isento, mas o NCM {ncm} não é de hortifrutícola em estado natural: "
+                            "confira o NCM do cadastro antes de tributar.")
+        bc = round(bc, 2)
+        return dict(cst=novo, aliq=round(aliq, 2), bc=bc, icms=round(bc * aliq / 100, 2), motivo=motivo,
+                    conferir=" ".join(conferir))
+
+    if cfop[0] == "7":
+        return fim("41", 0.0, 0.0, "Exportação: não incidência (CST 41).")
+    st = base.na_st(uf_emp, ncm, data_iso, desc)
+    if st and interna:
+        return fim("60", 0.0, 0.0, f"Produto com ST em SC ({st.get('segmento', '')}, CEST {st.get('cest', '')}): "
+                                     "ICMS já retido, sem destaque próprio (CST 60). " + st.get("fundamento", ""))
+    if ncm.startswith(HORTIFRUTI) and not ncm.startswith(FORA_HORTIFRUTI):
+        oq = "ovos" if ncm.startswith("0407") else "maçã/pera" if ncm.startswith("0808") else "hortifrutícola/fruta fresca"
+        disp = "II" if oq == "ovos" else "LXXVI" if oq == "maçã/pera" else "I"
+        conferir.append("Vale para o produto em estado natural (pode estar lavado, cortado, embalado ou resfriado); "
+                        "não vale se for para industrialização.")
+        return fim("40", 0.0, 0.0, f"Isento: {oq} (RICMS/SC-01, Anexo 2, art. 2º, {disp}).")
+    if entrada:
+        return None
+    if st and not interna:
+        conferir.append(f"Produto com ST em SC ({st.get('segmento', '')}): na venda para outro estado, a ST depende "
+                        "de acordo com a UF de destino (se houver, CST 10 com o ICMS-ST retido).")
+    if interna:
+        cesta = cesta_sc(base, ncm, desc, uf_emp)
+        if cesta:
+            if (data_iso or "") > "2026-12-31":
+                conferir.append("Redução da cesta básica prorrogada para 2027 com condições: confira.")
+            red = float((base.cesta_icms or {}).get("reducao_base", 41.667))
+            al, _ = _aliq_interna(base, uf_emp, ncm, desc)
+            return fim("20", al, valor * (1 - red / 100),
+                       f"Cesta básica de SC ({cesta['item']}): base reduzida para carga de {cesta['carga']:g}% "
+                       f"({cesta['fundamento']}).")
+        al, fund = _aliq_interna(base, uf_emp, ncm, desc)
+        return fim("00", al, valor, f"Tributado: alíquota interna de {al:g}% ({fund}).")
+    if origem in ORIGEM_4:
+        al, why = 4.0, "produto importado (Resolução do Senado 13/2012)"
+    elif (uf_part or "") in UF_12:
+        al, why = 12.0, f"de SC para {uf_part}"
+    elif uf_part:
+        al, why = 7.0, f"de SC para {uf_part}"
+    else:
+        al, why = 12.0, "UF do destinatário não identificada"
+        conferir.append("Confira a UF do destinatário: para Norte, Nordeste, Centro-Oeste e ES a alíquota é 7%.")
+    return fim("00", al, valor, f"Tributado: alíquota interestadual de {al:g}%, {why}.")
+
+
+def classificar(ncm: str, descricao: str, cfop: str, data_iso: str | None, uf_emp: str = "SC", base=None) -> str:
+    """Tratamento do produto pela regra de SC: 'st', 'isento', 'cesta' ou 'normal' ('' sem NCM ou fora de SC)."""
+    base = base or _base()
+    ncm = "".join(ch for ch in str(ncm or "") if ch.isdigit())
+    if (uf_emp or "").upper() != "SC" or not ncm:
+        return ""
+    interna = str(cfop or "")[:1] in ("1", "5")
+    if interna and base.na_st(uf_emp, ncm, data_iso, descricao):
+        return "st"
+    if ncm.startswith(HORTIFRUTI) and not ncm.startswith(FORA_HORTIFRUTI):
+        return "isento"
+    if interna and cesta_sc(base, ncm, descricao, uf_emp):
+        return "cesta"
+    return "normal"
