@@ -1,14 +1,14 @@
 {
-  "versao": "2.1.3",
+  "versao": "2.1.4",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.3.zip",
-  "sha256": "e42b7a9613f558e3e48e363d7b8f18b75a6ffdec6ff2a94431679364936f922c",
+  "pacote": "atualizacoes/sistema-2.1.4.zip",
+  "sha256": "2eead678221380f9e19e64b68f57bbedbb78e354fbff7fc9366c209fc9527bc7",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Corrigir SPED pelo SEFAZ: nota de entrada do fim do mês anterior que não está em nenhum SPED é lançada no mês seguinte",
-    "Corrigir SPED pelo SEFAZ: fornecedor que falta no 0150 é cadastrado com nome, IE e endereço do XML; forma de pagamento e frete vêm do XML",
-    "Crédito de ICMS menor que o destacado com sugestão (vedado, conferir ou pode lançar); a correção lança só onde pode",
-    "Consulta de NCM (vários produtos): coluna Código de barras na tela e nas planilhas, e botões Salvar e Desfazer em cada linha"
+    "Cruzamento: quadro Arquivos deste cruzamento (cliente, CNPJ, mês e datas de cada arquivo) e só notas do SEFAZ do mesmo CNPJ do SPED",
+    "NFC-e no cruzamento, na conferência dos totais e no Corrigir SPED, por XML ou planilha de itens do estado",
+    "Corrigir SPED: crédito de ICMS igual ao destacado na nota (fora uso e consumo, ativo e ST); nota do fornecedor com a empresa como remetente lançada como saída",
+    "Comparar notas: entre duas listas (planilhas, SEFAZ, SPED ou XMLs), o que está numa e falta na outra, com número, valor, fornecedor e data"
   ]
 }
