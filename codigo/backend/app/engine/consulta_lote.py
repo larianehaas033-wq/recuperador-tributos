@@ -61,6 +61,25 @@ def _cod(v) -> str:
     return str(v).strip()
 
 
+def _barras(v) -> str:
+    """Código de barras (GTIN/EAN) como texto: 7891234567895.0 vira 7891234567895 e "SEM GTIN" fica vazio."""
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    s = str(v).strip()
+    if norm(s).replace(" ", "") == "SEMGTIN":
+        return ""
+    return s
+
+
+def _eh_col_barras(n: str) -> bool:
+    """Cabeçalho de código de barras: "Código de barras", "Cód. Barras", "EAN", "EAN13", "GTIN", "cEAN"..."""
+    if "BARRA" in n:
+        return True
+    return any(w.startswith(("EAN", "GTIN", "CEAN")) for w in n.replace("/", " ").replace("-", " ").split())
+
+
 def _mapear(cab: list) -> dict:
     nomes = [norm(str(c or "")) for c in cab]
     m = {}
@@ -87,6 +106,10 @@ def _mapear(cab: list) -> dict:
             if i not in m.values() and n and any(x in n for x in ("BARRA", "EAN", "GTIN")):
                 m["codigo"] = i
                 break
+    for i, n in enumerate(nomes):   # pode ser a mesma coluna do código, quando ela é o código de barras
+        if n and _eh_col_barras(n) and i not in [v for k, v in m.items() if k != "codigo"]:
+            m["barras"] = i
+            break
     return m
 
 
@@ -239,7 +262,7 @@ def ler_sped(path: Path) -> list[dict]:
                 continue
             out.append({"origem": path.name, "codigo": campo(f, 2).strip(), "descricao": desc, "ncm": ncm,
                         "emitente": cnpj, "nome_emitente": nome, "cclasstrib_atual": "", "valor": 0.0,
-                        "tipo_sped": campo(f, 7)})
+                        "tipo_sped": campo(f, 7), "cod_barras": _barras(campo(f, 4))})
         elif reg == "C100":
             d = campo(f, 10)
             nota = {"numero": campo(f, 8).lstrip("0") or campo(f, 8), "serie": campo(f, 7), "modelo": campo(f, 5),
@@ -284,7 +307,7 @@ def ler_planilha(path: Path) -> list[dict]:
     mapa, ini = {}, 0
     for i, r in enumerate(linhas[:15]):
         m = _mapear(r)
-        if "ncm" in m or ("descricao" in m and len(m) >= 2):   # sem NCM: o catálogo pode preencher
+        if "ncm" in m or ("descricao" in m and len(set(m) - {"barras"}) >= 2):   # sem NCM: o catálogo pode preencher
             mapa, ini = m, i + 1
             break
     if not mapa:  # sem cabeçalho: a coluna com mais códigos de 8 dígitos é o NCM
@@ -309,7 +332,7 @@ def ler_planilha(path: Path) -> list[dict]:
             continue
         if len(ncm) == 7:  # Excel tira o zero à esquerda (ex.: 2013000 = 0201.30.00)
             ncm = "0" + ncm
-        out.append({"origem": path.name, "codigo": _cod(g("codigo")),
+        out.append({"origem": path.name, "codigo": _cod(g("codigo")), "cod_barras": _barras(g("barras")),
                     "descricao": str(g("descricao") or "").strip(), "ncm": ncm,
                     "cclasstrib_atual": so_digitos(g("cclasstrib")), "valor": _num(g("valor"))})
     return out
@@ -339,6 +362,7 @@ def ler_xmls(paths: list[Path]) -> tuple[list[dict], int]:
             v = lambda p: _num(_t(g, p))  # noqa: E731
             itens.append({
                 "origem": nome, "codigo": _t(prod, "cProd"), "descricao": _t(prod, "xProd"),
+                "cod_barras": _barras(_t(prod, "cEAN")) or _barras(_t(prod, "cEANTrib")),
                 "ncm": so_digitos(_t(prod, "NCM")), "data": dt, "nota": _t(ide, "nNF"), "modelo": _t(ide, "mod"),
                 "saida": _t(ide, "tpNF") != "0", "item": det.get("nItem"),
                 "emitente": so_digitos(_t(emit, "CNPJ") or _t(emit, "CPF")), "nome_emitente": _t(emit, "xNome"),
@@ -423,7 +447,10 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None, lot
                                    "ncm_catalogo": it.get("ncm_catalogo", False), "origem": it.get("origem", ""),
                                    "cnpj": it.get("emitente", ""), "ncm_informado": it["ncm_informado"],
                                    "enviado_em": (it.get("escolha") or {}).get("enviado_em"), "ultimo_errado": None,
-                                   "tipo_sped": it.get("tipo_sped", ""), "notas_sped": it.get("notas_sped") or []}
+                                   "tipo_sped": it.get("tipo_sped", ""), "notas_sped": it.get("notas_sped") or [],
+                                   "cod_barras": it.get("cod_barras", "")}
+        if not p["cod_barras"] and it.get("cod_barras"):
+            p["cod_barras"] = it["cod_barras"]
         p["itens"] += 1
         # projeção no ano de referência com o cClassTrib correto (planilha com valor ou base da nota)
         base_ref = it.get("vbc") if it.get("vbc") is not None else it.get("valor")
@@ -525,7 +552,8 @@ def _linha_json(p, idx=None):
              "emitente": p.get("emitente", ""), "tipo_sped": p.get("tipo_sped", ""),
              "notas": (p.get("notas_sped") or [])[:30], "notas_total": len(p.get("notas_sped") or []),
              "tipo_sped_nome": TIPOS_ITEM.get(p.get("tipo_sped", ""), "")}
-    return {"codigo": p["codigo"], "descricao": p["descricao"], "ncm": r["ncm"], "situacao": SITUACAO[r["situacao"]],
+    return {"codigo": p["codigo"], "cod_barras": p.get("cod_barras", ""), "descricao": p["descricao"], "ncm": r["ncm"],
+            "situacao": SITUACAO[r["situacao"]],
             "ncm_catalogo": p["ncm_catalogo"],
             "cesta_nacional": bool(r.get("cesta_nacional")), "cesta_conferir": bool(r.get("cesta_conferir")), "cesta_sc": (r.get("cesta_sc") or {}).get("item"),
             "cclasstrib": s.get("cclasstrib", ""), "cst": s.get("cst", ""), "reducao": s.get("reducao_cbs"),
@@ -623,11 +651,12 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Pat
 
     # Tributação por produto
     ws = wb.create_sheet("Tributação por produto")
-    cols = ["Código", "Descrição", "NCM", "Descrição oficial do NCM", "Situação", "cClassTrib", "CST IBS/CBS",
+    cols = ["Código", "Código de barras", "Descrição", "NCM", "Descrição oficial do NCM", "Situação", "cClassTrib",
+            "CST IBS/CBS",
             "Tratamento", "Redução CBS (%)", "Redução IBS (%)", "Alíq. efetiva CBS (%)", "Alíq. efetiva IBS UF (%)",
             "Alíq. efetiva IBS Mun. (%)", "O que conferir", "Outras possibilidades", "Venda a órgão público e outras "
             "operações", "Imposto Seletivo (2027)", "Fundamento legal"]
-    larg = [14, 40, 11, 34, 16, 11, 9, 34, 10, 10, 10, 10, 10, 60, 48, 40, 26, 22]
+    larg = [14, 16, 40, 11, 34, 16, 11, 9, 34, 10, 10, 10, 10, 10, 60, 48, 40, 26, 22]
     ano = ref[:4]
     tem_ref = any(p["ref_ok"] for p in linhas)
     if tem_ref:
@@ -653,7 +682,7 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Pat
                          for a in r["alternativas"])
         op = " | ".join(f"{a['cclasstrib']} ({_red(a)}): {a['condicao']}" for a in r["operacao"])
         is_ = r["imposto_seletivo"]
-        linha = [p["codigo"], p["descricao"], _fmt_ncm(r["ncm"]), r["ncm_descricao"], SITUACAO[r["situacao"]],
+        linha = [p["codigo"], p.get("cod_barras", ""), p["descricao"], _fmt_ncm(r["ncm"]), r["ncm_descricao"], SITUACAO[r["situacao"]],
                  s.get("cclasstrib", ""), s.get("cst", ""), s.get("descricao", ""), s.get("reducao_cbs"),
                  s.get("reducao_ibs"), s.get("aliquota_cbs"), s.get("aliquota_ibs_uf"), s.get("aliquota_ibs_mun"),
                  ("NCM preenchido pelo catálogo de produtos. " if p["ncm_catalogo"] else "") + r["conferir"], alt, op, (is_["observacao"] if is_ else ""),
@@ -676,13 +705,13 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Pat
         if tem_sped and p.get("tipo_sped") in ("07", "08", "09"):
             ws.cell(row=row + 1, column=len(linha)).font = vermelho
         row += 1
-        ws.cell(row=row, column=5).fill = preench[SITUACAO[r["situacao"]]]
+        ws.cell(row=row, column=6).fill = preench[SITUACAO[r["situacao"]]]
         if tem_xml and linha[n_ref + 1] == "Não":
             ws.cell(row=row, column=n_ref + 2).font = vermelho
         if tem_ref:
             for c in range(n_ref - 3, n_ref + 1):
                 ws.cell(row=row, column=c).number_format = '#,##0.00;[Red]-#,##0.00'
-        for c in range(14, 17):
+        for c in range(15, 18):
             ws.cell(row=row, column=c).alignment = quebra
         if tem_xml:
             for c in range(n_ref + 4, n_ref + 9):
@@ -691,18 +720,20 @@ def gerar_excel(linhas, divergentes, tem_xml: bool, notas: int, ref: str) -> Pat
 
     if tem_xml:
         ws = wb.create_sheet("Itens com diferença")
-        cabecalho(ws, ["Nota", "Modelo", "Emissão", "Item", "Código", "Descrição", "NCM", "cClassTrib na nota",
+        cabecalho(ws, ["Nota", "Modelo", "Emissão", "Item", "Código", "Código de barras", "Descrição", "NCM",
+                       "cClassTrib na nota",
                        "cClassTrib correto", "Base (vBC)", "CBS+IBS na nota", "Refeito (cClassTrib da nota)",
                        "Diferença de cálculo", "Refeito (correto)", "Diferença do cadastro", "Arquivo"],
-                  [10, 7, 11, 6, 14, 40, 11, 12, 12, 12, 12, 14, 12, 12, 12, 30])
+                  [10, 7, 11, 6, 14, 16, 40, 11, 12, 12, 12, 12, 14, 12, 12, 12, 30])
         row = 1
         for d in divergentes[:100000]:
-            ws.append([d["nota"], d["modelo"], _br(d["data"]), d["item"], d["codigo"], d["descricao"],
+            ws.append([d["nota"], d["modelo"], _br(d["data"]), d["item"], d["codigo"], d.get("cod_barras", ""),
+                       d["descricao"],
                        _fmt_ncm(d["ncm"]), d["cclasstrib_atual"], d["cclasstrib_certo"], _f(d["vbc"] or d["valor"]),
                        _f(d["declarado"]), _f(d["calc_nota"]), _f(d["dif_calc"]), _f(d["calc_certo"]),
                        _f(d["dif_cad"]), d["origem"]])
             row += 1
-            for c in range(10, 16):
+            for c in range(11, 17):
                 ws.cell(row=row, column=c).number_format = '#,##0.00;[Red]-#,##0.00'
         ws.auto_filter.ref = ws.dimensions
 
@@ -766,6 +797,7 @@ def _guardar_lote(linhas, ref: str, lote_id: str | None = None, meta: dict | Non
              "nome": (meta or {}).get("nome") if not anterior.get("nome") else anterior["nome"],
              "produtos": [{
         "cnpj": p.get("cnpj", ""), "emitente": p.get("emitente", ""), "codigo": p["codigo"],
+        "cod_barras": p.get("cod_barras", ""),
         "descricao": p["descricao"], "ncm_informado": p.get("ncm_informado", p["ncm"]), "ncm": p["r"]["ncm"],
         "usado": p["usados"].most_common(1)[0][0] if p["usados"] else "",
         "situacao": p["r"]["situacao"], "conferir": p["r"]["conferir"], "alerta_ncm": p["r"].get("alerta_ncm", ""),
@@ -803,7 +835,7 @@ def reanalisar(lote: str, progress=None) -> dict:
     origem = [Path(x) for x in d.get("origem") or []]
     if origem and all(p.exists() for p in origem):
         return processar(origem, d.get("data_ref"), progress, lote_id=lote, nome=d.get("nome"), sugerir_catalogo=False)
-    itens = [{"codigo": p.get("codigo", ""), "descricao": p.get("descricao", ""), "ncm": p.get("ncm_informado") or p.get("ncm", ""),
+    itens = [{"codigo": p.get("codigo", ""), "cod_barras": p.get("cod_barras", ""), "descricao": p.get("descricao", ""), "ncm": p.get("ncm_informado") or p.get("ncm", ""),
               "emitente": p.get("cnpj", ""), "nome_emitente": p.get("emitente", ""), "origem": "LISTA",
               "tipo_sped": p.get("tipo_sped", ""), "notas_sped": p.get("notas_sped") or [],
               "cclasstrib_atual": p.get("usado", "")} for p in d.get("produtos") or []]
@@ -1044,12 +1076,13 @@ def planilha_cliente(lote: str) -> dict:
     ws["A3"] = ("Atualize no cadastro de cada produto os campos destacados. Assim as próximas notas fiscais saem com "
                 "a tributação certa. As notas já emitidas não são alteradas.")
     ws["A3"].alignment = Alignment(wrap_text=True)
-    ws.merge_cells("A3:M3")
+    ws.merge_cells("A3:N3")
     ws.row_dimensions[3].height = 30
-    cols = ["Código do produto", "Descrição", "NCM atual", "NCM correto", "cClassTrib atual", "cClassTrib correto",
+    cols = ["Código do produto", "Código de barras", "Descrição", "NCM atual", "NCM correto", "cClassTrib atual",
+            "cClassTrib correto",
             "CST IBS/CBS", "Tratamento", "Redução IBS/CBS (%)", "O que mudar", "Base legal", "Empresa", "Observação",
             "Notas com o produto (SPED)"]
-    larg = [16, 42, 12, 12, 13, 13, 10, 40, 12, 34, 22, 30, 44, 50]
+    larg = [16, 16, 42, 12, 12, 13, 13, 10, 40, 12, 34, 22, 30, 44, 50]
     ws.append([])
     ws.append(cols)
     for i, w in enumerate(larg, 1):
@@ -1057,7 +1090,7 @@ def planilha_cliente(lote: str) -> dict:
         c.font, c.fill = head, fill
         c.alignment = Alignment(wrap_text=True, vertical="center")
         ws.column_dimensions[c.column_letter].width = w
-    ws.freeze_panes = "C6"
+    ws.freeze_panes = "D6"
     row = 5
     for p in sorted(corrigir, key=lambda x: (x["emitente"], x["descricao"])):
         s = p.get("sugestao") or {}
@@ -1067,7 +1100,7 @@ def planilha_cliente(lote: str) -> dict:
         if p.get("usado") and p["usado"] != s.get("cclasstrib"):
             mudar.append("cClassTrib e CST do IBS/CBS")
         fund = s.get("fundamento", "")
-        ws.append([p["codigo"], p["descricao"], _fmt_ncm(p["ncm_informado"]), _fmt_ncm(p["ncm"]), p.get("usado") or "",
+        ws.append([p["codigo"], p.get("cod_barras", ""), p["descricao"], _fmt_ncm(p["ncm_informado"]), _fmt_ncm(p["ncm"]), p.get("usado") or "",
                    s.get("cclasstrib", ""), s.get("cst", ""), s.get("descricao", ""), s.get("reducao_cbs"),
                    " e ".join(mudar), fund if fund.startswith("LC") else (f"LC 214/2025, {fund}" if fund else ""),
                    p["emitente"],
@@ -1076,22 +1109,22 @@ def planilha_cliente(lote: str) -> dict:
                    _notas_txt(p.get("notas_sped") or [])])
         row += 1
         if p["ncm"] != p["ncm_informado"]:
-            ws.cell(row=row, column=4).fill = destaque
+            ws.cell(row=row, column=5).fill = destaque
         if p.get("usado") and p["usado"] != s.get("cclasstrib"):
-            ws.cell(row=row, column=6).fill = destaque
             ws.cell(row=row, column=7).fill = destaque
-    ws.auto_filter.ref = f"A5:N{row}"
+            ws.cell(row=row, column=8).fill = destaque
+    ws.auto_filter.ref = f"A5:O{row}"
     com_notas = [p for p in corrigir if p.get("notas_sped")]
     if com_notas:
         wn = wb.create_sheet("Notas com os produtos")
-        wn.append(["Código do produto", "Descrição", "NCM correto", "Nota", "Série", "Modelo", "Data", "Entrada/Saída",
+        wn.append(["Código do produto", "Código de barras", "Descrição", "NCM correto", "Nota", "Série", "Modelo", "Data", "Entrada/Saída",
                    "Participante", "Chave de acesso"])
-        for i, w in enumerate([16, 42, 12, 10, 7, 8, 11, 12, 36, 48], 1):
+        for i, w in enumerate([16, 16, 42, 12, 10, 7, 8, 11, 12, 36, 48], 1):
             wn.cell(row=1, column=i).font, wn.cell(row=1, column=i).fill = head, fill
             wn.column_dimensions[wn.cell(row=1, column=i).column_letter].width = w
         for p in sorted(com_notas, key=lambda x: x["descricao"]):
             for n in p["notas_sped"]:
-                wn.append([p["codigo"], p["descricao"], _fmt_ncm(p["ncm"]), n.get("numero"), n.get("serie"),
+                wn.append([p["codigo"], p.get("cod_barras", ""), p["descricao"], _fmt_ncm(p["ncm"]), n.get("numero"), n.get("serie"),
                            n.get("modelo"), _br(n.get("data")), n.get("tipo"), n.get("participante"), n.get("chave")])
         wn.freeze_panes = "A2"
         wn.auto_filter.ref = wn.dimensions
@@ -1100,12 +1133,12 @@ def planilha_cliente(lote: str) -> dict:
         wp = wb.create_sheet("A definir")
         wp.append(["Produtos que o escritório ainda vai confirmar (não alterar por enquanto)"])
         wp["A1"].font = Font(bold=True, color=NAVY)
-        wp.append(["Código", "Descrição", "NCM", "Situação", "O que falta definir"])
-        for i, w in enumerate([16, 42, 12, 20, 80], 1):
+        wp.append(["Código", "Código de barras", "Descrição", "NCM", "Situação", "O que falta definir"])
+        for i, w in enumerate([16, 16, 42, 12, 20, 80], 1):
             wp.cell(row=2, column=i).font, wp.cell(row=2, column=i).fill = head, fill
             wp.column_dimensions[wp.cell(row=2, column=i).column_letter].width = w
         for p in pendentes:
-            wp.append([p["codigo"], p["descricao"], _fmt_ncm(p["ncm"]), SITUACAO[p["situacao"]], p["conferir"][:500]])
+            wp.append([p["codigo"], p.get("cod_barras", ""), p["descricao"], _fmt_ncm(p["ncm"]), SITUACAO[p["situacao"]], p["conferir"][:500]])
 
     nome = "".join(ch for ch in (empresas[0] if len(empresas) == 1 else "clientes") if ch.isalnum() or ch in " -_")
     out = _livre(config.DATA_DIR / "relatorios" /

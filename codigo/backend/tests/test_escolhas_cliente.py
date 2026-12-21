@@ -64,8 +64,8 @@ def test_escolhe_grava_gera_planilha_e_reaproveita(pasta):
     import openpyxl
     ws = openpyxl.load_workbook(config.DATA_DIR / "relatorios" / pl["arquivo"])["Correções"]
     linhas = {row[0]: row for row in ws.iter_rows(min_row=6, values_only=True)}
-    assert linhas["2501"][2] == "0811.90.00" and linhas["2501"][3] == "2105.00.10" and linhas["2501"][5] == "000001"
-    assert linhas["2824"][4] == "200003" and linhas["2824"][5] == "000001"
+    assert linhas["2501"][3] == "0811.90.00" and linhas["2501"][4] == "2105.00.10" and linhas["2501"][6] == "000001"
+    assert linhas["2824"][5] == "200003" and linhas["2824"][6] == "000001"
     # próxima importação do mesmo cliente: já vem confirmado e com o NCM certo
     r2 = processar([pasta])
     lin2 = {x["codigo"]: x for x in r2["linhas"]}
