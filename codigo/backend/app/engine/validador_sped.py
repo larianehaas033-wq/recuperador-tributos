@@ -363,8 +363,9 @@ class Validador:
                 elif reg == "C195":
                     self.uso["0460"].add(g(r, 2))
             if sit in CANC:
-                if filhos and sit in ("02", "03"):
-                    self.add(ERRO, "C100_CANCELADA", ln, "C100", "Nota cancelada com campos preenchidos ou registros filhos.",
+                if filhos:
+                    self.add(ERRO, "C100_CANCELADA", ln, "C100", "Nota cancelada, denegada ou inutilizada com registros "
+                             "filhos (itens, C190 etc.).",
                              "COD_SIT", sit, nd)
                 continue
             if not g190 and g(c, 5) in MODELOS_C100:
@@ -407,6 +408,10 @@ class Validador:
             self.add(ERRO, "C100_MODELO", ln, "C100", "Modelo de documento inválido no C100.", "COD_MOD", mod, nd)
         if sit not in SIT:
             self.add(ERRO, "C100_SIT", ln, "C100", "Situação do documento inválida.", "COD_SIT", sit, nd)
+        elif sit in ("04", "05") and self.ini and self.ini >= date(2023, 1, 1):
+            self.add(ERRO, "C100_SIT_DESCONTINUADA", ln, "C100",
+                     "Nota denegada (04) ou numeração inutilizada (05) não se escritura desde 01/2023: a situação foi "
+                     "descontinuada (Guia Prático, tabela 4.1.2).", "COD_SIT", sit, nd)
         k = (emit, part if emit == "1" else "", mod, ser.lstrip("0"), nd.lstrip("0"), sit in ("06", "07"))
         if k in docs:
             self.add(ERRO, "C100_REPETIDA", ln, "C100", "Nota escriturada duas vezes.", "", f"linha {docs[k]}", nd)
@@ -414,17 +419,21 @@ class Validador:
         if part:
             self.uso["0150"].add(part)
         if sit in CANC:
-            if sit in ("02", "03") and any(g(c, n) for n in (4, 10, 11) + tuple(range(12, 30))):
-                self.add(ERRO, "C100_CANCELADA", ln, "C100", "Nota cancelada com campos preenchidos ou registros filhos.",
-                         "COD_SIT", sit, nd)
+            if any(g(c, n) for n in (4, 10, 11) + tuple(range(12, 30))):
+                self.add(ERRO, "C100_CANCELADA", ln, "C100", "Nota cancelada, denegada ou inutilizada com campos "
+                         "preenchidos além de modelo, situação, série, número e chave.", "COD_SIT", sit, nd)
+            if sit == "05" and ch:
+                self.add(ERRO, "C100_INUTILIZADA_CHAVE", ln, "C100", "Numeração inutilizada não leva chave de acesso: a "
+                         "nota nunca existiu (Guia Prático, C100, Exceção 1).", "CHV_NFE", ch, nd)
         elif mod == "65" and part:
             self.add(ERRO, "C100_NFCE_PART", ln, "C100", "NFC-e não leva participante (COD_PART vazio).", "COD_PART", part, nd)
         elif mod == "55" and not part:
             self.add(ERRO, "C100_SEM_PART", ln, "C100", "NF-e sem participante.", "COD_PART", "", nd)
         if mod in ("55", "65") and sit != "05":
             if not chave_ok(ch):
-                self.add(ERRO, "C100_CHAVE_DV", ln, "C100", "Chave de acesso inválida (44 dígitos e dígito verificador).",
-                         "CHV_NFE", ch, nd)
+                self.add(ERRO, "C100_CHAVE_DV", ln, "C100", "Chave de acesso inválida (44 dígitos e dígito verificador)."
+                         + (" Nota cancelada também leva a chave, a da nota cancelada na SEFAZ." if sit in ("02", "03")
+                            else ""), "CHV_NFE", ch, nd)
             else:
                 if ch in chaves:
                     self.add(ERRO, "C100_REPETIDA", ln, "C100", "Nota escriturada duas vezes.", "", f"linha {chaves[ch]}", nd)

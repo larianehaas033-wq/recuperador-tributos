@@ -1002,31 +1002,62 @@ async def validar_sped(arquivo: UploadFile, corrigir: bool = True):
     with (destino / nome).open("wb") as out:
         while chunk := await arquivo.read(1024 * 1024):
             out.write(chunk)
+    return {"job": _job(lambda progress: _validar_sped(destino, nome, corrigir, {}, progress))}
 
-    def rodar(progress):
-        from .engine import correcao_validacao as cv
-        from .engine.validador_sped import campos, g, ler
-        entrada = destino / nome
-        progress("Lendo o arquivo", 0.1)
-        brutas, _, _ = ler(entrada)
-        z = campos(brutas[:1])[0] if brutas else []
-        if not z or z[0] != "0000":
-            raise ValueError("O arquivo não é uma EFD ICMS/IPI (a primeira linha tem de ser o registro 0000).")
-        progress("Validando e corrigindo", 0.4)
-        pasta = config.DATA_DIR / "relatorios"
-        saida = pasta / f"{Path(nome).stem}_validado.txt"
-        with db.tx() as con:
-            emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
-            r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None)
-        progress("Gerando o relatório", 0.9)
-        x = cv.gerar_excel(r, nome, pasta)
-        out = cv.resumo_api(r, x, saida if corrigir else None)
-        out["empresa"] = g(z, 6)
-        out["cnpj"] = g(z, 7)
-        out["periodo"] = f"{g(z, 4)[2:4]}/{g(z, 4)[4:]}" if len(g(z, 4)) == 8 else ""
-        out["assinado"] = b"SBRCAAEPDR" in entrada.read_bytes()[-200000:]
-        return out
-    return {"job": _job(rodar)}
+
+class EscolhasValidacao(BaseModel):
+    escolhas: dict[str, dict]
+    corrigir: bool = True
+
+
+@app.post("/api/validar-sped/{lote}/escolhas")
+def validar_sped_escolhas(lote: str, body: EscolhasValidacao):
+    """Valida de novo o mesmo arquivo com as correções escolhidas na tela para as notas que o programa não corrigiu
+    sozinho (chave certa, nota cancelada, número inutilizado)."""
+    import re as _re
+    from .engine import correcao_validacao as cv
+    destino = config.DATA_DIR / "uploads" / lote
+    if not _re.fullmatch(r"val-[0-9a-f]{8}", lote) or not destino.is_dir():
+        raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
+    arqs = [p for p in destino.iterdir() if p.is_file()]
+    if len(arqs) != 1:
+        raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
+    for ref, e in body.escolhas.items():
+        if e.get("acao") not in ("chave", "cancelada", "inutilizada"):
+            raise HTTPException(400, "Correção desconhecida.")
+        if e["acao"] != "inutilizada":
+            partes = ref.split("|")
+            prob = cv.problema_chave(cv.limpar_chave(e.get("chave")), partes[3], partes[4], partes[5]) \
+                if len(partes) == 6 else "nota não identificada."
+            if prob:
+                raise HTTPException(400, f"Nota {partes[-1]}: {prob}")
+    return {"job": _job(lambda progress: _validar_sped(destino, arqs[0].name, body.corrigir, body.escolhas, progress))}
+
+
+def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress):
+    from .engine import correcao_validacao as cv
+    from .engine.validador_sped import campos, g, ler
+    entrada = destino / nome
+    progress("Lendo o arquivo", 0.1)
+    brutas, _, _ = ler(entrada)
+    z = campos(brutas[:1])[0] if brutas else []
+    if not z or z[0] != "0000":
+        raise ValueError("O arquivo não é uma EFD ICMS/IPI (a primeira linha tem de ser o registro 0000).")
+    progress("Validando e corrigindo", 0.4)
+    pasta = config.DATA_DIR / "relatorios"
+    saida = pasta / f"{Path(nome).stem}_validado.txt"
+    with db.tx() as con:
+        emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
+        r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None, escolhas)
+    progress("Gerando o relatório", 0.9)
+    x = cv.gerar_excel(r, nome, pasta)
+    out = cv.resumo_api(r, x, saida if corrigir else None)
+    out["lote"] = destino.name
+    out["empresa"] = g(z, 6)
+    out["cnpj"] = g(z, 7)
+    out["periodo"] = f"{g(z, 4)[2:4]}/{g(z, 4)[4:]}" if len(g(z, 4)) == 8 else ""
+    out["assinado"] = b"SBRCAAEPDR" in entrada.read_bytes()[-200000:]
+    return out
 
 
 class PreviaNcm(BaseModel):

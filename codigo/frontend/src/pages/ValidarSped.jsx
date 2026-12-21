@@ -49,6 +49,70 @@ export function QuadroValidacao({ v, titulo = 'Validação no padrão do PVA' })
   )
 }
 
+const ACOES = {
+  chave: 'Informar a chave certa',
+  cancelada: 'Foi cancelada na SEFAZ: informar a chave',
+  inutilizada: 'Número inutilizado na SEFAZ',
+}
+
+// Notas que o programa não corrigiu sozinho (chave inválida): a correção é escolhida aqui, nota a nota
+function CorrecoesManuais({ pendentes, escolhas, setEscolhas, aplicar, rodando }) {
+  const notas = pendentes.filter((p) => p.ref && p.acoes)
+  if (!notas.length && !Object.keys(escolhas).length) return null
+  const muda = (ref, e) => setEscolhas((x) => {
+    const y = { ...x }
+    if (!e || !e.acao) delete y[ref]; else y[ref] = e
+    return y
+  })
+  const qtd = Object.keys(escolhas).length
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-1 font-semibold text-navy">Notas com chave de acesso inválida: escolha a correção</div>
+      <div className="mb-3 text-xs text-muted">
+        Consulte cada nota na SEFAZ antes de escolher. Nota cancelada continua com a chave (a da nota cancelada).
+        Número inutilizado não leva chave e, desde 01/2023, não vai para o SPED: o programa tira a nota do arquivo.
+        Só marque "inutilizado" se a inutilização constar na SEFAZ: nota autorizada não pode ser inutilizada.
+      </div>
+      {notas.length > 0 && (
+        <TabelaRolavel>
+          <table className="w-full min-w-[760px] text-xs">
+            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Chave no arquivo</th><th>Correção</th><th>Chave certa (44 posições)</th></tr></thead>
+            <tbody>{notas.map((p) => {
+              const e = escolhas[p.ref] || {}
+              const [oper, emit, , mod, ser] = p.ref.split('|')
+              return (
+                <tr key={p.ref} className="border-t border-line align-top">
+                  <td className="px-3 py-1">
+                    <div className="num font-semibold">{p.nota}</div>
+                    <div className="text-muted">mod. {mod} · série {ser || '0'} · {emit === '0' ? 'emissão própria' : 'terceiros'} · {oper === '0' ? 'entrada' : 'saída'}</div>
+                  </td>
+                  <td className="num max-w-[200px] truncate py-1" title={p.valor}>{p.valor || '(vazia)'}</td>
+                  <td className="py-1">
+                    <select className="input text-xs" value={e.acao || ''} onChange={(ev) => muda(p.ref, ev.target.value ? { ...e, acao: ev.target.value } : null)}>
+                      <option value="">Deixar para corrigir no sistema</option>
+                      {p.acoes.map((a) => <option key={a} value={a}>{ACOES[a]}</option>)}
+                    </select>
+                  </td>
+                  <td className="py-1 pr-3">
+                    {(e.acao === 'chave' || e.acao === 'cancelada') && (
+                      <input className="input num w-full text-xs" placeholder="chave da consulta da SEFAZ" value={e.chave || ''}
+                        onChange={(ev) => muda(p.ref, { ...e, chave: ev.target.value })} />
+                    )}
+                  </td>
+                </tr>
+              )
+            })}</tbody>
+          </table>
+        </TabelaRolavel>
+      )}
+      <div className="mt-3 flex items-center gap-3">
+        <span className="text-xs text-muted">{qtd} correção(ões) escolhida(s){notas.length === 0 && qtd ? ', já aplicadas no arquivo' : ''}</span>
+        <button className="btn-gold ml-auto" disabled={!qtd || rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
+      </div>
+    </div>
+  )
+}
+
 // Validar SPED: pré-validação da EFD ICMS/IPI pelas regras do Guia Prático e correção automática
 export default function ValidarSped() {
   const input = useRef(null)
@@ -56,9 +120,21 @@ export default function ValidarSped() {
   const [job, setJob] = useState(null)
   const [res, setRes] = useState(null)
   const [erro, setErro] = useState(null)
+  const [escolhas, setEscolhas] = useState({})
+
+  const aplicar = async () => {
+    setErro(null)
+    try {
+      const { job: j } = await api.post(`/api/validar-sped/${res.lote}/escolhas`, { escolhas, corrigir: true })
+      const r = await aguardar(j, setJob)
+      setRes(r)
+      if (r.sped) baixar(r.sped)
+      setTimeout(() => baixar(r.excel), 800)
+    } catch (e) { setErro(e.message) } finally { setJob(null) }
+  }
 
   const validar = async () => {
-    setErro(null); setRes(null)
+    setErro(null); setRes(null); setEscolhas({})
     const fd = new FormData()
     fd.append('arquivo', arquivo)
     try {
@@ -97,6 +173,7 @@ export default function ValidarSped() {
           {res.assinado && <Aviso>O arquivo tem assinatura digital (já foi transmitido): a cópia corrigida sai sem a assinatura. Para entregar, transmita como retificadora pelo PVA.</Aviso>}
           <Aviso tipo="ok">A cópia corrigida <b>{res.sped?.nome}</b> e o relatório <b>{res.excel?.nome}</b> foram para a pasta <b>Downloads</b>.</Aviso>
           <QuadroValidacao v={res} />
+          <CorrecoesManuais pendentes={res.pendentes} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <div className="card overflow-hidden">
             <div className="px-5 py-3 font-semibold text-navy">Erros do arquivo recebido, por tipo</div>
             <TabelaRolavel>
