@@ -945,9 +945,11 @@ class Corretor:
                 itens = [(x[0] or "", x[1] or "") for x in rs if str(x[2] or "")[-2:] == cst[-2:]]
             except Exception:
                 itens = []
+        self._ultima_classe = None
         if not itens or any(not n for n, _ in itens):
             return ("", "O programa não achou o NCM dos produtos desta nota (importe o XML para ele conferir sozinho).")
         cls = [classificar(n, dsc, cfop, dt, uf) for n, dsc in itens]
+        self._ultima_classe = set(cls) if all(cls) else None
         if not all(cls):
             return ("", "")
         if all(x == "normal" for x in cls):
@@ -971,21 +973,62 @@ class Corretor:
             sorted({nomes[x] for x in cls})) + ". Abra a nota e corrija item a item.")
 
     def _red_sem_reducao(self, c, c170, r190, k_red, motivo, nd):
+        cst = g(r190, 2).zfill(3)
+        self._trocar_cst(c, c170, r190, cst[0] + {"20": "00", "70": "10"}.get(cst[1:], cst[1:]), k_red, motivo, nd,
+                         "C190_RED_AUTO")
+
+    def _trocar_cst(self, c, c170, r190, novo, k, motivo, nd, codigo):
+        """Troca o CST de um grupo do C190 (e dos itens do grupo) pela regra; a tela mostra e permite desfazer."""
         cst, cfop = g(r190, 2).zfill(3), g(r190, 3)
-        novo = cst[0] + {"20": "00", "70": "10"}.get(cst[1:], cst[1:])
         for x in c170:
             if g(x, 10).zfill(3) == cst and g(x, 11) == cfop and abs(num(g(x, 14)) - num(g(r190, 4))) < 0.005:
                 _s(x, 10, novo)
         _s(r190, 2, novo)
-        self.mudou("C190_RED_AUTO", r190, f"CST_ICMS (CFOP {cfop})", cst, f"{novo}: {motivo}", nd)
-        self.automaticos.append(dict(codigo="C190_RED_AUTO", ref=k_red, nota=nd, valor=f"{cst} -> {novo}",
-                                     cfop=cfop, motivo=motivo))
+        self.mudou(codigo, r190, f"CST_ICMS (CFOP {cfop})", cst, f"{novo}: {motivo}", nd)
+        self.automaticos.append(dict(codigo=codigo, ref=k, nota=nd, valor=f"{cst} -> {novo}", cfop=cfop, motivo=motivo))
         if g(c, 3) == "0":
             self._pendente(dict(
                 codigo="CST_CCE", registro="C190", campo="CST_ICMS", nota=nd, valor=f"{cst} -> {novo}",
                 ref=self._ref + f"#CST_CCE|{cst}|{cfop}", acoes=["resolvido"], fora_do_sped="CC-e",
                 motivo="Nota própria: o SPED ficou com o CST novo, mas a nota autorizada continua com o "
                        "antigo. Emita CC-e trocando o CST (o imposto não muda)."))
+
+    def _aliq_zero(self, c, c170, r190, nd):
+        """CST 00/10/20/70 com alíquota e ICMS zerados (advertência do PVA). O imposto não muda; muda o CST:
+        - CFOP 1.926/5.926 (reclassificação, sem circulação) -> x90;
+        - entrada de terceiro sem crédito: CFOP de compra com ST (x403) ou produtos com ST pelo NCM -> x60; demais -> x90;
+        - nota própria: produtos todos isentos -> x40, todos com ST -> x60; tributado fica na tela (ICMS que faltou)."""
+        cst, cfop = g(r190, 2).zfill(3), g(r190, 3)
+        k = f"{self._ref}#ZERO|{cst}|{cfop}"
+        oper, emit = g(c, 2), g(c, 3)
+        regra = self._red_pela_regra(c, c170, r190) if cfop[1:] not in ("926",) else ("", "")
+        cls = getattr(self, "_ultima_classe", None)
+        novo, motivo = None, ""
+        if cfop[1:] == "926":
+            novo, motivo = "90", ("Reclassificação de mercadoria (CFOP 1.926/5.926) não é operação com ICMS: a nota não "
+                                  "destaca imposto, então o CST certo é 90 (outras) com alíquota zero.")
+        elif oper == "0" and emit == "1":
+            if cfop[1:] in ("403", "405") or cls == {"st"}:
+                novo, motivo = "60", ("Entrada de mercadoria com ST e sem crédito de ICMS: CST 60 (ICMS cobrado "
+                                      "anteriormente por substituição tributária).")
+            else:
+                novo, motivo = "90", ("Entrada sem destaque de ICMS (sem crédito): CST 90 (outras) com alíquota zero; o "
+                                      "crédito não muda.")
+        elif cls == {"isento"}:
+            novo, motivo = "40", "Todos os produtos do grupo são isentos pela regra de SC (Anexo 2, art. 2º): CST 40."
+        elif cls == {"st"}:
+            novo, motivo = "60", "Todos os produtos do grupo têm ST em SC (Anexo 1-A): CST 60, sem ICMS próprio."
+        esc = self.escolhas.get(k, {})
+        if novo and esc.get("acao") != "desfazer":
+            self._trocar_cst(c, c170, r190, cst[0] + novo, k, motivo, nd, "ALIQ_ZERO_AUTO")
+            return
+        nota_txt = ("Nota própria sem ICMS em operação que parece tributada: abra a nota e confira os itens (a coluna "
+                    "'Sugerido pela regra' mostra o CST e a alíquota). Se faltou ICMS, a correção é nota complementar; "
+                    "se o produto é isento ou tem ST, troque o CST e emita CC-e.") if emit == "0" else (
+                    "Abra a nota e confira os itens: a coluna 'Sugerido pela regra' mostra o CST e a alíquota.")
+        self.pendente.append(dict(codigo="ALIQ_ICMS_ZERO", registro="C190", campo="CST_ICMS", valor=cst, nota=nd,
+                                  ref_nota=self._ref, regra=regra[1] if regra else "",
+                                  motivo=f"CST {cst} (CFOP {cfop}) com alíquota e ICMS zerados. " + nota_txt))
 
     def _resumo(self, d, nd) -> list[list[str]]:
         c = d[0]
@@ -1036,6 +1079,9 @@ class Corretor:
                 self.mudou("C100_VL_MERC", c, "VL_MERC", g(c, 16), fv(merc), nd)
                 _s(c, 16, fv(merc))
         for r in c190:
+            if g(r, 2)[-2:] in ("00", "10", "20", "70") and sit not in CANC and num(g(r, 4)) <= 0 \
+                    and num(g(r, 7)) <= 0:
+                self._aliq_zero(c, c170, r, nd)
             if g(r, 2)[-2:] in ("20", "70") and sit in ("00", "01") and num(g(r, 10)) <= 0:
                 red = round(num(g(r, 5)) - num(g(r, 6)) - num(g(r, 9)) - num(g(r, 11)), 2)
                 if red > 0:
@@ -1369,6 +1415,9 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     for p in c.pendente:                         # toda pendência de nota pode abrir a nota na tela
         if p.get("nota") and not p.get("ref_nota") and len(refs_por_nota.get(p["nota"], ())) == 1:
             p["ref_nota"] = next(iter(refs_por_nota[p["nota"]]))
+            if p["motivo"].startswith("O programa ainda não tem correção automática"):
+                p["motivo"] = p["motivo"].replace(" Corrija no sistema de origem.", " Abra a nota e corrija pela tela "
+                                                  "(a coluna 'Sugerido pela regra' ajuda), ou corrija no sistema de origem.")
     vistos, pend = set(), []
     for p in c.pendente:
         k = (p["codigo"], p["campo"], p.get("valor"), p.get("nota"))

@@ -189,3 +189,18 @@ def test_listas_do_anexo_1():
     assert s("04061010", "QUEIJO MUSSARELA")["aliq"] == 12.0          # Seção II, consumo popular
     x = s("84713012", "NOTEBOOK")                                     # Seção XIX: carga de 12%
     assert x["cst"] == "020" and x["icms"] == 12.0
+
+
+def test_aliquota_zero_reclassificacao_e_entrada_viram_90_sozinhas(tmp_path):
+    L = [ln.replace("|C190|000|1102|12,00|300,00|300,00|36,00|", "|C190|000|1102|0|300,00|0|0|")
+         .replace("|200,00|12,00|24,00|", "|0|0|0|").replace("|100,00|12,00|12,00|", "|0|0|0|") for ln in montar()]
+    L = [ln.replace("|1|0|0|0|300,00|36,00|", "|1|0|0|0|0|0|") if ln.startswith("|C100|0|1|") else ln for ln in L]
+    L = [ln.replace("|E110|85,00|0|0|0|36,00|0|0|0|0|49,00|0|49,00|", "|E110|85,00|0|0|0|0|0|0|0|0|85,00|0|85,00|")
+         .replace("|E116|000|49,00|", "|E116|000|85,00|") for ln in L]
+    r, B = rodar(tmp_path, L)
+    assert {x[9] for x in B if x[0] == "C170"} == {"090"}
+    assert any(a["codigo"] == "ALIQ_ZERO_AUTO" and a["valor"] == "000 -> 090" for a in r["automaticos"])
+    assert not any(o["codigo"] == "ALIQ_ICMS_ZERO" for o in r["depois"]["ocorrencias"])
+    ref = next(a["ref"] for a in r["automaticos"] if a["codigo"] == "ALIQ_ZERO_AUTO")
+    r, _ = rodar(tmp_path, L, {ref: {"acao": "desfazer"}})
+    assert any(p["codigo"] == "ALIQ_ICMS_ZERO" for p in r["pendentes"])

@@ -69,7 +69,9 @@ const GRUPO = (p) => p.codigo === 'E116_COD_REC' ? 'Código de receita do ICMS (
   : p.codigo === 'C100_CHAVE_DV' ? 'Chave de acesso inválida'
   : p.codigo === 'C190_RED_BC' ? 'CST 20/70 sem redução da base'
     : p.codigo === 'CST_CCE' ? 'CST trocado em nota própria'
-      : 'CFOP trocado de UF'
+      : p.codigo === 'ALIQ_ICMS_ZERO' ? 'CST tributado com alíquota zero'
+        : String(p.codigo || '').startsWith('CFOP_UF') ? 'CFOP trocado de UF'
+          : `Outro ajuste (${p.codigo})`
 
 const n2 = (v) => {
   const t = String(v ?? '').trim()
