@@ -54,6 +54,40 @@ def ref_nota(c: list[str]) -> str:
     return "|".join((g(c, 2), g(c, 3), g(c, 4), g(c, 5), g(c, 7).lstrip("0"), g(c, 8).lstrip("0")))
 
 
+def _sem_part(ref: str) -> str:
+    p = ref.split("|")
+    return "|".join(p[:2] + p[3:]) if len(p) == 6 else ref
+
+
+def _valor(v) -> float | None:
+    t = str(v or "").strip().replace("R$", "").replace(" ", "")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        return round(float(t), 2)
+    except ValueError:
+        return None
+
+
+ACOES_TELA = {"chave", "cancelada", "inutilizada", "cst_sem_reducao", "base_reduzida", "manter_cfop", "resolvido"}
+
+
+def conferir_escolhas(escolhas: dict) -> str | None:
+    """Confere as escolhas da tela antes de rodar: devolve a mensagem do primeiro problema (None = tudo certo)."""
+    for ref, e in escolhas.items():
+        acao = (e or {}).get("acao")
+        nota = ref.split("#")[0].split("|")
+        if acao not in ACOES_TELA or len(nota) != 6:
+            return "Correção desconhecida."
+        if acao in ("chave", "cancelada"):
+            prob = problema_chave(limpar_chave(e.get("chave")), nota[3], nota[4], nota[5])
+            if prob:
+                return f"Nota {nota[5]}: {prob}"
+        if acao == "base_reduzida" and (_valor(e.get("base")) or 0) <= 0:
+            return f"Nota {nota[5]}: informe a base de cálculo reduzida (valor maior que zero)."
+    return None
+
+
 def limpar_chave(k) -> str:
     return re.sub(r"[\s.\-/]", "", str(k or "")).upper()
 
@@ -74,6 +108,9 @@ class Corretor:
         self.con, self.emp = con, empresa_id
         self.escolhas = escolhas or {}          # correções escolhidas na tela, por nota (ver ref_nota)
         self.aplicadas: set[str] = set()
+        self.conferidos: list[dict] = []
+        self.tela_ok: set[tuple] = set()       # (código, nota) que o usuário decidiu manter: não volta como pendência        # pendências que o usuário marcou na tela como já resolvidas fora do SPED
+        self._ref = ""
         self.log: list[dict] = []
         self.pendente: list[dict] = []
         self.deb0, self.cred0 = self._icms()
@@ -273,6 +310,90 @@ class Corretor:
             return d
         return d
 
+    def _escolhas_da_nota(self):
+        """Escolhas da tela para a nota atual, como (tipo e dados depois do #, escolha). O participante fica fora da
+        comparação: o programa pode tê-lo corrigido entre uma volta e outra."""
+        nota = _sem_part(self._ref)
+        return [(k.split("#", 1)[1], e) for k, e in self.escolhas.items()
+                if "#" in k and _sem_part(k.split("#", 1)[0]) == nota]
+
+    def _escolhido(self, prefixo: str, acao: str) -> bool:
+        return any(t.startswith(prefixo) and e.get("acao") == acao for t, e in self._escolhas_da_nota())
+
+    def _pendente(self, p: dict):
+        """Pendência que só se resolve fora do SPED (CC-e, nota complementar): se o usuário marcou na tela que já
+        resolveu, sai da lista e vai para "Conferido na tela"."""
+        tipo = p["ref"].split("#", 1)[1]
+        if any(t == tipo and e.get("acao") == "resolvido" for t, e in self._escolhas_da_nota()):
+            if not any(x["ref"] == p["ref"] for x in self.conferidos):
+                self.conferidos.append(dict(p, motivo="Marcado na tela como resolvido fora do SPED ("
+                                            + p.get("fora_do_sped", "") + ")."))
+            return
+        self.pendente.append(p)
+
+    def _escolhas_red(self, d, oper, emit, nd):
+        """CST 20/70 sem redução da base, com a correção escolhida na tela:
+        - cst_sem_reducao: CST x20 vira x00 e x70 vira x10 (o imposto não muda); nota própria pede CC-e do CST;
+        - base_reduzida (só entrada): a base informada vale para o crédito; ICMS = base x alíquota, repartida
+          pelos itens na proporção do valor."""
+        for k, e in self.escolhas.items():
+            if not k.startswith(self._ref + "#RED|") or k in self.aplicadas:
+                continue
+            self.aplicadas.add(k)
+            cst, cfop, aliq = k.split("#RED|", 1)[1].split("|")
+            al = float(aliq)
+
+            def do_grupo(r, n_cst, n_cfop, n_al):
+                return g(r, n_cst).zfill(3) == cst and g(r, n_cfop) == cfop and abs(num(g(r, n_al)) - al) < 0.005
+            c170 = [r for r in d if r[0] == "C170" and do_grupo(r, 10, 11, 14)]
+            c190 = [r for r in d if r[0] == "C190" and do_grupo(r, 2, 3, 4)]
+            if not c190:
+                continue
+            if e.get("acao") == "cst_sem_reducao":
+                novo = cst[0] + {"20": "00", "70": "10"}.get(cst[1:], cst[1:])
+                for r in c170:
+                    _s(r, 10, novo)
+                for r in c190:
+                    _s(r, 2, novo)
+                self.mudou("C100_MANUAL", c190[0], f"CST_ICMS (CFOP {cfop})", cst,
+                           f"{novo}: sem redução da base (escolhido na tela)", nd)
+                if emit == "0":
+                    self._pendente(dict(
+                        codigo="CST_CCE", registro="C190", campo="CST_ICMS", nota=nd, valor=f"{cst} -> {novo}",
+                        ref=self._ref + f"#CST_CCE|{cst}|{cfop}", acoes=["resolvido"], fora_do_sped="CC-e",
+                        motivo="Nota própria: o SPED ficou com o CST novo, mas a nota autorizada continua com o "
+                               "antigo. Emita CC-e trocando o CST (o imposto não muda)."))
+            elif e.get("acao") == "base_reduzida" and oper == "0":
+                b = _valor(e.get("base"))
+                opr = sum(num(g(r, 5)) for r in c190)
+                outros = sum(num(g(r, 9)) + num(g(r, 11)) for r in c190)
+                if b is None or not 0 < b < opr - outros:
+                    self.pendente.append(dict(codigo="C100_MANUAL", registro="C190", campo="VL_BC_ICMS", nota=nd,
+                                              valor=str(e.get("base")), motivo="A base reduzida informada na tela "
+                                              "não foi usada: tem de ser maior que zero e menor que o valor da operação."))
+                    continue
+                antes = ", ".join(g(r, 6) for r in c190)
+                if c170:
+                    tot = sum(num(g(r, 7)) - num(g(r, 8)) for r in c170) or 1.0
+                    acc = 0.0
+                    for i, r in enumerate(c170):
+                        parte = round(b - acc, 2) if i == len(c170) - 1 else round(b * (num(g(r, 7)) - num(g(r, 8))) / tot, 2)
+                        acc += parte
+                        _s(r, 13, fv(parte))
+                        _s(r, 15, fv(round(parte * al / 100, 2)))
+                    icms = round(sum(num(g(r, 15)) for r in c170), 2)
+                else:
+                    icms = round(b * al / 100, 2)
+                r = c190[0]
+                for x in c190[1:]:
+                    d.remove(x)
+                _s(r, 5, fv(opr))
+                _s(r, 6, fv(b))
+                _s(r, 7, fv(icms))
+                _s(r, 10, fv(round(opr - b - outros, 2)))
+                self.mudou("C100_MANUAL", r, f"VL_BC_ICMS (CST {cst}, CFOP {cfop})", antes,
+                           f"{fv(b)} (base reduzida informada na tela), ICMS {fv(icms)}", nd)
+
     def _nota_cancelada(self, d, sit, mod, emit, oper, nd):
         """COD_SIT 02/03 (cancelada), 04 (denegada) e 05 (inutilizada), pelo Guia Prático, C100, Exceção 1:
         só REG, IND_OPER, IND_EMIT, COD_MOD, COD_SIT, SER, NUM_DOC e CHV_NFE, sem filhos; a 05 vai sem chave.
@@ -398,6 +519,7 @@ class Corretor:
         c = d[0]
         nd = g(c, 8)
         ref = ref_nota(c)
+        self._ref = ref
         if ref in self.escolhas and ref not in self.aplicadas:
             self.aplicadas.add(ref)
             d = self._escolha(d, self.escolhas[ref])
@@ -457,6 +579,7 @@ class Corretor:
         if g(c, 17) and g(c, 17) not in ("0", "1", "2", "3", "4", "9"):
             self.mudou("C100_IND_FRT", c, "IND_FRT", g(c, 17), "9", nd)
             _s(c, 17, "9")
+        self._escolhas_red(d, oper, emit, nd)
         self._itens(d, oper, nd)
         self._cfop_uf(d, oper, nd)
         return self._resumo(d, nd)
@@ -513,6 +636,14 @@ class Corretor:
             return
         mesma, tem_ie = info[0] == uf_emp, info[1]
         propria = g(c, 3) == "0"
+        if self._escolhido("CFOP_UF", "manter_cfop"):
+            self.tela_ok.add(("CFOP_UF", nd))
+            if not any(x["codigo"] == "CFOP_UF" and x["nota"] == nd for x in self.conferidos):
+                self.conferidos.append(dict(codigo="CFOP_UF", registro="C170", campo="CFOP", nota=nd, ref=self._ref,
+                                            valor=", ".join(sorted({g(r, 11) for r in d if r[0] == "C170"})),
+                                            motivo="Mantido o CFOP da nota (escolhido na tela): o PVA só dá "
+                                                   "advertência, não impede a entrega."))
+            return
         trocas, conferir, aliq = {}, set(), set()
         for r in d:
             if r[0] != "C170":
@@ -539,9 +670,10 @@ class Corretor:
                 elif novo[0] == "6" and al not in ALIQ_INTERESTADUAL:
                     aliq.add((cf, novo, al, "maior"))
         if trocas and propria:
-            self.pendente.append(dict(
+            self._pendente(dict(
                 codigo="CFOP_UF_CCE", registro="C170", campo="CFOP", nota=nd,
-                valor=", ".join(f"{a} -> {b}" for a, b in sorted(trocas.items())),
+                valor=", ".join(f"{a} -> {b}" for a, b in sorted(trocas.items())), ref=self._ref + "#CFOP_UF_CCE",
+                acoes=["resolvido", "manter_cfop"], fora_do_sped="CC-e",
                 motivo="O programa trocou o CFOP no SPED porque a nota foi emitida com o CFOP da UF errada. A nota "
                        "autorizada continua com o CFOP antigo: emita CC-e trocando o CFOP, para o SPED e o XML "
                        "ficarem iguais. A CC-e corrige o CFOP, mas não corrige imposto nem alíquota."))
@@ -553,8 +685,11 @@ class Corretor:
             else:
                 motivo = (f"Operação interestadual ({novo}) com alíquota de {fv(al)}%, que não é interestadual (4%, 7% "
                           "ou 12%): o ICMS pode ter saído a maior, e o DIFAL pode ser devido. Confira a nota.")
-            self.pendente.append(dict(codigo="CFOP_UF_ALIQUOTA", registro="C170", campo="ALIQ_ICMS", nota=nd,
-                                      valor=f"{cf} -> {novo}, {fv(al)}%", motivo=motivo))
+            self._pendente(dict(codigo="CFOP_UF_ALIQUOTA", registro="C170", campo="ALIQ_ICMS", nota=nd,
+                                valor=f"{cf} -> {novo}, {fv(al)}%", motivo=motivo,
+                                ref=self._ref + f"#CFOP_UF_ALIQUOTA|{cf}|{novo}|{al:.2f}",
+                                acoes=["resolvido", "manter_cfop"],
+                                fora_do_sped="nota complementar" if lado == "menor" else "conferir a nota"))
         if conferir:
             self.pendente.append(dict(
                 codigo="CFOP_UF", registro="C170", campo="CFOP", nota=nd, valor=", ".join(sorted(conferir)),
@@ -645,9 +780,13 @@ class Corretor:
                     self.mudou("C190_RED_BC", r, "VL_RED_BC", g(r, 10), fv(red), nd)
                     _s(r, 10, fv(red))
                 else:
-                    self.pendente.append(dict(codigo="C190_RED_BC", registro="C190", campo="CST_ICMS", valor=g(r, 2), nota=nd,
-                                              motivo="CST 20/70 sem redução da base (base igual à operação): o CST "
-                                                     "certo é outro ou falta reduzir a base. Confira a nota no sistema."))
+                    self.pendente.append(dict(
+                        codigo="C190_RED_BC", registro="C190", campo="CST_ICMS", valor=g(r, 2), nota=nd,
+                        ref=f"{self._ref}#RED|{g(r, 2).zfill(3)}|{g(r, 3)}|{num(g(r, 4)):.2f}",
+                        acoes=["cst_sem_reducao"] + (["base_reduzida"] if g(c, 2) == "0" else []),
+                        cfop=g(r, 3), aliq=fv(num(g(r, 4))), vl_opr=g(r, 5), vl_bc=g(r, 6),
+                        motivo="CST 20/70 sem redução da base (base igual à operação): o CST "
+                               "certo é outro ou falta reduzir a base. Confira a nota no sistema."))
         ano = data(g(self.L[0], 4)).year if data(g(self.L[0], 4)) else 2026
         if c190 and ano <= 2026:
             dif = round(num(g(c, 12)) - sum(num(g(r, 5)) for r in c190), 2)
@@ -924,7 +1063,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     saida.write_bytes((nl.join("|" + "|".join(r) + "|" for r in c.L) + nl).encode(enc, errors="replace"))
     log = [m for m in c.log if not (m["codigo"] == "CONTAGEM" and m["antes"] == "recontado" and m["depois"] == "ok")
            ] + [m for m in c.log if m["codigo"] == "CONTAGEM" and m["antes"] == "recontado"][:1]
-    cobertos = {(p["codigo"], p.get("nota")) for p in c.pendente} | {p["codigo"] for p in c.pendente}
+    cobertos = {(p["codigo"], p.get("nota")) for p in c.pendente} | {p["codigo"] for p in c.pendente} | c.tela_ok
     for e in depois.get("ocorrencias", []):     # erro que ficou sem regra de correção também vai para a lista
         if e.get("codigo") in cobertos or (e.get("codigo"), e.get("nota")) in cobertos:
             continue
@@ -938,7 +1077,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         if k not in vistos:
             vistos.add(k)
             pend.append(p)
-    return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend,
+    return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 comparacao=comparar(antes, depois))
 
 
@@ -1002,6 +1141,11 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
     aba(w, ["Código", "Registro", "Nota", "Campo", "Valor", "Por que o programa não corrigiu"], [22, 9, 12, 20, 30, 80])
     for p in r["pendentes"]:
         w.append([p["codigo"], p["registro"], p.get("nota", ""), p["campo"], p.get("valor", ""), p["motivo"]])
+    if r.get("conferidos"):
+        w = wb.create_sheet("Conferido na tela")
+        aba(w, ["Código", "Registro", "Nota", "Campo", "Valor", "Situação"], [22, 9, 12, 20, 30, 80])
+        for p in r["conferidos"]:
+            w.append([p["codigo"], p["registro"], p.get("nota", ""), p["campo"], p.get("valor", ""), p["motivo"]])
     out = _livre(pasta / f"{Path(original).stem}_validacao.xlsx")
     wb.save(out)
     return out
@@ -1016,6 +1160,7 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 erros_novos=r["comparacao"]["erros_novos"], alteracoes=len(r["mudancas"]),
                 mudancas_por_tipo=Counter(m["codigo"] for m in r["mudancas"]).most_common(),
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
+                conferidos=r.get("conferidos", [])[:300],
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

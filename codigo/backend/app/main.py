@@ -1013,7 +1013,7 @@ class EscolhasValidacao(BaseModel):
 @app.post("/api/validar-sped/{lote}/escolhas")
 def validar_sped_escolhas(lote: str, body: EscolhasValidacao):
     """Valida de novo o mesmo arquivo com as correções escolhidas na tela para as notas que o programa não corrigiu
-    sozinho (chave certa, nota cancelada, número inutilizado)."""
+    sozinho (chave certa, nota cancelada, número inutilizado, CST 20/70 sem redução, CFOP trocado de UF)."""
     import re as _re
     from .engine import correcao_validacao as cv
     destino = config.DATA_DIR / "uploads" / lote
@@ -1022,15 +1022,9 @@ def validar_sped_escolhas(lote: str, body: EscolhasValidacao):
     arqs = [p for p in destino.iterdir() if p.is_file()]
     if len(arqs) != 1:
         raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
-    for ref, e in body.escolhas.items():
-        if e.get("acao") not in ("chave", "cancelada", "inutilizada"):
-            raise HTTPException(400, "Correção desconhecida.")
-        if e["acao"] != "inutilizada":
-            partes = ref.split("|")
-            prob = cv.problema_chave(cv.limpar_chave(e.get("chave")), partes[3], partes[4], partes[5]) \
-                if len(partes) == 6 else "nota não identificada."
-            if prob:
-                raise HTTPException(400, f"Nota {partes[-1]}: {prob}")
+    prob = cv.conferir_escolhas(body.escolhas)
+    if prob:
+        raise HTTPException(400, prob)
     return {"job": _job(lambda progress: _validar_sped(destino, arqs[0].name, body.corrigir, body.escolhas, progress))}
 
 

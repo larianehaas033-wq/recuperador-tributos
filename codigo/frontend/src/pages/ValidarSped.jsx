@@ -49,54 +49,83 @@ export function QuadroValidacao({ v, titulo = 'Validação no padrão do PVA' })
   )
 }
 
-const ACOES = {
-  chave: 'Informar a chave certa',
-  cancelada: 'Foi cancelada na SEFAZ: informar a chave',
-  inutilizada: 'Número inutilizado na SEFAZ',
+const ROTULO = {
+  chave: () => 'Informar a chave certa',
+  cancelada: () => 'Foi cancelada na SEFAZ: informar a chave',
+  inutilizada: () => 'Número inutilizado na SEFAZ (tirar do arquivo)',
+  cst_sem_reducao: (p) => {
+    const c = (p.valor || '').padStart(3, '0')
+    return `Trocar o CST ${c} para ${c[0]}${c.slice(1) === '70' ? '10' : '00'} (sem redução da base)`
+  },
+  base_reduzida: () => 'Informar a base reduzida (crédito)',
+  manter_cfop: () => 'Manter o CFOP da nota (desfazer a troca no SPED)',
+  resolvido: (p) => p.fora_do_sped === 'CC-e' ? 'CC-e já emitida: tirar da lista'
+    : p.fora_do_sped === 'nota complementar' ? 'Complementar emitida ou alíquota ok: tirar da lista'
+      : 'Nota conferida: tirar da lista',
 }
 
-// Notas que o programa não corrigiu sozinho (chave inválida): a correção é escolhida aqui, nota a nota
-function CorrecoesManuais({ pendentes, escolhas, setEscolhas, aplicar, rodando }) {
-  const notas = pendentes.filter((p) => p.ref && p.acoes)
-  if (!notas.length && !Object.keys(escolhas).length) return null
+const GRUPO = (p) => p.codigo === 'C100_CHAVE_DV' ? 'Chave de acesso inválida'
+  : p.codigo === 'C190_RED_BC' ? 'CST 20/70 sem redução da base'
+    : p.codigo === 'CST_CCE' ? 'CST trocado em nota própria'
+      : 'CFOP trocado de UF'
+
+// O que o programa não corrigiu sozinho e tem correção possível: a correção é escolhida aqui, item a item
+function CorrecoesManuais({ pendentes, conferidos = [], escolhas, setEscolhas, aplicar, rodando }) {
+  const itens = pendentes.filter((p) => p.ref && p.acoes)
+  if (!itens.length && !Object.keys(escolhas).length) return null
   const muda = (ref, e) => setEscolhas((x) => {
     const y = { ...x }
     if (!e || !e.acao) delete y[ref]; else y[ref] = e
     return y
   })
   const qtd = Object.keys(escolhas).length
+  const temChave = itens.some((p) => p.codigo === 'C100_CHAVE_DV')
   return (
     <div className="rounded-xl border border-line bg-white p-4">
-      <div className="mb-1 font-semibold text-navy">Notas com chave de acesso inválida: escolha a correção</div>
-      <div className="mb-3 text-xs text-muted">
-        Consulte cada nota na SEFAZ antes de escolher. Nota cancelada continua com a chave (a da nota cancelada).
-        Número inutilizado não leva chave e, desde 01/2023, não vai para o SPED: o programa tira a nota do arquivo.
-        Só marque "inutilizado" se a inutilização constar na SEFAZ: nota autorizada não pode ser inutilizada.
+      <div className="mb-1 font-semibold text-navy">Ajustar pela tela: escolha a correção e valide de novo</div>
+      <div className="mb-3 space-y-1 text-xs text-muted">
+        <div>O que for escolhido aqui muda só o SPED. Onde a nota autorizada também precisa mudar, a linha mostra
+          <span className="chip mx-1 bg-amber-50 text-warn">fora do SPED</span>: a CC-e corrige CFOP e CST, mas não corrige
+          imposto, base nem alíquota (isso pede nota complementar).</div>
+        {temChave && <div>Chave inválida: consulte a nota na SEFAZ antes de escolher. Nota cancelada continua com a chave; número
+          inutilizado não leva chave e, desde 01/2023, não vai para o SPED. Só marque "inutilizado" se a inutilização constar na SEFAZ.</div>}
       </div>
-      {notas.length > 0 && (
+      {itens.length > 0 && (
         <TabelaRolavel>
-          <table className="w-full min-w-[760px] text-xs">
-            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Chave no arquivo</th><th>Correção</th><th>Chave certa (44 posições)</th></tr></thead>
-            <tbody>{notas.map((p) => {
+          <table className="w-full min-w-[900px] text-xs">
+            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Problema</th><th>Correção</th><th>Valor</th></tr></thead>
+            <tbody>{itens.map((p) => {
               const e = escolhas[p.ref] || {}
-              const [oper, emit, , mod, ser] = p.ref.split('|')
+              const [oper, emit, , mod, ser] = p.ref.split('#')[0].split('|')
               return (
                 <tr key={p.ref} className="border-t border-line align-top">
-                  <td className="px-3 py-1">
+                  <td className="px-3 py-1.5">
                     <div className="num font-semibold">{p.nota}</div>
                     <div className="text-muted">mod. {mod} · série {ser || '0'} · {emit === '0' ? 'emissão própria' : 'terceiros'} · {oper === '0' ? 'entrada' : 'saída'}</div>
                   </td>
-                  <td className="num max-w-[200px] truncate py-1" title={p.valor}>{p.valor || '(vazia)'}</td>
-                  <td className="py-1">
+                  <td className="max-w-[340px] py-1.5 pr-2">
+                    <div className="font-semibold">{GRUPO(p)}
+                      {p.fora_do_sped && <span className="chip ml-1 bg-amber-50 text-warn">fora do SPED: {p.fora_do_sped}</span>}
+                    </div>
+                    <div className="num text-muted" title={p.valor}>
+                      {p.codigo === 'C190_RED_BC' ? `CST ${p.valor} · CFOP ${p.cfop} · ${p.aliq}% · operação ${p.vl_opr} · base ${p.vl_bc}` : (p.valor || '(vazio)')}
+                    </div>
+                    <div className="text-muted">{p.motivo}</div>
+                  </td>
+                  <td className="py-1.5">
                     <select className="input text-xs" value={e.acao || ''} onChange={(ev) => muda(p.ref, ev.target.value ? { ...e, acao: ev.target.value } : null)}>
                       <option value="">Deixar para corrigir no sistema</option>
-                      {p.acoes.map((a) => <option key={a} value={a}>{ACOES[a]}</option>)}
+                      {p.acoes.map((a) => <option key={a} value={a}>{ROTULO[a](p)}</option>)}
                     </select>
                   </td>
-                  <td className="py-1 pr-3">
+                  <td className="py-1.5 pr-3">
                     {(e.acao === 'chave' || e.acao === 'cancelada') && (
-                      <input className="input num w-full text-xs" placeholder="chave da consulta da SEFAZ" value={e.chave || ''}
+                      <input className="input num w-full text-xs" placeholder="chave da consulta da SEFAZ (44 posições)" value={e.chave || ''}
                         onChange={(ev) => muda(p.ref, { ...e, chave: ev.target.value })} />
+                    )}
+                    {e.acao === 'base_reduzida' && (
+                      <input className="input num w-full text-xs" placeholder="base reduzida, ex.: 200,00" value={e.base || ''}
+                        onChange={(ev) => muda(p.ref, { ...e, base: ev.target.value })} />
                     )}
                   </td>
                 </tr>
@@ -105,8 +134,11 @@ function CorrecoesManuais({ pendentes, escolhas, setEscolhas, aplicar, rodando }
           </table>
         </TabelaRolavel>
       )}
+      {conferidos.length > 0 && (
+        <div className="mt-2 text-xs text-muted">Marcado como resolvido fora do SPED: {conferidos.map((p) => `${p.nota} (${p.codigo})`).join(', ')}. Fica registrado na aba "Conferido na tela" do Excel.</div>
+      )}
       <div className="mt-3 flex items-center gap-3">
-        <span className="text-xs text-muted">{qtd} correção(ões) escolhida(s){notas.length === 0 && qtd ? ', já aplicadas no arquivo' : ''}</span>
+        <span className="text-xs text-muted">{qtd} correção(ões) escolhida(s){itens.length === 0 && qtd ? ', já aplicadas no arquivo' : ''}</span>
         <button className="btn-gold ml-auto" disabled={!qtd || rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
       </div>
     </div>
@@ -173,7 +205,7 @@ export default function ValidarSped() {
           {res.assinado && <Aviso>O arquivo tem assinatura digital (já foi transmitido): a cópia corrigida sai sem a assinatura. Para entregar, transmita como retificadora pelo PVA.</Aviso>}
           <Aviso tipo="ok">A cópia corrigida <b>{res.sped?.nome}</b> e o relatório <b>{res.excel?.nome}</b> foram para a pasta <b>Downloads</b>.</Aviso>
           <QuadroValidacao v={res} />
-          <CorrecoesManuais pendentes={res.pendentes} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <CorrecoesManuais pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <div className="card overflow-hidden">
             <div className="px-5 py-3 font-semibold text-navy">Erros do arquivo recebido, por tipo</div>
             <TabelaRolavel>
