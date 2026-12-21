@@ -377,7 +377,7 @@ class Validador:
                         self.add(ERRO, "C100_SOMA_C190", ln, "C100", "Total do C100 diferente da soma dos C190.", campo,
                                  f"{g(c, n)} x {tot:.2f}", nd)
                 opr = sum(v[0] for v in g190.values())
-                if abs(num(g(c, 12)) - opr) > TOL:
+                if abs(num(g(c, 12)) - opr) > TOL and (not self.ini or self.ini.year <= 2026):
                     self.add(ADV, "C100_VL_DOC_C190", ln, "C100", "VL_DOC diferente da soma do VL_OPR dos C190.", "VL_DOC",
                              f"{g(c, 12)} x {opr:.2f}", nd)
             if g170:

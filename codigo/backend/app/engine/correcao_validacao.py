@@ -304,10 +304,13 @@ class Corretor:
             _s(c, 4, "")
         elif mod == "55":
             part = g(c, 4)
-            if (not part or part not in self.part_cod) and emit == "1" and chave_ok(ch):
+            doc_part = next((d for d, cod in self.part_doc.items() if cod == part), "") if part else ""
+            errado = bool(part and part in self.part_cod and len(doc_part) == 14 and emit == "1" and chave_ok(ch)
+                          and doc_part != ch[6:20])
+            if (not part or part not in self.part_cod or errado) and emit == "1" and chave_ok(ch):
                 cod = self._cod_part_do_cnpj(ch[6:20])
                 if cod:
-                    self.mudou("C100_SEM_PART", c, "COD_PART", part or "(vazio)", cod, nd)
+                    self.mudou("C100_CHAVE_PART" if errado else "C100_SEM_PART", c, "COD_PART", part or "(vazio)", cod, nd)
                     _s(c, 4, cod)
                     self.part_cod.add(cod)
         dd, de = data(g(c, 10)), data(g(c, 11))
@@ -421,6 +424,15 @@ class Corretor:
                     self.pendente.append(dict(codigo="C190_RED_BC", registro="C190", campo="CST_ICMS", valor=g(r, 2), nota=nd,
                                               motivo="CST 20/70 sem redução da base (base igual à operação): o CST "
                                                      "certo é outro ou falta reduzir a base. Confira a nota no sistema."))
+        ano = data(g(self.L[0], 4)).year if data(g(self.L[0], 4)) else 2026
+        if c190 and ano <= 2026:
+            dif = round(num(g(c, 12)) - sum(num(g(r, 5)) for r in c190), 2)
+            if abs(dif) > TOL:
+                maior = max(c190, key=lambda r: num(g(r, 5)))
+                novo = round(num(g(maior, 5)) + dif, 2)
+                if novo >= 0:
+                    self.mudou("C100_VL_DOC_C190", maior, "VL_OPR", g(maior, 5), fv(novo), nd)
+                    _s(maior, 5, fv(novo))
         if c190:
             for campo, n, m in (("VL_BC_ICMS", 21, 6), ("VL_ICMS", 22, 7), ("VL_BC_ICMS_ST", 23, 8), ("VL_ICMS_ST", 24, 9),
                                 ("VL_IPI", 25, 11)):

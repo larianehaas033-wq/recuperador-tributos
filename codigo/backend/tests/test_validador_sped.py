@@ -136,3 +136,21 @@ def test_cadastro_repetido_mantem_as_conversoes(tmp_path):
     assert sum(x[0] == "0200" and x[1] == "P1" for x in B) == 1
     assert any(x[0] == "0220" and x[1] == "CX" for x in B)
     assert r["depois"]["erros"] == 0
+
+
+def test_advertencias_com_correcao_unica(tmp_path):
+    outro = "11444777000161"                     # outro fornecedor, cadastrado no 0150
+    L = montar()
+    L.insert(3, f"|0150|F2|OUTRO FORNECEDOR|1058|{outro}||251000003|4202008||RUA B|2||CENTRO|")
+    L = [ln.replace(f"|C100|0|1|F1|55|00|1|500|{K_ENT}|", f"|C100|0|1|F2|55|00|1|500|{K_ENT}|")          # participante errado
+         .replace("|C190|000|5102|17,00|500,00|", "|C190|000|5102|17,00|498,00|") for ln in L]            # VL_OPR a menos
+    # o F1 deixa de ser usado e o F2 passa a ser usado: ficam os dois no cadastro
+    arq = gravar(tmp_path, L)
+    antes = validar(arq)
+    advs = {o["codigo"] for o in antes["ocorrencias"] if o["gravidade"] != "ERRO"}
+    assert {"C100_CHAVE_PART", "C100_VL_DOC_C190"} <= advs, advs
+    r = validar_e_corrigir(arq, tmp_path / "c.txt", None, None)
+    B = campos(ler(tmp_path / "c.txt")[0])
+    assert next(x for x in B if x[0] == "C100" and x[7] == "500")[3] == "F1"
+    assert next(x for x in B if x[0] == "C190" and x[2] == "5102")[4] == "500,00"
+    assert r["depois"]["erros"] == 0 and r["depois"]["advertencias"] == 0, r["depois"]["resumo"]
