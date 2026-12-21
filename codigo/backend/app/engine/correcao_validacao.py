@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
 
 from .validador_sped import (CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, NUMERICOS, VERSAO_ANO, campos, chave_ok,
@@ -47,10 +48,32 @@ def _s(r: list, n: int, v) -> None:
     r[n - 1] = "" if v is None else str(v)
 
 
+def ref_nota(c: list[str]) -> str:
+    """Identifica a nota para a correção escolhida na tela: entrada/saída, emitente, participante, modelo, série
+    e número (a situação e a chave ficam de fora, porque são justamente o que a correção muda)."""
+    return "|".join((g(c, 2), g(c, 3), g(c, 4), g(c, 5), g(c, 7).lstrip("0"), g(c, 8).lstrip("0")))
+
+
+def limpar_chave(k) -> str:
+    return re.sub(r"[\s.\-/]", "", str(k or "")).upper()
+
+
+def problema_chave(k: str, mod: str, ser: str, nd: str) -> str | None:
+    """Por que a chave informada não serve para a nota (None = serve)."""
+    if not chave_ok(k):
+        return "a chave tem de ter 44 posições e o dígito verificador certo."
+    if k[20:22] != mod or k[22:25].lstrip("0") != ser.lstrip("0") or k[25:34].lstrip("0") != nd.lstrip("0"):
+        return (f"a chave é da nota modelo {k[20:22]}, série {k[22:25].lstrip('0') or '0'}, número "
+                f"{k[25:34].lstrip('0')}, e não desta (modelo {mod}, série {ser or '0'}, número {nd}).")
+    return None
+
+
 class Corretor:
-    def __init__(self, L: list[list[str]], con=None, empresa_id: int | None = None):
+    def __init__(self, L: list[list[str]], con=None, empresa_id: int | None = None, escolhas: dict | None = None):
         self.L = L
         self.con, self.emp = con, empresa_id
+        self.escolhas = escolhas or {}          # correções escolhidas na tela, por nota (ver ref_nota)
+        self.aplicadas: set[str] = set()
         self.log: list[dict] = []
         self.pendente: list[dict] = []
         self.deb0, self.cred0 = self._icms()
@@ -217,23 +240,114 @@ class Corretor:
         self.mudou("0150_FALTA", novo, "participante", "não cadastrado", f"{cod} criado pelo XML")
         return cod
 
+    def _escolha(self, d, esc: dict):
+        """Correção escolhida na tela para uma nota que o programa não conseguiu corrigir sozinho:
+        chave = informar a chave certa; cancelada = a nota foi cancelada na SEFAZ (COD_SIT 02 com a chave);
+        inutilizada = o número foi inutilizado na SEFAZ (desde 01/2023 sai do arquivo; antes, COD_SIT 05 sem chave)."""
+        c = d[0]
+        oper, emit, mod, ser, nd = g(c, 2), g(c, 3), g(c, 5), g(c, 7), g(c, 8)
+        acao = esc.get("acao")
+        if acao == "inutilizada":
+            if self.ini and self.ini >= date(2023, 1, 1):
+                self.mudou("C100_MANUAL", c, "nota", f"COD_SIT {g(c, 6)}",
+                           "excluída: número inutilizado na SEFAZ (informado na tela); desde 01/2023 não se escritura", nd)
+                return None
+            novo = ["C100", oper, emit, "", mod, "05", ser, nd, ""] + [""] * 20
+            self.mudou("C100_MANUAL", novo, "COD_SIT/CHV_NFE", f"{g(c, 6)} / {g(c, 9) or '(vazio)'}",
+                       "05 sem chave: número inutilizado na SEFAZ (informado na tela)", nd)
+            return [novo]
+        if acao in ("chave", "cancelada"):
+            k = limpar_chave(esc.get("chave"))
+            prob = problema_chave(k, mod, ser, nd)
+            if prob:
+                self.pendente.append(dict(codigo="C100_MANUAL", registro="C100", campo="CHV_NFE", valor=k, nota=nd,
+                                          motivo=f"A chave informada na tela não foi usada: {prob}"))
+                return d
+            if acao == "cancelada":
+                novo = ["C100", oper, emit, "", mod, "02", ser, nd, k] + [""] * 20
+                self.mudou("C100_MANUAL", novo, "COD_SIT/CHV_NFE", f"{g(c, 6)} / {g(c, 9) or '(vazio)'}",
+                           f"02 cancelada, chave {k} (informado na tela)", nd)
+                return [novo]
+            self.mudou("C100_MANUAL", c, "CHV_NFE", g(c, 9) or "(vazio)", f"{k} (informada na tela)", nd)
+            _s(c, 9, k)
+            return d
+        return d
+
+    def _nota_cancelada(self, d, sit, mod, emit, oper, nd):
+        """COD_SIT 02/03 (cancelada), 04 (denegada) e 05 (inutilizada), pelo Guia Prático, C100, Exceção 1:
+        só REG, IND_OPER, IND_EMIT, COD_MOD, COD_SIT, SER, NUM_DOC e CHV_NFE, sem filhos; a 05 vai sem chave.
+        Desde 01/2023 as situações 04 e 05 foram descontinuadas (tabela 4.1.2): essas notas não se escrituram."""
+        c = d[0]
+        if sit in ("04", "05") and self.ini and self.ini >= date(2023, 1, 1):
+            achada = self._chave_do_xml(c) if mod in ("55", "65") else None
+            if achada:
+                self.pendente.append(dict(
+                    codigo="C100_SIT_DESCONTINUADA", registro="C100", campo="COD_SIT", valor=sit, nota=nd,
+                    motivo=f"A nota está como {'denegada' if sit == '04' else 'numeração inutilizada'}, mas os documentos "
+                           f"do SEFAZ importados têm a chave {achada} para este número: a nota existiu. Confira na "
+                           "consulta da SEFAZ e escriture com a situação certa (00 regular ou 02 cancelada) e com a chave."))
+                return d
+            self.mudou("C100_SIT_DESCONTINUADA", c, "nota",
+                       f"COD_SIT {sit} ({'denegada' if sit == '04' else 'numeração inutilizada'})",
+                       "excluída: desde 01/2023 não se escritura (Guia Prático, tabela 4.1.2)", nd)
+            return None
+        ch = "" if sit == "05" else g(c, 9)
+        original, ref = list(c), ref_nota(c)   # o participante do original acha a chave da nota de terceiro
+        if len(d) > 1 or any(g(c, n) for n in [4, 10, 11] + list(range(12, 30))) or (sit == "05" and g(c, 9)):
+            novo = ["C100", oper, emit, "", mod, sit, g(c, 7), nd, ch] + [""] * 20
+            if len(d) > 1 or any(g(c, n) for n in [4, 10, 11] + list(range(12, 30))):
+                self.mudou("C100_CANCELADA", novo, "campos", "preenchidos", "só os permitidos, sem itens", nd)
+            if sit == "05" and g(c, 9):
+                self.mudou("C100_INUTILIZADA_CHAVE", novo, "CHV_NFE", g(c, 9),
+                           "(vazio): numeração inutilizada não leva chave", nd)
+            c, d = novo, [novo]
+        if sit != "05" and mod in ("55", "65") and not chave_ok(ch):
+            nova = self._chave_do_xml(original)
+            if nova:
+                self.mudou("C100_CHAVE_DV", c, "CHV_NFE", ch or "(vazio)", nova + " (pelos documentos do SEFAZ)", nd)
+                _s(c, 9, nova)
+            else:
+                self.pendente.append(dict(
+                    codigo="C100_CHAVE_DV", registro="C100", campo="CHV_NFE", valor=ch, nota=nd, ref=ref,
+                    acoes=["chave", "inutilizada"],
+                    motivo="Nota cancelada: a chave continua obrigatória e tem de ser a da nota cancelada na SEFAZ "
+                           "(Guia Prático, C100, Exceção 1). Não apague a chave. O programa não achou a chave nos XMLs "
+                           "nem na planilha DF-e importados: consulte a nota na SEFAZ (ela aparece como cancelada) e "
+                           "corrija a chave no sistema, ou importe a planilha DF-e do mês com as canceladas e valide de "
+                           "novo. Se a nota não aparece na SEFAZ nem como cancelada, o número pode ter sido "
+                           "inutilizado: confira a inutilização na SEFAZ; número inutilizado não vai para o SPED desde "
+                           "01/2023."))
+        return d
+
     def _chave_do_xml(self, c) -> str | None:
+        """Chave da nota pelos documentos do SEFAZ já importados (XML e planilha DF-e, canceladas inclusive):
+        mesmo modelo, série e número, e emitente = a empresa (emissão própria) ou o CNPJ do participante (terceiros).
+        Só devolve a chave quando há uma única resposta e ela tem o dígito verificador certo."""
         if not self.con or self.emp is None:
             return None
+        sql = ("SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND modelo=? AND ltrim(numero,'0')=? "
+               "AND ltrim(coalesce(serie,''),'0')=? ")
+        par = [self.emp, g(c, 5), g(c, 8).lstrip("0"), g(c, 7).lstrip("0")]
+        if g(c, 3) == "0":
+            sql += "AND ind_emit='0'"
+        else:
+            doc = next((d for d, cod in getattr(self, "part_doc", {}).items() if cod == g(c, 4)), "") if g(c, 4) else ""
+            if len(doc) != 14:
+                return None
+            sql += "AND cnpj_emit=?"
+            par.append(doc)
         try:
-            r = self.con.execute(
-                "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND modelo=? AND ltrim(numero,'0')=? "
-                "AND ltrim(coalesce(serie,''),'0')=? AND ind_emit='0'",
-                (self.emp, g(c, 5), g(c, 8).lstrip("0"), g(c, 7).lstrip("0"))).fetchall()
+            r = self.con.execute(sql, par).fetchall()
         except Exception:
             return None
-        ch = {x["chave"] for x in r if x["chave"]}
+        ch = {x["chave"] for x in r if x["chave"] and chave_ok(x["chave"])}
         return next(iter(ch)) if len(ch) == 1 else None
 
     # ------------------------------------------------------------------ notas
     def _notas(self):
         z = self.L[0]
         fim = data(g(z, 5))
+        self.ini = data(g(z, 4))
         self.novos_0150 = []
         self.part_doc = {}
         self.part_cod = set()
@@ -283,25 +397,31 @@ class Corretor:
     def _nota(self, d: list[list[str]], fim) -> list[list[str]]:
         c = d[0]
         nd = g(c, 8)
+        ref = ref_nota(c)
+        if ref in self.escolhas and ref not in self.aplicadas:
+            self.aplicadas.add(ref)
+            d = self._escolha(d, self.escolhas[ref])
+            if d is None:
+                return None
+            c = d[0]
         sit, mod, emit, oper = g(c, 6), g(c, 5), g(c, 3), g(c, 2)
-        if sit in ("02", "03"):
-            if len(d) > 1 or any(g(c, n) for n in [4, 10, 11] + list(range(12, 30))):
-                novo = ["C100", oper, emit, "", mod, sit, g(c, 7), nd, g(c, 9)] + [""] * 20
-                self.mudou("C100_CANCELADA", novo, "campos", "preenchidos", "só os permitidos, sem itens", nd)
-                return [novo]
-            return d
         if sit in CANC:
-            return d
+            return self._nota_cancelada(d, sit, mod, emit, oper, nd)
         ch = g(c, 9)
         if mod in ("55", "65") and not chave_ok(ch):
-            nova = self._chave_do_xml(c) if emit == "0" else None
+            nova = self._chave_do_xml(c)
             if nova:
                 self.mudou("C100_CHAVE_DV", c, "CHV_NFE", ch or "(vazio)", nova, nd)
                 _s(c, 9, nova)
                 ch = nova
             else:
-                self.pendente.append(dict(codigo="C100_CHAVE_DV", registro="C100", campo="CHV_NFE", valor=ch, nota=nd,
-                                          motivo="Sem o XML da nota importado para trazer a chave certa."))
+                self.pendente.append(dict(
+                    codigo="C100_CHAVE_DV", registro="C100", campo="CHV_NFE", valor=ch, nota=nd, ref=ref,
+                    acoes=["chave", "cancelada", "inutilizada"],
+                    motivo="A chave de acesso está errada e o programa não achou a certa nos XMLs nem na planilha DF-e "
+                           "importados (procura pelo modelo, série, número e CNPJ do emitente). Importe o XML ou a "
+                           "planilha DF-e do mês e valide de novo, ou corrija a chave no sistema. Se a nota não aparece "
+                           "na consulta da SEFAZ, confira se ela foi cancelada ou se o número foi inutilizado."))
         if chave_ok(ch) and (ch[20:22] != mod or ch[22:25].lstrip("0") != g(c, 7).lstrip("0")
                              or ch[25:34].lstrip("0") != nd.lstrip("0")):
             antes = f"{mod}/{g(c, 7)}/{nd}"
@@ -786,13 +906,14 @@ class Corretor:
         self.L[:] = novo
 
 
-def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None = None) -> dict:
+def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None = None,
+                       escolhas: dict | None = None) -> dict:
     """Valida, corrige o que tem correção pela regra, grava o arquivo corrigido e valida de novo."""
     brutas, enc, nl = ler(path)
     L = campos(brutas)
     from .validador_sped import Validador, comparar
     antes = Validador([list(r) for r in L], brutas).executar()
-    c = Corretor(L, con, empresa_id)
+    c = Corretor(L, con, empresa_id, escolhas)
     for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
         n = len(c.log)
         c.executar()
