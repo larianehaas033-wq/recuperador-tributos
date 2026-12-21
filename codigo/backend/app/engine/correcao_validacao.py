@@ -1148,10 +1148,10 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
         w = wb.create_sheet(titulo[:31])
         aba(w, ["Gravidade", "Código", "Linha", "Registro", "Nota", "Campo", "Valor", "O que está errado"],
             [12, 22, 8, 9, 12, 20, 28, 70])
-        for o in res["ocorrencias"]:
+        for n, o in enumerate(res["ocorrencias"], 2):   # max_row percorre a planilha toda: 48 mil linhas = 3 minutos
             w.append([o["gravidade"], o["codigo"], o["linha"] or "", o["registro"], o["nota"], o["campo"], o["valor"],
                       o["mensagem"]])
-            w.cell(row=w.max_row, column=1).fill = vermelho if o["gravidade"] == "ERRO" else amarelo
+            w.cell(row=n, column=1).fill = vermelho if o["gravidade"] == "ERRO" else amarelo
         w.auto_filter.ref = w.dimensions
     w = wb.create_sheet("O que mudou")
     aba(w, ["Correção", "Registro", "Nota", "Campo", "Antes", "Depois"], [22, 9, 12, 26, 30, 40])

@@ -1043,7 +1043,7 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
     with db.tx() as con:
         emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
         r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None, escolhas)
-    progress("Gerando o relatório", 0.9)
+    progress("Arquivo corrigido gravado; gerando o relatório em Excel", 0.9)
     x = cv.gerar_excel(r, nome, pasta)
     out = cv.resumo_api(r, x, saida if corrigir else None)
     out["lote"] = destino.name

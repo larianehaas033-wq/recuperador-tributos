@@ -195,7 +195,7 @@ def gerar_excel(analise_id: int) -> Path:
                    c["chave"], _nota(c), c["cod_item"], c["descricao"], c["ncm"], c["cfop"], c["cst_escriturado"],
                    c["valor_recuperar"], c["confianca"], c["fundamento"], c["observacao"],
                    "Saída" if operacao(c["cfop"], c["tese"]) == "SAIDA" else "Entrada"])
-        ws.cell(row=ws.max_row, column=12).number_format = money
+        ws.cell(row=ws._current_row, column=12).number_format = money   # max_row é lento
     ws.auto_filter.ref = ws.dimensions
 
     # Malha fiscal (cruzamentos que o fisco faz com a escrituração do cliente)

@@ -57,13 +57,23 @@ export function Titulo({ children, sub, acoes }) {
   )
 }
 
+// Barra de progresso com relógio: tempo decorrido desde o início do trabalho e a etapa atual
 export function Progresso({ job }) {
+  const inicio = useRef(Date.now())
+  const [agora, setAgora] = useState(Date.now())
+  useEffect(() => {
+    inicio.current = Date.now()
+    const t = setInterval(() => setAgora(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
   if (!job) return null
+  const seg = Math.max(0, Math.floor((agora - inicio.current) / 1000))
+  const relogio = `${String(Math.floor(seg / 60)).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`
   return (
     <div className="card p-4">
-      <div className="mb-2 flex justify-between text-sm">
+      <div className="mb-2 flex justify-between gap-3 text-sm">
         <span className="font-medium">{job.etapa || 'Processando'}</span>
-        <span className="num text-muted">{Math.round((job.progresso || 0) * 100)}%</span>
+        <span className="num text-muted"><span title="tempo decorrido">⏱ {relogio}</span> · {Math.round((job.progresso || 0) * 100)}%</span>
       </div>
       <div className="h-1.5 overflow-hidden rounded bg-navy-100">
         <div className="h-full bg-gold transition-all" style={{ width: `${Math.max(4, (job.progresso || 0) * 100)}%` }} />

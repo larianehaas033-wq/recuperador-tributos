@@ -455,7 +455,7 @@ def gerar_excel(c: dict, linhas: list[dict]) -> Path:
                    l["creditos"], l["custo_liquido"], l["preco_sugerido"], l["cbs"], l["ibs"], l["preco_final"],
                    l["total_impostos"], l["carga"], l["lucro"], _cesta_txt(l), l["aviso"]])
         if l.get("cesta_nacional") or l.get("cesta_conferir") or l.get("cesta_sc"):
-            for cel in ws[ws.max_row]:
+            for cel in ws[ws._current_row]:   # max_row percorre a planilha toda (lento)
                 cel.fill = PatternFill("solid", fgColor="E8F5E9")
     for row in ws.iter_rows(min_row=5, min_col=11, max_col=21):
         for cel in row:
