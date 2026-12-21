@@ -155,7 +155,9 @@ def test_sugestao_por_item():
     assert sugerir(dict(outro, cst="100"), "SC", "PR", "2026-11-10")["aliq"] == 4.0
     farinha = dict(ncm="11010010", descricao="FARINHA DE TRIGO", cst="000", cfop="5102", vl_item=100, aliq=17)
     s = sugerir(farinha, "SC", "SC", "2026-11-10")
-    assert s["cst"] == "020" and s["icms"] == 9.92                   # carga de 7%
+    assert s["cst"] == "020" and s["icms"] == 7.0                    # carga de 7%
+    s = sugerir(farinha, "SC", "SC", "2026-11-10", contribuinte=True)
+    assert (s["aliq"], s["icms"]) == (12.0, 7.0)
 
 
 def test_aliquota_de_12_para_contribuinte_de_sc():
