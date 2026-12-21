@@ -44,5 +44,6 @@ tar -c --exclude=node_modules --exclude=frontend_dist --exclude=__pycache__ --ex
   --exclude=build/dist --exclude=build/cache --exclude=build/sitewin --exclude=build/py312 \
   backend frontend build docs | tar -x -C "$REPO/codigo/"
 # mantém só o pacote da versão atual e da anterior
-ls -1t "$REPO"/atualizacoes/sistema-*.zip | tail -n +3 | xargs -r rm -f
+# (pela versão do nome, não pela data do arquivo: num clone do GitHub todos têm a mesma data)
+ls -1 "$REPO"/atualizacoes/sistema-*.zip | sort -V -r | tail -n +3 | xargs -r rm -f
 echo "Publicado $VER  ($PKG, sha256 $SHA)"

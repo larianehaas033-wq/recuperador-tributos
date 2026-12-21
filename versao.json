@@ -1,13 +1,13 @@
 {
-  "versao": "2.1.5",
+  "versao": "2.1.6",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.5.zip",
-  "sha256": "b4d88ebe5e3db866c582c92d59c2116330cba721c92939d5da5afa037a14bb69",
+  "pacote": "atualizacoes/sistema-2.1.6.zip",
+  "sha256": "6b60b8a4278c211f6e0e10b139c8dc497f824a464d75cc92013a7c8c681140f6",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Comparar notas e importação: abre planilhas .xls do Domínio e de outros sistemas que gravam o índice das abas no lugar errado (erro \"Expected BOF record\").",
-    "Mensagens de erro de planilha .xls em português, com o que fazer.",
-    "Diferenças sempre SPED − SEFAZ (e A − B no Comparar notas), inclusive no ICMS do mês da conferência; o título de cada coluna mostra a conta."
+    "Novo menu Validar SPED: confere a EFD ICMS/IPI pelas regras do Guia Prático (as que fazem o PVA recusar ou advertir) e corrige sozinho o que tem correção certa: formatos, cadastros (0150/0190/0200/0400/0450), município do participante pelo IBGE e pelo XML, chave e participante pelo XML, nota cancelada, datas, CFOP de entrada pelo espelho, CST, C190 e totais da nota, apuração E110/E116 e contagens. O que depende de decisão fica na lista Corrigir no sistema, com o motivo.",
+    "Corrigir SPED pelo SEFAZ: o arquivo corrigido passa sozinho pelo Validar SPED antes de ser entregue; resultado na tela e no Excel _validacao.xlsx.",
+    "Advertências com correção única também são corrigidas (participante pelo CNPJ da chave, soma do VL_OPR igual ao VL_DOC)."
   ]
 }
