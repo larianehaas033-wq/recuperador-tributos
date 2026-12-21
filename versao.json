@@ -1,13 +1,13 @@
 {
-  "versao": "2.1.7",
+  "versao": "2.1.8",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.7.zip",
-  "sha256": "08833d1651a3c31f5cba28feb05cb527109d4713d1459a7185c4c7f90400bdb9",
+  "pacote": "atualizacoes/sistema-2.1.8.zip",
+  "sha256": "01ea7cfb256994ce5e6f1ac5ab915e23ca25b85a6562270206d7454abafbf7c1",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Cruzamento: cada linha da conferência dos totais (Saídas, Entradas, SEFAZ, SPED, Diferença, as linhas de explicação e o ICMS do mês) tem um balão de ajuda (i) que explica, em linguagem simples, o que o número quer dizer.",
-    "Validar SPED: CSOSN do fornecedor do Simples escriturado como CST na entrada (101, 103, 201, 203, 900) é corrigido para CST origem + 90; o crédito do Simples continua no ajuste C197.",
-    "Validar SPED: todo erro que sobra sem correção automática passa a aparecer em Corrigir no sistema, com o motivo."
+    "CNPJ alfanumérico (em vigor desde julho de 2026): a leitura do XML da NF-e, da planilha DF-e e do SPED mantém as letras do CNPJ e da chave de acesso, e o Validar SPED confere o dígito verificador pela regra nova.",
+    "Validar SPED: nota cancelada leva a chave da nota cancelada na SEFAZ, e numeração inutilizada segue o Guia Prático 3.2.5; a correção é escolhida na tela.",
+    "Validar SPED: CFOP trocado de UF (5.xxx com participante de outro estado ou 6.xxx com participante do mesmo estado; 1.xxx/2.xxx na entrada) é corrigido sozinho. O que mudou mostra o CFOP antigo e o novo; nota própria ganha o aviso de emitir CC-e; alíquota interestadual numa operação interna (ou o contrário) é alertada, porque a CC-e não corrige imposto. Venda a consumidor de outro estado sem IE e CFOP sem par ficam para conferir."
   ]
 }
