@@ -167,3 +167,14 @@ def test_aliquota_de_12_para_contribuinte_de_sc():
     assert sugerir(item, "SC", "SC", "2026-11-10", contribuinte=False) is None          # consumidor: 17% está certo
     cosm = dict(ncm="33051000", descricao="SHAMPOO", cst="000", cfop="5102", vl_item=100, aliq=12)
     assert sugerir(cosm, "SC", "SC", "2026-11-10", contribuinte=True)["aliq"] == 25.0   # 25% não cai para 12%
+
+
+def test_aliquotas_do_art_26_e_avisos_de_beneficio():
+    from app.engine.sugestao_icms import beneficios, classificar, sugerir
+    piso = dict(ncm="69072100", descricao="PISO CERAMICO", cst="000", cfop="5102", vl_item=100, aliq=17)
+    assert sugerir(piso, "SC", "SC", "2026-11-10", contribuinte=False)["aliq"] == 12.0   # art. 26, III, j
+    absorv = dict(ncm="96190000", descricao="ABSORVENTE", cst="000", cfop="5102", vl_item=10, aliq=17)
+    s = sugerir(absorv, "SC", "SC", "2026-11-10", contribuinte=False)
+    assert s and "Possível benefício" in s["conferir"]
+    assert beneficios("96190000", "2026-11-10") and classificar("96190000", "ABSORVENTE", "5102", "2026-11-10") == "beneficio"
+    assert classificar("07020000", "TOMATE", "5102", "2026-11-10") == "isento"

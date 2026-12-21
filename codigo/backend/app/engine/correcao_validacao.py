@@ -965,7 +965,8 @@ class Corretor:
                                  "para sem redução e confira com a contadora se o ICMS pago a maior pode ser recuperado.")
             return ("cesta", "Produtos da cesta básica de SC (RICMS/SC, Anexo 2, art. 11-A): a base devia ser reduzida "
                              f"para a carga de 7%. Base pela regra: {base_red}.", base_red)
-        nomes = {"st": "com ST", "isento": "isento", "cesta": "da cesta básica", "normal": "tributado sem redução"}
+        nomes = {"st": "com ST", "isento": "isento", "cesta": "da cesta básica", "normal": "tributado sem redução",
+                 "beneficio": "com possível benefício do Anexo 2"}
         return ("", "Produtos com tratamento diferente no mesmo grupo: " + ", ".join(
             sorted({nomes[x] for x in cls})) + ". Abra a nota e corrija item a item.")
 

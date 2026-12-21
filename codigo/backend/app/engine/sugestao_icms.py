@@ -25,7 +25,25 @@ UF_12 = {"PR", "RS", "SP", "RJ", "MG"}     # de SC para Sul e Sudeste (menos ES)
 ORIGEM_4 = {"1", "2", "3", "8"}            # importado (Resolução do Senado 13/2012): 4%
 CEST_SEM_ICMS = {"40", "41", "50", "60"}
 
+# RICMS/SC-01, art. 26, § 5º, V: energia elétrica, gasolina automotiva e álcool carburante ficam fora dos 12% do III, n
+FORA_12_CONTRIB = ("2716", "27101259", "2207")
 _BASE = None
+_BENEF = None
+
+
+def beneficios(ncm: str, data_iso: str | None, tipos=("Isenção", "Redução da base de cálculo")) -> list[dict]:
+    """Benefícios do RICMS/SC-01 Anexo 2 (Tabela 5.2 de cBenef da SEF) que citam o NCM do produto, vigentes na data.
+    Quase todos têm condição (fabricante, destinatário, regime especial): servem de aviso para conferir."""
+    global _BENEF
+    if _BENEF is None:
+        import json
+        from pathlib import Path
+        p = Path(__file__).resolve().parents[1] / "rules" / "beneficios_sc.json"
+        _BENEF = json.loads(p.read_text(encoding="utf-8"))["itens"] if p.exists() else []
+    ncm = "".join(ch for ch in str(ncm or "") if ch.isdigit())
+    d = data_iso or "9999-12-31"
+    return [b for b in _BENEF if b["tipo"] in tipos and ncm and any(ncm.startswith(x) for x in b["ncm_prefixos"])
+            and (not b.get("vigencia_ini") or b["vigencia_ini"] <= d) and (not b.get("vigencia_fim") or b["vigencia_fim"] >= d)]
 
 
 def _base():
@@ -72,7 +90,7 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         if entrada and cst2 == "00":
             return None                                   # na entrada, o destaque é o da nota do fornecedor
         atual = (cst[-2:], round(float(item.get("aliq") or 0), 2))
-        if atual == (cst2, round(aliq, 2)):
+        if atual == (cst2, round(aliq, 2)) and not any(x.startswith("Possível benefício") for x in conferir):
             return None
         if cst[-2:] == "40" and cst2 != "40":
             conferir.append(f"O item está como isento, mas o NCM {ncm} não é de hortifrutícola em estado natural: "
@@ -84,6 +102,8 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
     if cfop[0] == "7":
         return fim("41", 0.0, 0.0, "Exportação: não incidência (CST 41).")
     st = base.na_st(uf_emp, ncm, data_iso, desc)
+    if entrada and cst[-2:] in ("10", "30", "60", "70"):
+        return None                     # entrada com ST: o CST segue a nota do fornecedor (10 quando ele reteve)
     if st and interna:
         return fim("60", 0.0, 0.0, f"Produto com ST em SC ({st.get('segmento', '')}, CEST {st.get('cest', '')}): "
                                      "ICMS já retido, sem destaque próprio (CST 60). " + st.get("fundamento", ""))
@@ -92,7 +112,11 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         disp = "II" if oq == "ovos" else "LXXVI" if oq == "maçã/pera" else "I"
         conferir.append("Vale para o produto em estado natural (pode estar lavado, cortado, embalado ou resfriado); "
                         "não vale se for para industrialização.")
-        return fim("40", 0.0, 0.0, f"Isento: {oq} (RICMS/SC-01, Anexo 2, art. 2º, {disp}).")
+        cb = {"I": "SC810027", "II": "SC810028", "LXXVI": "SC810091"}[disp]
+        return fim("40", 0.0, 0.0, f"Isento: {oq} (RICMS/SC-01, Anexo 2, art. 2º, {disp}; cBenef {cb}).")
+    for b in beneficios(ncm, data_iso)[:2]:
+        conferir.append(f"Possível benefício: {b['tipo'].lower()} ({b['dispositivo']}, cBenef {b['cbenef']})"
+                        + (f", com condição: {', '.join(b['condicoes'])}" if b["condicoes"] else "") + ".")
     if entrada:
         return None
     if st and not interna:
@@ -108,10 +132,10 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
                 al = 12.0                                  # base reduzida sobre a alíquota de 12% (mesma carga de 7%)
             return fim("20", al, valor * float(cesta["carga"]) / al,
                        f"Cesta básica de SC ({cesta['item']}): base reduzida para carga de {cesta['carga']:g}% "
-                       f"({cesta['fundamento']}).")
+                       f"({cesta['fundamento']}; cBenef SC820030).")
         al, fund = _aliq_interna(base, uf_emp, ncm, desc)
         modal = float((base.icms_modal.get(uf_emp) or {}).get("aliquota", 17.0))
-        if al == modal and contribuinte and (data_iso or "9999") >= "2020-03-01":
+        if al == modal and contribuinte and (data_iso or "9999") >= "2020-03-01" and not ncm.startswith(FORA_12_CONTRIB):
             conferir.append("Fica 17% se o destinatário comprou para uso, consumo ou ativo, ou se o produto está no "
                             "§ 5º do art. 26 (têxteis, telhas, energia, combustíveis).")
             return fim("00", 12.0, valor, "Tributado: 12% na venda para contribuinte de SC (Lei 10.297/1996, art. 19, "
@@ -145,4 +169,6 @@ def classificar(ncm: str, descricao: str, cfop: str, data_iso: str | None, uf_em
         return "isento"
     if interna and cesta_sc(base, ncm, descricao, uf_emp):
         return "cesta"
+    if beneficios(ncm, data_iso):
+        return "beneficio"
     return "normal"
