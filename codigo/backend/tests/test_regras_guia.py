@@ -156,3 +156,12 @@ def test_sugestao_por_item():
     farinha = dict(ncm="11010010", descricao="FARINHA DE TRIGO", cst="000", cfop="5102", vl_item=100, aliq=17)
     s = sugerir(farinha, "SC", "SC", "2026-11-10")
     assert s["cst"] == "020" and s["icms"] == 9.92                   # carga de 7%
+
+
+def test_aliquota_de_12_para_contribuinte_de_sc():
+    from app.engine.sugestao_icms import sugerir
+    item = dict(ncm="16024900", descricao="PRESUNTO", cst="000", cfop="5102", vl_item=100, aliq=17)
+    assert sugerir(item, "SC", "SC", "2026-11-10", contribuinte=True)["aliq"] == 12.0
+    assert sugerir(item, "SC", "SC", "2026-11-10", contribuinte=False) is None          # consumidor: 17% está certo
+    cosm = dict(ncm="33051000", descricao="SHAMPOO", cst="000", cfop="5102", vl_item=100, aliq=12)
+    assert sugerir(cosm, "SC", "SC", "2026-11-10", contribuinte=True)["aliq"] == 25.0   # 25% não cai para 12%

@@ -124,9 +124,11 @@ def _com_sugestao(L, c, res: dict) -> dict:
     from .sugestao_icms import sugerir
     dt = data(g(c, 10))
     uf_emp, uf_part = g(L[0], 9), uf_participante(L, g(c, 4))
+    p150 = next((r for r in L if r[0] == "0150" and g(r, 2) == g(c, 4)), None) if g(c, 4) else None
+    contrib = False if g(c, 5) == "65" or (p150 is not None and not g(p150, 7)) else (True if p150 is not None else None)
     for x in res["itens"]:
         try:
-            x["sugestao"] = sugerir(x, uf_emp, uf_part, dt.isoformat() if dt else None)
+            x["sugestao"] = sugerir(x, uf_emp, uf_part, dt.isoformat() if dt else None, contribuinte=contrib)
         except Exception:                                    # sugestão nunca impede abrir a nota
             x["sugestao"] = None
     return res

@@ -43,7 +43,8 @@ def _aliq_interna(base, uf: str, ncm: str, desc: str) -> tuple[float, str]:
     return float(al), fund
 
 
-def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, base=None) -> dict | None:
+def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, base=None,
+            contribuinte: bool | None = None) -> dict | None:
     """Sugestão para um item: dict(cst, aliq, bc, icms, motivo, conferir) ou None quando o item já está como a
     regra pede (ou não há regra para ele)."""
     base = base or _base()
@@ -108,7 +109,16 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
                        f"Cesta básica de SC ({cesta['item']}): base reduzida para carga de {cesta['carga']:g}% "
                        f"({cesta['fundamento']}).")
         al, fund = _aliq_interna(base, uf_emp, ncm, desc)
-        return fim("00", al, valor, f"Tributado: alíquota interna de {al:g}% ({fund}).")
+        modal = float((base.icms_modal.get(uf_emp) or {}).get("aliquota", 17.0))
+        if al == modal and contribuinte and (data_iso or "9999") >= "2020-03-01":
+            conferir.append("Fica 17% se o destinatário comprou para uso, consumo ou ativo, ou se o produto está no "
+                            "§ 5º do art. 26 (têxteis, telhas, energia, combustíveis).")
+            return fim("00", 12.0, valor, "Tributado: 12% na venda para contribuinte de SC (Lei 10.297/1996, art. 19, "
+                                         "III, n; RICMS/SC-01, art. 26, III, n, desde 01/03/2020).")
+        if al == modal and contribuinte is None:
+            conferir.append("Destinatário contribuinte de SC (com IE) que compra para revenda ou industrialização: 12%.")
+        motivo = "venda a consumidor final ou não contribuinte" if contribuinte is False and al == modal else fund
+        return fim("00", al, valor, f"Tributado: alíquota interna de {al:g}% ({motivo}).")
     if origem in ORIGEM_4:
         al, why = 4.0, "produto importado (Resolução do Senado 13/2012)"
     elif (uf_part or "") in UF_12:
