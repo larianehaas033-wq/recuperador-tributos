@@ -1,14 +1,13 @@
 {
-  "versao": "2.1.12",
+  "versao": "2.1.13",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.12.zip",
-  "sha256": "c0efb1a0c8ec1641c6fc17724915812e60dc31224abe8c2b6ea6d5ee3ff49c52",
+  "pacote": "atualizacoes/sistema-2.1.13.zip",
+  "sha256": "78b447d3a31518e5489b42a11b54d4c0fc4a95fdd007f43291c2ef60f23e958c",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.17.7",
+  "versao_regras": "2026.12.21.3",
   "notas": [
-    "Regras do Guia Prático 3.2.5 dentro do programa: leiaute campo a campo, filhos por modelo, tabela CEST do PVA e código de receita de SC (9 dígitos)",
-    "NF-e própria sem C170 (Exceção 2); aviso de alíquota zero",
-    "Abrir a nota e corrigir item a item (CST, CFOP, base, alíquota, ICMS); NF-e própria usa os itens do XML",
-    "Quadro da apuração do ICMS: débitos, créditos, ICMS a recolher e guias, antes e depois"
+    "Sugestão de CST e alíquota por item na tela da nota, com motivo e cBenef (ST, isentos, cesta básica, alíquotas de SC)",
+    "CST 20 sem redução corrigido sozinho quando nenhum produto tem redução (com Desfazer); cesta básica e reduções ficam na tela com a base pela regra",
+    "Regras de ICMS de SC: art. 26 (12% para contribuinte e por NCM), Anexo 1 (25% e 12%), Anexo 2 (581 cBenef, reduções de informática e de ferros e aços)"
   ]
 }
