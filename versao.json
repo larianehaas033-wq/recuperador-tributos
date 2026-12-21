@@ -1,14 +1,13 @@
 {
-  "versao": "2.1.4",
+  "versao": "2.1.5",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.4.zip",
-  "sha256": "2eead678221380f9e19e64b68f57bbedbb78e354fbff7fc9366c209fc9527bc7",
+  "pacote": "atualizacoes/sistema-2.1.5.zip",
+  "sha256": "b4d88ebe5e3db866c582c92d59c2116330cba721c92939d5da5afa037a14bb69",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Cruzamento: quadro Arquivos deste cruzamento (cliente, CNPJ, mês e datas de cada arquivo) e só notas do SEFAZ do mesmo CNPJ do SPED",
-    "NFC-e no cruzamento, na conferência dos totais e no Corrigir SPED, por XML ou planilha de itens do estado",
-    "Corrigir SPED: crédito de ICMS igual ao destacado na nota (fora uso e consumo, ativo e ST); nota do fornecedor com a empresa como remetente lançada como saída",
-    "Comparar notas: entre duas listas (planilhas, SEFAZ, SPED ou XMLs), o que está numa e falta na outra, com número, valor, fornecedor e data"
+    "Comparar notas e importação: abre planilhas .xls do Domínio e de outros sistemas que gravam o índice das abas no lugar errado (erro \"Expected BOF record\").",
+    "Mensagens de erro de planilha .xls em português, com o que fazer.",
+    "Diferenças sempre SPED − SEFAZ (e A − B no Comparar notas), inclusive no ICMS do mês da conferência; o título de cada coluna mostra a conta."
   ]
 }
