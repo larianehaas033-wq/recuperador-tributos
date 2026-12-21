@@ -1,14 +1,13 @@
 {
-  "versao": "2.1.1",
+  "versao": "2.1.2",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.1.zip",
-  "sha256": "aa0064f87bebd6badda7aa5747ca04f27eee6129faab13c50222b956759ffde1",
+  "pacote": "atualizacoes/sistema-2.1.2.zip",
+  "sha256": "4632b73b510ff88bedabbab8ac6fc88127f0ed8f9bde6768b9bb6e9b9f354370",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Cruzamento SPED x SEFAZ: EFD ICMS/IPI e EFD-Contribuições contra os XMLs ou a planilha do DF-e, nota a nota e produto a produto (botão na tela da empresa)",
-    "Corrigir SPED pelo SEFAZ: gera a EFD ICMS/IPI com notas e itens iguais aos XMLs, sem assinatura, para importar no sistema contábil, e o relatório do que mudou",
-    "Importe de novo a EFD ICMS/IPI e a planilha do DF-e já importadas: o programa guarda a cópia do SPED e corrige o total das notas da planilha",
-    "Corrigido: botão Abrir cadastro em Excel"
+    "Conferência dos totais do mês: EFD ICMS/IPI x SEFAZ nas saídas e nas entradas (notas, valor, base, ICMS e ICMS-ST), com a diferença das entradas explicada nota a nota",
+    "ICMS do mês: débitos e créditos do SPED x o que o SEFAZ espera pelos documentos, e o ICMS a recolher esperado",
+    "Excel do cruzamento com as abas Totais do mês e Notas da diferença"
   ]
 }
