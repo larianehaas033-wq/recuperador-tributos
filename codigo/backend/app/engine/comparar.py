@@ -16,7 +16,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from ..parsers.sped_common import only_digits
+from ..parsers.sped_common import only_alnum, only_chave, only_cnpj, only_digits
 
 TOL = 0.05
 
@@ -133,10 +133,10 @@ def _de_planilha(path: Path) -> list[dict]:
     g = lambda r, k: r[mapa[k]] if k in mapa and mapa[k] < len(r) else None  # noqa: E731
     notas: dict[tuple, dict] = {}
     for ordem, r in enumerate(linhas[ini:]):
-        chave = only_digits(str(g(r, "chave") or ""))
+        chave = only_chave(str(g(r, "chave") or ""))
         chave = chave if len(chave) == 44 else ""
         n = _completar(dict(chave=chave, numero=_num(g(r, "numero")), serie=_num(g(r, "serie")),
-                            cnpj=only_digits(str(g(r, "cnpj") or "")), nome=str(g(r, "nome") or "").strip(),
+                            cnpj=only_cnpj(str(g(r, "cnpj") or "")), nome=str(g(r, "nome") or "").strip(),
                             data=_data(g(r, "data")), valor=_valor(g(r, "valor")),
                             cancelada=any(x in _n(g(r, "situacao")) for x in ("cancel", "deneg", "inutil"))))
         if not n["numero"] and not n["chave"]:
@@ -176,7 +176,7 @@ def _de_sped(path: Path) -> list[dict]:
     from ..parsers.sped_common import iter_registros
     for f in iter_registros(path):
         if len(f) > 5 and f[1] == "0150":
-            nomes[only_digits(f[5]) or only_digits(f[6] if len(f) > 6 else "")] = f[3]
+            nomes[only_cnpj(f[5]) or only_digits(f[6] if len(f) > 6 else "")] = f[3]
         elif len(f) > 1 and f[1] in ("C001", "C100"):
             break
     out = []
@@ -247,7 +247,7 @@ def comparar(a: list[dict], b: list[dict], filtro_cnpj: str = "", de: str | None
     """Casa as notas dos dois lados. Filtros opcionais: CNPJ (emitente/participante) e período de emissão."""
     avisos = []
     if filtro_cnpj:
-        f = only_digits(filtro_cnpj)
+        f = only_alnum(filtro_cnpj)  # prefixo (raiz ou CNPJ inteiro), com as letras do CNPJ alfanumérico
         a = [n for n in a if (n.get("cnpj") or "").startswith(f)]
         b = [n for n in b if (n.get("cnpj") or "").startswith(f)]
     if de or ate:

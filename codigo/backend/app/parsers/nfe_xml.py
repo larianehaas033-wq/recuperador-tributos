@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from typing import Iterator
 
-from .sped_common import only_digits
+from .sped_common import only_chave, only_cnpj, only_digits
 
 
 def _strip_ns(root: ET.Element) -> ET.Element:
@@ -59,17 +59,17 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
             ret = root.find(".//retEvento/infEvento")
             status = _t(ret, "cStat") if ret is not None else "135"
             if status in ("135", "136", "155", ""):
-                return {"tipo": "CANCELAMENTO", "chave": only_digits(_t(inf, "chNFe"))}
+                return {"tipo": "CANCELAMENTO", "chave": only_chave(_t(inf, "chNFe"))}
         return None
 
     inf = root.find(".//infNFe")
     if inf is None:
         return None
-    chave = only_digits(inf.get("Id", ""))
+    chave = only_chave(inf.get("Id", ""))
     prot = root.find(".//protNFe/infProt")
     cstat = _t(prot, "cStat") if prot is not None else ""
     if prot is not None and _t(prot, "chNFe"):
-        chave = only_digits(_t(prot, "chNFe"))
+        chave = only_chave(_t(prot, "chNFe"))
 
     ide = inf.find("ide")
     emit = inf.find("emit")
@@ -82,7 +82,7 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
         if el is None:
             return None
         e = el.find(ender)
-        return dict(cnpj=only_digits(_t(el, "CNPJ") or _t(el, "CPF")), nome=_t(el, "xNome"), ie=_t(el, "IE"),
+        return dict(cnpj=only_cnpj(_t(el, "CNPJ") or _t(el, "CPF")), nome=_t(el, "xNome"), ie=_t(el, "IE"),
                     cod_mun=_t(e, "cMun"), uf=_t(e, "UF"), endereco=_t(e, "xLgr"), numero=_t(e, "nro"),
                     complemento=_t(e, "xCpl"), bairro=_t(e, "xBairro"))
     ind_pag = _t(inf, "pag/detPag/indPag") or _t(ide, "indPag")  # NF-e 4.0: detPag/indPag; 3.10: ide/indPag
@@ -98,12 +98,12 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
         periodo=data[:7] if data else None,
         tp_nf=_t(ide, "tpNF"),               # 0 entrada, 1 saída (do ponto de vista do emitente)
         fin_nfe=_t(ide, "finNFe"),          # 1 normal, 2 complementar, 3 ajuste, 4 devolução
-        chave_ref=next((only_digits(r.text or "") for r in ide.findall("NFref/refNFe")) if ide is not None else iter(()), None),
-        cnpj_emit=only_digits(_t(emit, "CNPJ") or _t(emit, "CPF")),
+        chave_ref=next((only_chave(r.text or "") for r in ide.findall("NFref/refNFe")) if ide is not None else iter(()), None),
+        cnpj_emit=only_cnpj(_t(emit, "CNPJ") or _t(emit, "CPF")),
         nome_emit=_t(emit, "xNome"),
         uf_emit=_t(emit, "enderEmit/UF"),
         crt_emit=_t(emit, "CRT"),           # 1 ou 4: Simples Nacional
-        cnpj_dest=only_digits(_t(dest, "CNPJ") or _t(dest, "CPF")),
+        cnpj_dest=only_cnpj(_t(dest, "CNPJ") or _t(dest, "CPF")),
         dest_cpf=bool(_t(dest, "CPF")),
         nome_dest=_t(dest, "xNome"),
         uf_dest=_t(dest, "enderDest/UF"),

@@ -65,6 +65,56 @@ def only_digits(v: str | None) -> str:
     return re.sub(r"\D", "", v or "")
 
 
+# CNPJ alfanumérico (IN RFB 2.229/2024; NT Conjunta 2025.001, produção desde 06/07/2026):
+# 12 posições [A-Z0-9] + 2 dígitos verificadores numéricos. Chave de acesso: 6 dígitos (cUF, AAMM),
+# o CNPJ do emitente com letras e 26 dígitos. No cálculo do DV, cada caractere vale ASCII - 48 (A = 17).
+_CNPJ_ALFA = re.compile(r"[0-9A-Z]{12}\d{2}")
+_CHAVE_ALFA = re.compile(r"\d{6}[0-9A-Z]{12}\d{26}")
+
+
+def only_alnum(v: str | None) -> str:
+    return re.sub(r"[^0-9A-Z]", "", (v or "").upper())
+
+
+def only_cnpj(v: str | None) -> str:
+    """CNPJ (ou CPF) limpo, mantendo as letras do CNPJ alfanumérico. Fora desse formato, só os dígitos."""
+    s = only_alnum(v)
+    return s if _CNPJ_ALFA.fullmatch(s) else only_digits(v)
+
+
+def only_chave(v: str | None) -> str:
+    """Chave de acesso limpa (aceita o Id "NFe..." e o CNPJ alfanumérico). Fora desse formato, só os dígitos."""
+    s = re.sub(r"^(NFE|NFCE|CTE|MDFE)", "", only_alnum(v))
+    return s if _CHAVE_ALFA.fullmatch(s) else only_digits(v)
+
+
+def _dv_mod11(base: str, pesos: list[int]) -> int:
+    resto = sum((ord(c) - 48) * p for c, p in zip(base, pesos)) % 11
+    return 0 if resto < 2 else 11 - resto
+
+
+def cnpj_valido(c: str | None) -> bool:
+    """Dígitos verificadores do CNPJ, numérico ou alfanumérico (mesmo módulo 11, caractere = ASCII - 48)."""
+    c = c or ""
+    if not _CNPJ_ALFA.fullmatch(c) or len(set(c)) == 1:
+        return False
+    for n in (12, 13):
+        pesos = list(range(n - 7, 1, -1)) + list(range(9, 1, -1))
+        if int(c[n]) != _dv_mod11(c[:n], pesos):
+            return False
+    return True
+
+
+def chave_valida(ch: str | None) -> bool:
+    """Chave de acesso de 44 posições e DV (módulo 11, pesos 2 a 9 da direita; caractere = ASCII - 48)."""
+    ch = ch or ""
+    if not _CHAVE_ALFA.fullmatch(ch):
+        return False
+    s = sum((ord(c) - 48) * (2 + i % 8) for i, c in enumerate(reversed(ch[:43])))
+    dv = 11 - s % 11
+    return int(ch[43]) == (0 if dv >= 10 else dv)
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
