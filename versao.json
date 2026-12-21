@@ -1,13 +1,13 @@
 {
-  "versao": "2.1.6",
+  "versao": "2.1.7",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.6.zip",
-  "sha256": "6b60b8a4278c211f6e0e10b139c8dc497f824a464d75cc92013a7c8c681140f6",
+  "pacote": "atualizacoes/sistema-2.1.7.zip",
+  "sha256": "08833d1651a3c31f5cba28feb05cb527109d4713d1459a7185c4c7f90400bdb9",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Novo menu Validar SPED: confere a EFD ICMS/IPI pelas regras do Guia Prático (as que fazem o PVA recusar ou advertir) e corrige sozinho o que tem correção certa: formatos, cadastros (0150/0190/0200/0400/0450), município do participante pelo IBGE e pelo XML, chave e participante pelo XML, nota cancelada, datas, CFOP de entrada pelo espelho, CST, C190 e totais da nota, apuração E110/E116 e contagens. O que depende de decisão fica na lista Corrigir no sistema, com o motivo.",
-    "Corrigir SPED pelo SEFAZ: o arquivo corrigido passa sozinho pelo Validar SPED antes de ser entregue; resultado na tela e no Excel _validacao.xlsx.",
-    "Advertências com correção única também são corrigidas (participante pelo CNPJ da chave, soma do VL_OPR igual ao VL_DOC)."
+    "Cruzamento: cada linha da conferência dos totais (Saídas, Entradas, SEFAZ, SPED, Diferença, as linhas de explicação e o ICMS do mês) tem um balão de ajuda (i) que explica, em linguagem simples, o que o número quer dizer.",
+    "Validar SPED: CSOSN do fornecedor do Simples escriturado como CST na entrada (101, 103, 201, 203, 900) é corrigido para CST origem + 90; o crédito do Simples continua no ajuste C197.",
+    "Validar SPED: todo erro que sobra sem correção automática passa a aparecer em Corrigir no sistema, com o motivo."
   ]
 }
