@@ -88,7 +88,10 @@ export default function Importar({ ir, remoto }) {
               <div className="font-semibold text-navy">Resultado da importação</div>
               <div className="flex gap-2">
                 {empresas.map((id) => (
-                  <button key={id} className="btn-gold" onClick={() => ir('empresa', id)}>Ver empresa e analisar</button>
+                  <React.Fragment key={id}>
+                    <button className="btn-primary" onClick={() => ir('cruzamento', id)}>Cruzamento SPED x SEFAZ</button>
+                    <button className="btn-gold" onClick={() => ir('empresa', id)}>Ver empresa e analisar</button>
+                  </React.Fragment>
                 ))}
               </div>
             </div>

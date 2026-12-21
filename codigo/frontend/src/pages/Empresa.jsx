@@ -83,6 +83,7 @@ export default function Empresa({ id, ir }) {
             </select>
           </label>
           <button className="btn-ghost" onClick={() => ir('importar')}><Icon name="importar" />Importar mais</button>
+          <button className="btn-primary" onClick={() => ir('cruzamento', id)}><Icon name="busca" />Cruzamento SPED x SEFAZ</button>
           <button className="btn-gold" disabled={!!job} onClick={analisar}><Icon name="play" />Analisar agora</button>
         </>}>
         {e.nome}

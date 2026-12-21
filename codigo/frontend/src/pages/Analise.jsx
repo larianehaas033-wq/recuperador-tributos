@@ -224,7 +224,7 @@ function RevisaoNcm({ id, ncms, teses, onMudou }) {
   )
 }
 
-function ArquivoGerado({ arquivo }) {
+export function ArquivoGerado({ arquivo }) {
   if (arquivo.erro) return <Aviso tipo="erro">Não foi possível gerar o arquivo: {arquivo.erro}</Aviso>
   if (arquivo.remoto) return <Aviso tipo="ok"><b>{arquivo.nome}</b> foi baixado para a sua pasta <b>Downloads</b>.</Aviso>
   return (
@@ -243,7 +243,7 @@ function Cadastro({ empresaId }) {
   const [gerando, setGerando] = useState(false)
   const [arquivo, setArquivo] = useState(null)
   useEffect(() => { setD(null); api.get(`/api/empresas/${empresaId}/cadastro`).then(setD) }, [empresaId])
-  const baixar = async () => {
+  const gerarExcel = async () => {
     setGerando(true); setArquivo(null)
     try { const r = await api.post(`/api/empresas/${empresaId}/cadastro/abrir`); baixar(r); setArquivo(r) }
     catch (err) { setArquivo({ erro: err.message }) }
@@ -271,7 +271,7 @@ function Cadastro({ empresaId }) {
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-navy" checked={so} onChange={(e) => { setSo(e.target.checked); setPag(1) }} />Só produtos com divergência</label>
           <input className="input max-w-xs" placeholder="Buscar código, descrição ou NCM" value={busca} onChange={(e) => { setBusca(e.target.value); setPag(1) }} />
-          <button className="btn-primary ml-auto" disabled={gerando} onClick={baixar}><Icon name="excel" />{gerando ? 'Gerando...' : 'Abrir cadastro em Excel'}</button>
+          <button className="btn-primary ml-auto" disabled={gerando} onClick={gerarExcel}><Icon name="excel" />{gerando ? 'Gerando...' : 'Abrir cadastro em Excel'}</button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full whitespace-nowrap">

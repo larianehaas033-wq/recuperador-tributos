@@ -58,8 +58,13 @@ def atualizar_regime(con, empresa_id: int) -> None:
 
 
 def _upsert_empresa(con, cnpj: str, nome: str, uf: str, regime: str | None, ind_ativ: str | None) -> int:
-    row = con.execute("SELECT id, regime, ind_ativ FROM empresas WHERE raiz_cnpj = ?", (cnpj[:8],)).fetchone()
+    row = con.execute("SELECT id, nome, uf, regime, ind_ativ FROM empresas WHERE raiz_cnpj = ?", (cnpj[:8],)).fetchone()
     if row:
+        # empresa criada pela planilha do DF-e (sem razão social) ganha o nome e a UF do SPED
+        if nome and not nome.startswith("Empresa ") and (not row["nome"] or row["nome"].startswith("Empresa ")):
+            con.execute("UPDATE empresas SET nome = ? WHERE id = ?", (nome, row["id"]))
+        if uf and not row["uf"]:
+            con.execute("UPDATE empresas SET uf = ? WHERE id = ?", (uf, row["id"]))
         if regime and not row["regime"]:
             con.execute("UPDATE empresas SET regime = ? WHERE id = ?", (regime, row["id"]))
         if ind_ativ and not row["ind_ativ"]:
@@ -350,6 +355,14 @@ def importar(paths: list[Path], progress: Progress | None = None) -> list[dict]:
             planilhas.append(p)
         else:
             sped.append(p)
+    total = len(sped) + (1 if xml else 0)
+    for i, p in enumerate(sorted(sped)):
+        if progress:
+            progress(f"Importando {p.name}", i / max(total, 1))
+        try:
+            resultados.append(importar_sped(p, progress=None))
+        except Exception as e:  # um arquivo ruim não derruba o lote
+            resultados.append({"arquivo": p.name, "status": "ERRO", "motivo": str(e)})
     for p in planilhas:
         if eh_planilha_dfe(p):
             try:
@@ -364,14 +377,6 @@ def importar(paths: list[Path], progress: Progress | None = None) -> list[dict]:
         else:
             resultados.append({"arquivo": p.name, "status": "IGNORADO",
                                "motivo": "Planilha não reconhecida (aceita a planilha de itens das NF-e do DF-e/SAT)."})
-    total = len(sped) + (1 if xml else 0)
-    for i, p in enumerate(sorted(sped)):
-        if progress:
-            progress(f"Importando {p.name}", i / max(total, 1))
-        try:
-            resultados.append(importar_sped(p, progress=None))
-        except Exception as e:  # um arquivo ruim não derruba o lote
-            resultados.append({"arquivo": p.name, "status": "ERRO", "motivo": str(e)})
     if xml:
         if progress:
             progress("Importando XMLs", len(sped) / max(total, 1))

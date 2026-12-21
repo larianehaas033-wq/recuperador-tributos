@@ -276,3 +276,14 @@ def test_sem_sefaz_avisa_o_que_falta():
         cur = con.execute("INSERT INTO empresas (cnpj, raiz_cnpj, nome) VALUES ('74989000000190','74989000','X')")
         r = cz.cruzar(con, cur.lastrowid)
     assert r["inconsistencias"] == [] and "Importe" in r["avisos"][0]
+
+
+def test_empresa_criada_pela_planilha_ganha_nome_do_sped():
+    from app.importador import _upsert_empresa
+    with db.tx() as con:
+        eid = _upsert_empresa(con, "74979000000155", "Empresa 74979000000155", "", None, None)
+        assert _upsert_empresa(con, "74979000000155", "MERCADO EXEMPLO LTDA", "SC", None, None) == eid
+        e = con.execute("SELECT nome, uf FROM empresas WHERE id=?", (eid,)).fetchone()
+        assert (e["nome"], e["uf"]) == ("MERCADO EXEMPLO LTDA", "SC")
+        _upsert_empresa(con, "74979000000155", "OUTRO NOME", "PR", None, None)   # nome real não é trocado
+        assert con.execute("SELECT nome FROM empresas WHERE id=?", (eid,)).fetchone()["nome"] == "MERCADO EXEMPLO LTDA"

@@ -370,6 +370,10 @@ def gerar_excel_cadastro(empresa_id: int) -> Path:
     return out
 
 
+def _data_br(d: str | None) -> str:
+    return f"{d[8:10]}/{d[5:7]}/{d[:4]}" if d and len(d) >= 10 else (d or "")
+
+
 def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
     """Cruzamento SPED x SEFAZ: aba Resumo (por tipo de inconsistência) e aba Inconsistências (nota a nota)."""
     from ..engine import cruzamento as cz
@@ -400,7 +404,7 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
                f"(XML/DF-e): {res.get('notas_sefaz', 0)} · conferidas nas duas: {res.get('notas_conferidas', 0)} · "
                f"itens conferidos: {res.get('itens_conferidos', 0)}"])
     if res.get("cobertura_ini"):
-        ws.append([f"Notas do SEFAZ emitidas de {res['cobertura_ini']} a {res['cobertura_fim']}."])
+        ws.append([f"Notas do SEFAZ emitidas de {_data_br(res['cobertura_ini'])} a {_data_br(res['cobertura_fim'])}."])
     for a in r["avisos"]:
         ws.append([a])
     ws.append([])
@@ -423,7 +427,7 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
               [10, 46, 15, 11, 11, 11, 11, 17, 7, 40, 16, 16, 16, 12, 45, 55, 55, 47])
     for a in r["inconsistencias"]:
         ws.append([nome_g[a["gravidade"]], a["titulo"], a["escrituracao"], a["operacao"],
-                   f"{a['periodo'][5:]}/{a['periodo'][:4]}" if a["periodo"] else "", a["data"], a["numero"],
+                   f"{a['periodo'][5:]}/{a['periodo'][:4]}" if a["periodo"] else "", _data_br(a["data"]), a["numero"],
                    _cnpj(a["participante"]), a["num_item"], a["produto"], a["campo"], a["sped"], a["sefaz"],
                    a["diferenca"], a["detalhe"], a["corrigir"], a["fundamento"], a["chave"]])
         ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color=cor[a["gravidade"]])
