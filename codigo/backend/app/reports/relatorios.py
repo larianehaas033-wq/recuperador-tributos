@@ -422,7 +422,7 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
 
     ws = wb.create_sheet("Inconsistências")
     cabecalho(ws, ["Gravidade", "Inconsistência", "Escrituração", "Entrada/Saída", "Competência", "Data", "Nº da nota",
-                   "Participante", "Item", "Produto", "Campo", "No SPED", "No SEFAZ", "Diferença", "Detalhe",
+                   "Participante", "Item", "Produto", "Campo", "No SPED", "No SEFAZ", "Diferença (SPED - SEFAZ)", "Detalhe",
                    "Como corrigir", "Fundamento", "Chave de acesso"],
               [10, 46, 15, 11, 11, 11, 11, 17, 7, 40, 16, 16, 16, 12, 45, 55, 55, 47])
     for a in r["inconsistencias"]:
@@ -491,7 +491,7 @@ def _abas_totais(wb, empresa_id: int, periodo: str | None, cabecalho) -> None:
                                    _cnpj(n["participante"] or ""), n["vl"], n["icms"], n["st"], n["detalhe"], n["chave"]])
         a = c["apuracao"]
         ws.append([])
-        ws.append(["ICMS do mês", "No SPED", "Esperado pelo SEFAZ", "Diferença"])
+        ws.append(["ICMS do mês", "No SPED", "Esperado pelo SEFAZ", "Diferença (SPED - SEFAZ)"])
         for i in range(1, 5):
             ws.cell(row=ws.max_row, column=i).font = Font(bold=True)
         sp, sf = a["sped"], a["sefaz"]
@@ -499,7 +499,7 @@ def _abas_totais(wb, empresa_id: int, periodo: str | None, cabecalho) -> None:
                             ("Créditos (documentos)", sp["creditos_documentos"], sf["creditos"]),
                             ("ICMS a recolher (E110)", sp["recolher"], sf.get("recolher")),
                             ("Saldo credor a transportar (E110)", sp["saldo_credor"], sf.get("saldo_credor"))):
-            ws.append([rot, v1, v2, round((v2 or 0) - (v1 or 0), 2) if v1 is not None and v2 is not None else None])
+            ws.append([rot, v1, v2, round((v1 or 0) - (v2 or 0), 2) if v1 is not None and v2 is not None else None])
             for i in range(2, 5):
                 ws.cell(row=ws.max_row, column=i).number_format = '#,##0.00'
         ws.append([f"Crédito lançado acima do destacado: {_brl(a['credito_acima_destacado'])}. Débito de saídas "

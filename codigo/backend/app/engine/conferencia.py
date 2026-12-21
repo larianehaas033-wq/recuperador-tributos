@@ -245,7 +245,7 @@ def _apuracao(con, empresa_id, periodo, sped, xml_por_chave):
             - (cred_sefaz - cred_sped)
         out["sefaz"]["recolher"] = round(max(saldo, 0.0), 2)
         out["sefaz"]["saldo_credor"] = round(max(-saldo, 0.0), 2)
-        out["diferenca_recolher"] = round(out["sefaz"]["recolher"] - (e["valor_recolher"] or 0.0), 2)
+        out["diferenca_recolher"] = round((e["valor_recolher"] or 0.0) - out["sefaz"]["recolher"], 2)  # SPED − SEFAZ
     return out
 
 

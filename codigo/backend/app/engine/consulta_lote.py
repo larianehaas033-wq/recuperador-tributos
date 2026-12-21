@@ -179,6 +179,53 @@ def _html_planilha(texto: str) -> list[list]:
     return _escolher_aba([a for a in p.abas if a])
 
 
+def abrir_xls(path: Path):
+    """Abre .xls do Excel 97-2003. Alguns sistemas (ex.: relatórios do Domínio) gravam o índice das abas
+    (BOUNDSHEET) apontando para o lugar errado; o Excel ignora, a leitura falha com "Expected BOF record".
+    Nesse caso as abas são achadas pelo próprio conteúdo (registro BOF de planilha) e o índice é corrigido só
+    na memória; o arquivo não é alterado."""
+    import io
+    import struct
+
+    from .._vendor import xlrd
+    from .._vendor.xlrd import compdoc
+    nulo = io.StringIO()
+    ruim = ValueError(f"{path.name}: o arquivo .xls está danificado ou não é do Excel. Abra no Excel, use Salvar como > "
+                      "Pasta de Trabalho do Excel (.xlsx) e importe de novo.")
+    try:
+        return xlrd.open_workbook(str(path), logfile=nulo)
+    except xlrd.XLRDError as e:
+        if "BOF" not in str(e):
+            raise ruim from None
+    except Exception:
+        raise ruim from None
+    try:
+        return _abrir_xls_consertando(path, xlrd, compdoc, nulo, struct)
+    except ValueError:
+        raise
+    except Exception:
+        raise ruim from None
+
+
+def _abrir_xls_consertando(path, xlrd, compdoc, nulo, struct):
+    cd = compdoc.CompDoc(path.read_bytes(), logfile=nulo)
+    d = bytearray(cd.get_named_stream("Workbook") or cd.get_named_stream("Book") or b"")
+    pos, bofs, abas = 0, [], []
+    while pos + 4 <= len(d):
+        rid, ln = struct.unpack_from("<HH", d, pos)
+        if rid == 0x0809 and pos and pos + 6 <= len(d) and struct.unpack_from("<H", d, pos + 6)[0] in (0x10, 0x20, 0x40):
+            bofs.append(pos)
+        elif rid == 0x0085:
+            abas.append(pos)
+        pos += 4 + ln
+    if not abas or len(bofs) < len(abas):
+        raise ValueError(f"{path.name}: não foi possível ler as abas do arquivo .xls. Abra no Excel, use Salvar como > "
+                         "Pasta de Trabalho do Excel (.xlsx) e importe de novo.")
+    for p, b in zip(abas, bofs):
+        struct.pack_into("<I", d, p + 4, b)
+    return xlrd.open_workbook(file_contents=bytes(d), logfile=nulo)
+
+
 def _linhas_planilha(path: Path) -> list[list]:
     inicio = path.read_bytes()[:8]
     if inicio.startswith(b"PK"):                                   # .xlsx / .xlsm (mesmo com outra extensão)
@@ -189,7 +236,7 @@ def _linhas_planilha(path: Path) -> list[list]:
         return _escolher_aba(abas)
     if inicio.startswith(b"\xd0\xcf\x11\xe0"):                  # .xls antigo do Excel (97-2003)
         from .._vendor import xlrd
-        wb = xlrd.open_workbook(str(path))
+        wb = abrir_xls(path)
         abas = []
         for sh in wb.sheets():
             linhas = []

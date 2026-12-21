@@ -26,8 +26,8 @@ function Totais({ id, mes }) {
           <th className="text-right">Base ICMS</th><th className="text-right">ICMS</th><th className="text-right">ICMS-ST</th><th className="pl-4">Situação</th>
         </tr></thead>
         <tbody>
-          {c[chave].linhas.map((l) => [['SEFAZ', l.sefaz], ['SPED', l.sped], ['Diferença', l.dif]].map(([f, t], i) => (
-            <tr key={l.modelo + f} className={`${i === 0 ? 'border-t border-line' : ''} ${f === 'Diferença' ? 'font-semibold' : ''}`}>
+          {c[chave].linhas.map((l) => [['SEFAZ', l.sefaz], ['SPED', l.sped], ['Diferença (SPED − SEFAZ)', l.dif]].map(([f, t], i) => (
+            <tr key={l.modelo + f} className={`${i === 0 ? 'border-t border-line' : ''} ${f.startsWith('Diferença') ? 'font-semibold' : ''}`}>
               <td className="px-3 py-1">{i === 0 ? l.modelo : ''}</td><td>{f}</td>
               {t ? <>
                 <td className="num text-right">{t.n}</td><td className="num text-right">{num2(t.vl)}</td><td className="num text-right">{num2(t.bc)}</td>
@@ -75,12 +75,12 @@ function Totais({ id, mes }) {
         <div>
           <div className="mb-1 text-sm font-semibold text-navy">ICMS do mês</div>
           <table className="w-full max-w-2xl text-xs">
-            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5" /><th className="text-right">No SPED</th><th className="text-right">Esperado pelo SEFAZ</th><th className="pr-3 text-right">Diferença</th></tr></thead>
+            <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5" /><th className="text-right">No SPED</th><th className="text-right">Esperado pelo SEFAZ</th><th className="pr-3 text-right">Diferença (SPED − SEFAZ)</th></tr></thead>
             <tbody>
               {[['Débitos (documentos)', a.sped.debitos_documentos, a.sefaz.debitos], ['Créditos (documentos)', a.sped.creditos_documentos, a.sefaz.creditos],
                 ['ICMS a recolher (E110)', a.sped.recolher, a.sefaz.recolher], ['Saldo credor a transportar', a.sped.saldo_credor, a.sefaz.saldo_credor]].map(([r, x, y]) => (
                 <tr key={r} className="border-t border-line"><td className="px-3 py-1">{r}</td><td className="num text-right">{num2(x)}</td><td className="num text-right">{num2(y)}</td>
-                  <td className={`num pr-3 text-right font-semibold ${x != null && y != null && Math.abs(y - x) > 0.05 ? 'text-bad' : ''}`}>{x != null && y != null ? num2(y - x) : '—'}</td></tr>
+                  <td className={`num pr-3 text-right font-semibold ${x != null && y != null && Math.abs(x - y) > 0.05 ? 'text-bad' : ''}`}>{x != null && y != null ? num2(x - y) : '—'}</td></tr>
               ))}
             </tbody>
           </table>
@@ -319,7 +319,7 @@ export default function Cruzamento({ id, ir }) {
                 <table className="w-full min-w-[1100px] text-xs">
                   <thead><tr className="bg-navy-50 text-left text-muted">
                     <th className="px-5 py-2">Gravidade</th><th>Inconsistência</th><th>Entrada/Saída</th><th>Data</th><th>Nº da nota</th>
-                    <th>Item</th><th>Produto</th><th>Campo</th><th className="text-right">No SPED</th><th className="text-right">No SEFAZ</th><th className="pr-5 text-right">Diferença</th>
+                    <th>Item</th><th>Produto</th><th>Campo</th><th className="text-right">No SPED</th><th className="text-right">No SEFAZ</th><th className="pr-5 text-right">Diferença (SPED − SEFAZ)</th>
                   </tr></thead>
                   <tbody>
                     {vis.map((a, i) => (

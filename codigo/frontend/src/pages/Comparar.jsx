@@ -114,7 +114,7 @@ export default function Comparar() {
               <TabelaRolavel>
                 <table className="w-full min-w-[900px] text-xs">
                   <thead><tr className="bg-navy-50 text-left text-muted">
-                    <th className="px-5 py-2">Número</th><th>Fornecedor/cliente</th><th>Data A</th><th>Data B</th><th className="text-right">Valor A</th><th className="text-right">Valor B</th><th className="text-right">Diferença</th><th className="pl-4">O que difere</th>
+                    <th className="px-5 py-2">Número</th><th>Fornecedor/cliente</th><th>Data A</th><th>Data B</th><th className="text-right">Valor A</th><th className="text-right">Valor B</th><th className="text-right">Diferença (A − B)</th><th className="pl-4">O que difere</th>
                   </tr></thead>
                   <tbody>{res.diferentes.slice(0, 500).map((d, i) => (
                     <tr key={i} className="border-t border-line">
