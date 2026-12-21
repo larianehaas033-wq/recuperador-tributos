@@ -1,13 +1,14 @@
 {
-  "versao": "2.1.11",
+  "versao": "2.1.12",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.11.zip",
-  "sha256": "e686dd9fe12fe0be433e3929248466f5c675b17eb236743a1452c80c853e321f",
+  "pacote": "atualizacoes/sistema-2.1.12.zip",
+  "sha256": "c0efb1a0c8ec1641c6fc17724915812e60dc31224abe8c2b6ea6d5ee3ff49c52",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Validar SPED: o relatório em Excel de arquivo grande saía em uns 3 minutos e a tela parecia travada em 90%; agora sai em segundos (o mesmo ajuste vale para o relatório de riscos e para a precificação).",
-    "A barra de progresso mostra o tempo decorrido ao lado da etapa.",
-    "Validar SPED: pode validar de novo a cópia corrigida (com os ajustes da tela); o programa não repete correção e tira os registros que o modelo não admite também de cópias geradas pela 2.1.9."
+    "Regras do Guia Prático 3.2.5 dentro do programa: leiaute campo a campo, filhos por modelo, tabela CEST do PVA e código de receita de SC (9 dígitos)",
+    "NF-e própria sem C170 (Exceção 2); aviso de alíquota zero",
+    "Abrir a nota e corrigir item a item (CST, CFOP, base, alíquota, ICMS); NF-e própria usa os itens do XML",
+    "Quadro da apuração do ICMS: débitos, créditos, ICMS a recolher e guias, antes e depois"
   ]
 }
