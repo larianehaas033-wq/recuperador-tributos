@@ -1,12 +1,12 @@
 {
-  "versao": "2.1.9",
+  "versao": "2.1.10",
   "publicado_em": "2026-12-21",
-  "pacote": "atualizacoes/sistema-2.1.9.zip",
-  "sha256": "87fa187892c4d2f8497b330fc082e7af005313d68d29ba5736be4509006f1133",
+  "pacote": "atualizacoes/sistema-2.1.10.zip",
+  "sha256": "7f8b6f4882ba797f3bfc8d8e2069fd647afec4f069e3a983fcaed7ea309a0e1c",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.17.7",
   "notas": [
-    "Validar SPED: o quadro \"Ajustar pela tela\" vale também para CST 20/70 sem redução da base (trocar o CST para 00/10 ou, na entrada, informar a base reduzida; o crédito, o C190, o C100 e o E110 acompanham).",
-    "Validar SPED: no CFOP trocado de UF, dá para marcar \"CC-e já emitida\" ou \"complementar emitida/alíquota ok\" (sai da lista e fica registrado na aba Conferido na tela do Excel) ou manter o CFOP da nota. A tela mostra \"fora do SPED\" onde a nota autorizada também precisa mudar."
+    "Validar SPED: o PVA recusava o arquivo corrigido com \"O registro não deve ser informado para o modelo de documento do Registro Pai\". O programa agora confere os registros filhos de cada nota pela tabela do Guia Prático e tira os que não cabem no modelo (ex.: itens C170 dentro de NFC-e; fatura C140/C141 em NF-e), sem mudar a apuração.",
+    "Validar SPED: o arquivo corrigido sai sempre em ISO-8859-1 (o formato que o PVA lê), e a tela lembra que no PVA se importa o .txt (o Excel é o relatório) e que se valida sempre o arquivo original."
   ]
 }
