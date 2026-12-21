@@ -15,7 +15,7 @@ from pathlib import Path
 
 import re
 
-from .sped_common import campo, data_iso, iter_registros, num, only_digits, periodo
+from .sped_common import campo, data_iso, iter_registros, num, only_chave, only_cnpj, only_digits, periodo
 
 
 @dataclass
@@ -66,7 +66,7 @@ def _c100(f: list[str], participantes: dict, origem: str) -> dict:
         cancelada=1 if cod_sit in ("02", "03", "04", "05") else 0,
         serie=campo(f, 7),
         numero=campo(f, 8),
-        chave=only_digits(campo(f, 9)) or None,
+        chave=only_chave(campo(f, 9)) or None,
         data=dt,
         periodo=periodo(dt),
         vl_doc=num(campo(f, 12)),
@@ -117,7 +117,7 @@ def _c170(f: list[str], nota: dict, produtos: dict, origem: str) -> dict:
     )
 
 
-_CHAVE = re.compile(r"(?<!\d)\d{44}(?!\d)")
+_CHAVE = re.compile(r"(?<!\d)\d{6}[0-9A-Z]{12}\d{26}(?!\d)")  # CNPJ alfanumérico no meio
 
 
 def _chave_em(*textos: str) -> str | None:
@@ -146,24 +146,24 @@ def parse_efd(path: Path, tipo: str) -> EfdResultado:
             if tipo == "EFD_CONTRIB":
                 r.finalidade = "retificadora" if campo(f, 3) == "1" else "original"
                 r.dt_ini, r.dt_fin = data_iso(campo(f, 6)), data_iso(campo(f, 7))
-                r.nome, r.cnpj, r.uf = campo(f, 8), only_digits(campo(f, 9)), campo(f, 10)
+                r.nome, r.cnpj, r.uf = campo(f, 8), only_cnpj(campo(f, 9)), campo(f, 10)
                 r.ind_ativ = campo(f, 14)
             else:
                 r.finalidade = "retificadora" if campo(f, 3) == "1" else "original"
                 r.dt_ini, r.dt_fin = data_iso(campo(f, 4)), data_iso(campo(f, 5))
-                r.nome, r.cnpj, r.uf = campo(f, 6), only_digits(campo(f, 7)), campo(f, 9)
+                r.nome, r.cnpj, r.uf = campo(f, 6), only_cnpj(campo(f, 7)), campo(f, 9)
                 r.ind_ativ = "0" if campo(f, 15) == "0" else "2"
             cnpj_estab = r.cnpj
         elif reg == "0110" and tipo == "EFD_CONTRIB":
             r.regime_pis_cofins = campo(f, 2)
         elif reg == "0150":
-            r.participantes[campo(f, 2)] = only_digits(campo(f, 5)) or only_digits(campo(f, 6))
+            r.participantes[campo(f, 2)] = only_cnpj(campo(f, 5)) or only_digits(campo(f, 6))
         elif reg == "0200":
             r.produtos[campo(f, 2)] = dict(
                 descricao=campo(f, 3), unidade=campo(f, 6), tipo=campo(f, 7), ncm=only_digits(campo(f, 8))
             )
         elif reg == "C010":
-            cnpj_estab = only_digits(campo(f, 2))
+            cnpj_estab = only_cnpj(campo(f, 2))
         elif reg == "C100":
             nota_atual = _c100(f, r.participantes, origem_doc)
             nota_atual["cnpj_estab"] = cnpj_estab
@@ -220,7 +220,7 @@ def parse_efd(path: Path, tipo: str) -> EfdResultado:
             is_pis = reg == "C191"
             item = _item_base(
                 origem=reg, periodo=consolidado["periodo"], data=consolidado["data"], ind_oper="0",
-                cnpj_part=only_digits(campo(f, 2)), cod_item=consolidado["cod_item"],
+                cnpj_part=only_cnpj(campo(f, 2)), cod_item=consolidado["cod_item"],
                 descricao=consolidado["descricao"], ncm=consolidado["ncm"], cfop=campo(f, 4),
                 vl_item=num(campo(f, 5)), vl_desc=num(campo(f, 6)),
             )

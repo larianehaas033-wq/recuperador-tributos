@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .sped_common import only_digits
+from .sped_common import only_chave, only_cnpj, only_digits
 
 COLUNAS_MINIMAS = {"ChaveAcesso", "IdItem", "ValorICMS", "NcmProduto", "CfopProduto"}
 
@@ -115,7 +115,7 @@ def ler_planilha_dfe(path: Path) -> list[dict]:
     notas: dict[str, dict] = {}
     for vals in linhas:
         r = dict(zip(cab, vals))
-        chave = only_digits(_s(r.get("ChaveAcesso")))
+        chave = only_chave(_s(r.get("ChaveAcesso")))
         if len(chave) != 44:
             continue
         data = r.get("DataEmissaoNfe")
@@ -129,10 +129,10 @@ def ler_planilha_dfe(path: Path) -> list[dict]:
                 tipo="NFE", arquivo=path.name, chave=chave, modelo=chave[20:22], serie=_s(r.get("SerieDocumento")),
                 numero=_s(r.get("NumeroDocumento")), data=data, periodo=data[:7] if data else None,
                 tp_nf="0" if _s(r.get("TipoOperacaoDocumento")).upper().startswith("E") else "1",
-                fin_nfe=None, chave_ref=only_digits(_s(r.get("ChaveAcessoDfeRef"))) or None,
-                cnpj_emit=only_digits(_s(r.get("CnpjEmitente")) or _s(r.get("CpfDoEmitente"))),
+                fin_nfe=None, chave_ref=only_chave(_s(r.get("ChaveAcessoDfeRef"))) or None,
+                cnpj_emit=only_cnpj(_s(r.get("CnpjEmitente")) or _s(r.get("CpfDoEmitente"))),
                 nome_emit="", uf_emit=_s(r.get("UfEmitente")), crt_emit="1" if simples else "3",
-                cnpj_dest=only_digits(_s(r.get("CnpjDoDestinatario")) or _s(r.get("CpfDoDestinatario"))),
+                cnpj_dest=only_cnpj(_s(r.get("CnpjDoDestinatario")) or _s(r.get("CpfDoDestinatario"))),
                 dest_cpf=bool(_s(r.get("CpfDoDestinatario"))), nome_dest="", uf_dest=_s(r.get("UfDestinatario")),
                 cstat="", autorizada=_situacao_ok(r.get("SituacaoDocumento")),
                 vl_doc=0.0, vl_icms=0.0, vl_icms_st=0.0, vl_pis=0.0, vl_cofins=0.0, itens=[], fonte="DFE_EXCEL",
@@ -143,8 +143,8 @@ def ler_planilha_dfe(path: Path) -> list[dict]:
             cst_icms, csosn = orig + trib, trib       # CSOSN com 4 dígitos (origem + CSOSN)
         else:
             cst_icms, csosn = (orig + trib[-2:]) if trib else "", ""
-        if n["chave_ref"] is None and only_digits(_s(r.get("ChaveAcessoDfeRef"))):
-            n["chave_ref"] = only_digits(_s(r.get("ChaveAcessoDfeRef")))
+        if n["chave_ref"] is None and only_chave(_s(r.get("ChaveAcessoDfeRef"))):
+            n["chave_ref"] = only_chave(_s(r.get("ChaveAcessoDfeRef")))
         it = dict(
             num_item=_s(r.get("IdItem")), cod_item=_s(r.get("Produto")), descricao=_s(r.get("DescricaoProduto")),
             ncm=only_digits(_s(r.get("NcmProduto"))), cest=only_digits(_s(r.get("Cest"))), cfop=_s(r.get("CfopProduto")),

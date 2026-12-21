@@ -14,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .. import config
+from ..parsers.sped_common import only_cnpj
 from ..parsers.nfe_xml import _strip_ns, iter_xml_sources
 from ..rules.loader import carregar
 from . import catalogo
@@ -297,8 +298,8 @@ def ler_sped(path: Path) -> list[dict]:
         if reg == "0000" and not cnpj:
             # EFD ICMS/IPI: NOME no 6 e CNPJ no 7; EFD Contribuições: NOME no 8 e CNPJ no 9
             for i_nome, i_cnpj in ((6, 7), (8, 9)):
-                if len(so_digitos(campo(f, i_cnpj))) == 14:
-                    nome, cnpj = campo(f, i_nome), so_digitos(campo(f, i_cnpj))
+                if len(only_cnpj(campo(f, i_cnpj))) == 14:
+                    nome, cnpj = campo(f, i_nome), only_cnpj(campo(f, i_cnpj))
                     break
         elif reg == "0150":
             participantes[campo(f, 2)] = campo(f, 3)
@@ -412,7 +413,7 @@ def ler_xmls(paths: list[Path]) -> tuple[list[dict], int]:
                 "cod_barras": _barras(_t(prod, "cEAN")) or _barras(_t(prod, "cEANTrib")),
                 "ncm": so_digitos(_t(prod, "NCM")), "data": dt, "nota": _t(ide, "nNF"), "modelo": _t(ide, "mod"),
                 "saida": _t(ide, "tpNF") != "0", "item": det.get("nItem"),
-                "emitente": so_digitos(_t(emit, "CNPJ") or _t(emit, "CPF")), "nome_emitente": _t(emit, "xNome"),
+                "emitente": only_cnpj(_t(emit, "CNPJ") or _t(emit, "CPF")), "nome_emitente": _t(emit, "xNome"),
                 "valor": (_num(_t(prod, "vProd")) or Decimal(0)) - (_num(_t(prod, "vDesc")) or Decimal(0)),
                 "tem_ibscbs": ibs is not None, "cst_nota": _t(ibs, "CST"), "cclasstrib_atual": _t(ibs, "cClassTrib"),
                 "vbc": v("vBC"), "vcbs": v("gCBS/vCBS"), "vibs_uf": v("gIBSUF/vIBSUF"), "vibs_mun": v("gIBSMun/vIBSMun"),

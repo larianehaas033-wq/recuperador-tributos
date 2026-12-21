@@ -23,6 +23,7 @@ from ..rules.loader import carregar
 from . import correcoes
 from .comum import contem, norm
 from .consulta_ncm import aliquotas_efetivas, cesta_nacional, cesta_sc, consultar, so_digitos, tabela
+from ..parsers.sped_common import only_cnpj
 
 DATA_REF = "2027-01-01"
 REGIMES = {"SIMPLES": "Simples Nacional (IBS e CBS no DAS)",
@@ -55,13 +56,13 @@ def cliente(cid: int) -> dict | None:
 
 
 def cliente_por_cnpj(cnpj: str) -> dict | None:
-    return next((c for c in clientes() if c["cnpj"] and c["cnpj"] == so_digitos(cnpj)), None)
+    return next((c for c in clientes() if c["cnpj"] and c["cnpj"] == only_cnpj(cnpj)), None)
 
 
 def salvar_cliente(dados: dict) -> dict:
     d = {k: dados[k] for k in CAMPOS if k in dados}
     if "cnpj" in d:
-        d["cnpj"] = so_digitos(d["cnpj"]) or None
+        d["cnpj"] = only_cnpj(d["cnpj"]) or None
     if d.get("regime") and d["regime"] not in REGIMES:
         raise ValueError("Regime inválido.")
     if not (d.get("nome") or dados.get("id")):
@@ -273,7 +274,7 @@ def ler_entradas(paths: list[Path]) -> list[dict]:
             u = lambda v: D(v) / q  # noqa: E731
             out.append({
                 "arquivo": nome, "nota": _t(ide, "nNF"), "emissao": (_t(ide, "dhEmi") or _t(ide, "dEmi"))[:10],
-                "fornecedor": _t(emit, "xNome"), "cnpj_dest": so_digitos(_t(dest, "CNPJ") or _t(dest, "CPF")),
+                "fornecedor": _t(emit, "xNome"), "cnpj_dest": only_cnpj(_t(dest, "CNPJ") or _t(dest, "CPF")),
                 "nome_dest": _t(dest, "xNome"), "codigo": _t(prod, "cProd"), "descricao": _t(prod, "xProd"),
                 "ncm": so_digitos(_t(prod, "NCM")), "unidade": _t(prod, "uCom"), "quantidade": float(q),
                 "custo_unit": float(u(D(_t(prod, "vProd")) - D(_t(prod, "vDesc")))),
@@ -314,7 +315,7 @@ def ler_sped(path: Path) -> list[dict]:
     for f in iter_registros(path):
         reg = campo(f, 1)
         if reg == "0000":
-            nome, cnpj = campo(f, 6), only_digits(campo(f, 7))
+            nome, cnpj = campo(f, 6), only_cnpj(campo(f, 7))
         elif reg == "0150":
             participantes[campo(f, 2)] = campo(f, 3)
         elif reg == "0200":

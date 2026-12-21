@@ -70,7 +70,7 @@ def _nome_arquivo(e: dict, analise_id: int, ext: str) -> Path:
 # ------------------------------------------------------------------------------------------ Excel
 def _nota(c: dict) -> str:
     num = c.get("num_doc") or ""
-    if not num and (c.get("chave") or "").isdigit() and len(c["chave"]) == 44:
+    if not num and len(c.get("chave") or "") == 44 and c["chave"][25:34].isdigit():
         num = str(int(c["chave"][25:34]))
     item = c.get("num_item")
     return f"{num} (item {int(item) if str(item).isdigit() else item})" if num and item else num

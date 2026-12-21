@@ -102,11 +102,11 @@ def arquivo_assinado(path: Path) -> bool:
 
 def _cnpj_0000(path: Path, tipo: str) -> str:
     """CNPJ do registro 0000 (EFD ICMS/IPI: campo 7; EFD-Contribuições: campo 9)."""
-    from .parsers.sped_common import only_digits
+    from .parsers.sped_common import only_cnpj
     try:
         with path.open("r", encoding="latin-1", errors="replace") as fh:
             f = fh.readline().strip().split("|")
-        return only_digits(f[7] if tipo == "EFD_ICMS_IPI" else f[9]) if len(f) > 9 else ""
+        return only_cnpj(f[7] if tipo == "EFD_ICMS_IPI" else f[9]) if len(f) > 9 else ""
     except OSError:
         return ""
 

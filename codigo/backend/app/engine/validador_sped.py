@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-from ..parsers.sped_common import detect_encoding
+from ..parsers.sped_common import chave_valida, cnpj_valido, detect_encoding
 
 ERRO, ADV = "ERRO", "ADVERTÊNCIA"
 BLOCOS = "0BCDEGHK19"
@@ -99,14 +99,7 @@ def data(s: str) -> date | None:
 
 
 def cnpj_ok(c: str) -> bool:
-    if not re.fullmatch(r"\d{14}", c or "") or len(set(c)) == 1:
-        return False
-    for n in (12, 13):
-        pesos = list(range(n - 7, 1, -1)) + list(range(9, 1, -1))
-        dv = sum(int(a) * b for a, b in zip(c[:n], pesos)) % 11
-        if int(c[n]) != (0 if dv < 2 else 11 - dv):
-            return False
-    return True
+    return cnpj_valido(c)
 
 
 def cpf_ok(c: str) -> bool:
@@ -120,12 +113,7 @@ def cpf_ok(c: str) -> bool:
 
 
 def chave_ok(ch: str) -> bool:
-    if not re.fullmatch(r"\d{44}", ch or ""):
-        return False
-    pesos = [2, 3, 4, 5, 6, 7, 8, 9]
-    s = sum(int(d) * pesos[i % 8] for i, d in enumerate(reversed(ch[:43])))
-    dv = 11 - s % 11
-    return int(ch[43]) == (0 if dv >= 10 else dv)
+    return chave_valida(ch)
 
 
 def cst_ok(cst: str) -> bool:
@@ -423,7 +411,7 @@ class Validador:
             self.add(ERRO, "C100_SEM_PART", ln, "C100", "NF-e sem participante.", "COD_PART", "", nd)
         if mod in ("55", "65") and sit != "05":
             if not chave_ok(ch):
-                self.add(ERRO, "C100_CHAVE_DV", ln, "C100", "Chave de acesso inválida (44 dígitos e dígito verificador).",
+                self.add(ERRO, "C100_CHAVE_DV", ln, "C100", "Chave de acesso inválida (44 posições e dígito verificador).",
                          "CHV_NFE", ch, nd)
             else:
                 if ch in chaves:

@@ -75,7 +75,7 @@ class Credito:
 
     def __post_init__(self):
         # número da nota: se o arquivo não trouxer, sai da chave de acesso (posições 26 a 34)
-        if not self.num_doc and self.chave and len(self.chave) == 44 and self.chave.isdigit():
+        if not self.num_doc and self.chave and len(self.chave) == 44 and self.chave[25:34].isdigit():
             self.num_doc = str(int(self.chave[25:34]))
         for f in MONEY_FIELDS:
             setattr(self, f, r2(getattr(self, f)))

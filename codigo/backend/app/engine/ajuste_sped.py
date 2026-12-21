@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ..parsers.sped_common import detect_encoding, num, only_digits
+from ..parsers.sped_common import detect_encoding, num, only_chave, only_cnpj, only_digits
 from . import cruzamento as cz
 
 C100_FILHOS = {"C101", "C105", "C110", "C111", "C112", "C113", "C114", "C115", "C116", "C120", "C130", "C140", "C141",
@@ -282,7 +282,7 @@ class Corretor:
         self.part_por_cnpj = {}
         for r in A.regs:
             if r.reg == "0150":
-                for doc in (only_digits(r.get(5)), only_digits(r.get(6))):
+                for doc in (only_cnpj(r.get(5)), only_digits(r.get(6))):
                     if doc:
                         self.part_por_cnpj.setdefault(doc, r.get(2))
         self.cod_0200 = {r.get(2): r for r in A.regs if r.reg == "0200"}
@@ -434,7 +434,7 @@ class Corretor:
                 j = i + 1
                 while j < len(regs) and regs[j].reg in C100_FILHOS:
                     j += 1
-                ch = only_digits(regs[i].get(9))
+                ch = only_chave(regs[i].get(9))
                 if ch and ch not in out:
                     out[ch] = (i, j)
                 i = j
