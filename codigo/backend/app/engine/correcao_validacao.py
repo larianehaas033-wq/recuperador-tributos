@@ -993,6 +993,26 @@ class Corretor:
                 motivo="Nota própria: o SPED ficou com o CST novo, mas a nota autorizada continua com o "
                        "antigo. Emita CC-e trocando o CST (o imposto não muda)."))
 
+    def _reclass_com_icms(self, c, c170, r190, nd):
+        """Reclassificação (CFOP 1.926/5.926) não pode ter ICMS destacado: o débito da 5.926 e o crédito da 1.926
+        duplicariam o imposto. No SPED, base, alíquota e ICMS ficam zerados (itens e C190) e o CST vira x90."""
+        cst, cfop = g(r190, 2).zfill(3), g(r190, 3)
+        antes = f"CST {cst}, base {g(r190, 6)}, {g(r190, 4)}%, ICMS {g(r190, 7)}"
+        for x in c170:
+            if g(x, 11) == cfop:
+                for n in (13, 14, 15):
+                    _s(x, n, "0")
+                _s(x, 10, g(x, 10).zfill(3)[0] + "90")
+        for n in (4, 6, 7, 10):
+            _s(r190, n, "0")
+        _s(r190, 2, cst[0] + "90")
+        self.mudou("RECLASS_ICMS", r190, f"ICMS (CFOP {cfop})", antes, f"CST {cst[0]}90 sem ICMS", nd)
+        self.pendente.append(dict(
+            codigo="RECLASS_ICMS", registro="C190", campo="VL_ICMS", valor=antes, nota=nd, ref_nota=self._ref,
+            motivo="Nota de reclassificação (CFOP 1.926/5.926) com ICMS destacado: o programa zerou base e ICMS no SPED, "
+                   "porque o destaque duplicaria o imposto (débito na 5.926 e crédito na 1.926). A nota autorizada "
+                   "continua com o destaque: confira com a contadora (a CC-e não corrige imposto)."))
+
     def _aliq_zero(self, c, c170, r190, nd):
         """CST 00/10/20/70 com alíquota e ICMS zerados (advertência do PVA). O imposto não muda; muda o CST:
         - CFOP 1.926/5.926 (reclassificação, sem circulação) -> x90;
@@ -1079,6 +1099,8 @@ class Corretor:
                 self.mudou("C100_VL_MERC", c, "VL_MERC", g(c, 16), fv(merc), nd)
                 _s(c, 16, fv(merc))
         for r in c190:
+            if g(r, 3)[1:] == "926" and sit not in CANC and num(g(r, 7)) > 0:
+                self._reclass_com_icms(c, c170, r, nd)
             if g(r, 2)[-2:] in ("00", "10", "20", "70") and sit not in CANC and num(g(r, 4)) <= 0 \
                     and num(g(r, 7)) <= 0:
                 self._aliq_zero(c, c170, r, nd)

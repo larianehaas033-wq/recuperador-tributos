@@ -204,3 +204,12 @@ def test_aliquota_zero_reclassificacao_e_entrada_viram_90_sozinhas(tmp_path):
     ref = next(a["ref"] for a in r["automaticos"] if a["codigo"] == "ALIQ_ZERO_AUTO")
     r, _ = rodar(tmp_path, L, {ref: {"acao": "desfazer"}})
     assert any(p["codigo"] == "ALIQ_ICMS_ZERO" for p in r["pendentes"])
+
+
+def test_reclassificacao_com_icms_destacado_e_zerada(tmp_path):
+    L = [ln.replace("|C190|000|5102|", "|C190|000|5926|") for ln in montar()]
+    r, B = rodar(tmp_path, L)
+    c190 = next(x for x in B if x[0] == "C190" and x[2] == "5926")
+    assert (c190[1], c190[5], c190[6]) == ("090", "0", "0")
+    assert any(p["codigo"] == "RECLASS_ICMS" for p in r["pendentes"])
+    assert next(x for x in B if x[0] == "E110")[1] in ("0", "0,00")       # débito sai da apuração
