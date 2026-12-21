@@ -431,8 +431,12 @@ def cruzamento_sped_sefaz(empresa_id: int, periodo: str | None = None):
         meses = [r[0] for r in con.execute(
             "SELECT DISTINCT substr(periodo_ini,1,7) FROM arquivos_sped WHERE empresa_id=? AND periodo_ini IS NOT NULL "
             "AND tipo IN ('EFD_ICMS_IPI','EFD_CONTRIB') ORDER BY 1 DESC", (empresa_id,))]
+        if periodo == "ultimo":  # a tela abre no mês mais recente
+            periodo = meses[0] if meses else None
         r = cruzamento.cruzar(con, empresa_id, periodo or None)
-    return {**r, "meses": meses}
+        from .engine import conferencia
+        fontes = conferencia.fontes(con, empresa_id, periodo or meses[0]) if (periodo or meses) else None
+    return {**r, "meses": meses, "fontes": fontes}
 
 
 @app.get("/api/empresas/{empresa_id}/conferencia")

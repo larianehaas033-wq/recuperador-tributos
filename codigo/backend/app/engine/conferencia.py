@@ -11,8 +11,6 @@ ICMS esperado pelo SEFAZ: débitos = ICMS destacado nas saídas; créditos = cr�
 from __future__ import annotations
 
 import calendar
-from collections import defaultdict
-
 from . import cruzamento as cz
 
 CANCELADA = cz.CANCELADA_SPED
@@ -80,7 +78,11 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
         n.update(vs.get(n["id"], dict(bc=0.0, icms=0.0, st=0.0)), vl=n["vl_doc"] or 0.0)
 
     xml_todas = q("SELECT id, chave, modelo, numero, data, periodo, ind_oper, ind_emit, cnpj_part, crt_emit, cancelada, "
-                  "vl_doc, vl_cred_sn FROM notas_fiscais WHERE empresa_id=? AND origem='XML'", empresa_id)
+                  "vl_doc, vl_cred_sn, cnpj_estab FROM notas_fiscais WHERE empresa_id=? AND origem='XML'", empresa_id)
+    estab = {r[0] for r in con.execute("SELECT DISTINCT cnpj_estab FROM notas_fiscais WHERE arquivo_id=? AND "
+                                       "cnpj_estab IS NOT NULL", (id_arq,))}
+    if estab:  # só notas do SEFAZ do mesmo CNPJ do SPED
+        xml_todas = [x for x in xml_todas if not x["cnpj_estab"] or x["cnpj_estab"] in estab]
     vx = _valores_xml(con, empresa_id)
     entrada_emitente = {r["nota_id"] for r in con.execute(
         "SELECT nota_id FROM itens_nota WHERE empresa_id=? AND origem='XML' GROUP BY nota_id HAVING "
@@ -91,13 +93,13 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
         simples = (x["crt_emit"] or "") in ("1", "2", "4") and x["ind_emit"] == "1"
         if simples:  # crédito permitido do fornecedor do Simples
             x["icms"] = x["vl_cred_sn"] or 0.0
+        if x["id"] in entrada_emitente and x["ind_emit"] == "1":
+            x["ind_oper"] = "1"  # nota do emitente com CFOP de entrada: para a empresa é saída
         xml_por_chave[x["chave"]] = x
 
     avisos = []
     if not any(a["assinado"] for a in arq if a["id"] == id_arq):
         avisos.append("EFD ICMS/IPI sem assinatura digital (arquivo do sistema, ainda não transmitido).")
-    ultimo = f"{periodo}-{calendar.monthrange(int(periodo[:4]), int(periodo[5:]))[1]:02d}"
-    prox = f"{int(periodo[:4]) + (periodo[5:] == '12')}-{int(periodo[5:]) % 12 + 1:02d}"
 
     resultado = {}
     for oper, nome in (("1", "saidas"), ("0", "entradas")):
@@ -106,7 +108,7 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
         linhas, grupos = [], []
         for mod in modelos:
             a = [x for x in xml_todas if x["ind_oper"] == oper and x["modelo"] == mod and x["periodo"] == periodo
-                 and not x["cancelada"] and not (x["id"] in entrada_emitente and x["chave"] not in lancada_em)]
+                 and not x["cancelada"]]
             b = [n for n in sped if n["ind_oper"] == oper and n["modelo"] == mod]
             tot_b = _zero()
             for n in b:
@@ -140,13 +142,9 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
                 if n is None:
                     mes = lancada_em.get(x["chave"])
                     if mes and mes != periodo:
-                        nota("outro_mes", x, x, -1, f"Lançada em {mes[5:]}/{mes[:4]}")
+                        nota("outro_mes", x, x, -1, f"Lançada em {mes[5:]}/{mes[:4]}; pela emissão, vai neste mês")
                     else:
-                        det = ""
-                        if oper == "0" and x["data"] and x["data"] > f"{ultimo[:8]}{int(ultimo[8:]) - 5:02d}" \
-                                and prox not in meses_sped:
-                            det = f"Emitida no fim do mês: confira no SPED de {prox[5:]}/{prox[:4]} (não importado)"
-                        nota("nao_lancada", x, x, -1, det)
+                        nota("nao_lancada", x, x, -1, "")
                 else:
                     d = {k: (n[k] or 0.0) - (x[k] or 0.0) for k in CAMPOS}
                     if any(abs(v) > 0.005 for v in d.values()):
@@ -160,8 +158,8 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
                 if n["chave"] in chaves_a:
                     continue
                 if (n["data"] or "")[:7] != periodo:
-                    nota("emitida_antes", n, n, 1, f"Emitida em {n['data'][8:10]}/{n['data'][5:7]}/{n['data'][:4]}"
-                         if n["data"] else "")
+                    nota("emitida_antes", n, n, 1, f"Emitida em {n['data'][8:10]}/{n['data'][5:7]}/{n['data'][:4]}: "
+                         "pela emissão, vai no SPED daquele mês" if n["data"] else "")
                 else:
                     x = xml_por_chave.get(n["chave"])
                     nota("sem_sefaz", n, n, 1, "Nota cancelada no SEFAZ" if x and x["cancelada"] else "")
@@ -221,7 +219,7 @@ def _apuracao(con, empresa_id, periodo, sped, xml_por_chave):
                 sem_xml_cred += n["icms"]
     # saídas autorizadas no mês que não estão no SPED: o SEFAZ espera o débito delas
     lancadas = {n["chave"] for n in sped}
-    falta_deb = sum(x["icms"] for x in xml_por_chave.values() if x["ind_oper"] == "1" and x["ind_emit"] == "0"
+    falta_deb = sum(x["icms"] for x in xml_por_chave.values() if x["ind_oper"] == "1"
                     and x["periodo"] == periodo and not x["cancelada"] and x["chave"] not in lancadas)
     deb_sefaz += falta_deb
     out = dict(
@@ -242,3 +240,80 @@ def _apuracao(con, empresa_id, periodo, sped, xml_por_chave):
         out["sefaz"]["saldo_credor"] = round(max(-saldo, 0.0), 2)
         out["diferenca_recolher"] = round(out["sefaz"]["recolher"] - (e["valor_recolher"] or 0.0), 2)
     return out
+
+
+def _c(x: str) -> str:
+    return f"{x[:2]}.{x[2:5]}.{x[5:8]}/{x[8:12]}-{x[12:]}" if x and len(x) == 14 else (x or "")
+
+
+def fontes(con, empresa_id: int, periodo: str) -> dict:
+    """Quais arquivos entram no cruzamento do mês, de qual CNPJ e de que datas, com os alertas de cliente ou mês
+    trocado e de período incompleto."""
+    e = con.execute("SELECT nome, cnpj FROM empresas WHERE id=?", (empresa_id,)).fetchone()
+    nome_mes = f"{periodo[5:]}/{periodo[:4]}"
+    sped = []
+    for a in con.execute("SELECT id, tipo, nome, cnpj, periodo_ini, periodo_fim, assinado, importado_em FROM arquivos_sped "
+                         "WHERE empresa_id=? AND tipo IN ('EFD_ICMS_IPI','EFD_CONTRIB') AND substr(periodo_ini,1,7)=?",
+                         (empresa_id, periodo)):
+        n = con.execute("SELECT count(*) FROM notas_fiscais WHERE arquivo_id=?", (a["id"],)).fetchone()[0]
+        estab = [r[0] for r in con.execute("SELECT DISTINCT cnpj_estab FROM notas_fiscais WHERE arquivo_id=? AND "
+                                           "cnpj_estab IS NOT NULL", (a["id"],))]
+        sped.append(dict(tipo="EFD ICMS/IPI" if a["tipo"] == "EFD_ICMS_IPI" else "EFD-Contribuições", nome=a["nome"],
+                         cnpj=a["cnpj"] or (estab[0] if len(estab) == 1 else e["cnpj"]), estabelecimentos=estab,
+                         inicio=a["periodo_ini"], fim=a["periodo_fim"], assinado=bool(a["assinado"]), notas=n,
+                         importado_em=a["importado_em"]))
+    cnpjs_sped = {s["cnpj"] for s in sped} | {c for s in sped for c in s["estabelecimentos"]}
+    sefaz = []
+    for r in con.execute(
+            "SELECT a.nome arquivo, n.modelo, n.ind_oper, n.cnpj_estab, count(*) qtd, min(n.data) ini, max(n.data) fim, "
+            "sum(n.cancelada) canceladas FROM notas_fiscais n JOIN arquivos_sped a ON a.id=n.arquivo_id WHERE "
+            "n.empresa_id=? AND n.origem='XML' AND substr(n.data,1,7)=? GROUP BY 1,2,3,4 ORDER BY 3 DESC, 2",
+            (empresa_id, periodo)):
+        ok = not r["cnpj_estab"] or not cnpjs_sped or r["cnpj_estab"] in cnpjs_sped
+        sefaz.append(dict(arquivo=r["arquivo"], modelo=MODELO.get(r["modelo"], r["modelo"]),
+                          operacao="Saídas" if r["ind_oper"] == "1" else "Entradas", cnpj=r["cnpj_estab"] or "",
+                          notas=r["qtd"], canceladas=r["canceladas"] or 0, inicio=r["ini"], fim=r["fim"], mesmo_cnpj=ok))
+    checks = []
+    icms = [s for s in sped if s["tipo"] == "EFD ICMS/IPI"]
+    if not icms:
+        checks.append(dict(ok=False, texto=f"Não há EFD ICMS/IPI de {nome_mes} importada."))
+    else:
+        s = icms[0]
+        checks.append(dict(ok=True, texto=f"EFD ICMS/IPI de {nome_mes} ({s['nome']}), CNPJ {_c(s['cnpj'])}, de "
+                                          f"{s['inicio'][8:10]}/{s['inicio'][5:7]} a {s['fim'][8:10]}/{s['fim'][5:7]}."))
+        if s["cnpj"][:8] != (e["cnpj"] or "")[:8]:
+            checks.append(dict(ok=False, texto=f"O SPED é do CNPJ {_c(s['cnpj'])}, que não é deste cliente ({_c(e['cnpj'])})."))
+    if not sefaz:
+        checks.append(dict(ok=False, texto=f"Não há notas do SEFAZ (XML ou planilha) emitidas em {nome_mes}."))
+    fora = [g for g in sefaz if not g["mesmo_cnpj"]]
+    if fora:
+        checks.append(dict(ok=False, texto="Notas do SEFAZ de outro estabelecimento (CNPJ "
+                                           f"{', '.join(sorted({_c(g['cnpj']) for g in fora}))}): ficam fora do cruzamento."))
+    elif sefaz and cnpjs_sped:
+        checks.append(dict(ok=True, texto="Todas as notas do SEFAZ são do mesmo CNPJ do SPED "
+                                          f"({', '.join(sorted(_c(x) for x in cnpjs_sped))})."))
+    # cobertura: o arquivo do SEFAZ pega o mês inteiro?
+    ult = calendar.monthrange(int(periodo[:4]), int(periodo[5:]))[1]
+    grupos = {}
+    for g in sefaz:
+        if g["mesmo_cnpj"]:
+            k = (g["modelo"], g["operacao"])
+            a, b = grupos.get(k, (g["inicio"], g["fim"]))
+            grupos[k] = (min(a, g["inicio"]), max(b, g["fim"]))
+    for (mod, op), (a, b) in sorted(grupos.items()):
+        if int(a[8:10]) > 3 or int(b[8:10]) < ult - 3:
+            checks.append(dict(ok=False, texto=f"{mod} {op.lower()} do SEFAZ vão só de {a[8:10]}/{a[5:7]} a "
+                                               f"{b[8:10]}/{b[5:7]}: confira se o arquivo pega o mês inteiro."))
+        else:
+            checks.append(dict(ok=True, texto=f"{mod} {op.lower()} do SEFAZ de {a[8:10]}/{a[5:7]} a {b[8:10]}/{b[5:7]}."))
+    if icms:
+        for mod, op, cod_mod, ind in (("NF-e", "Saídas", "55", "1"), ("NF-e", "Entradas", "55", "0"),
+                                      ("NFC-e", "Saídas", "65", "1")):
+            tem_sped = con.execute("SELECT 1 FROM notas_fiscais n JOIN arquivos_sped a ON a.id=n.arquivo_id WHERE "
+                                   "n.empresa_id=? AND a.tipo='EFD_ICMS_IPI' AND substr(a.periodo_ini,1,7)=? AND "
+                                   "n.modelo=? AND n.ind_oper=? LIMIT 1", (empresa_id, periodo, cod_mod, ind)).fetchone()
+            if tem_sped and (mod, op) not in grupos:
+                checks.append(dict(ok=False, texto=f"O SPED tem {mod} de {op.lower()}, mas não há {mod} de "
+                                                   f"{op.lower()} do SEFAZ importada deste mês: elas não são cruzadas."))
+    return dict(cliente=e["nome"], cnpj=e["cnpj"], periodo=periodo, sped=sped, sefaz=sefaz, checks=checks,
+                tudo_ok=all(c["ok"] for c in checks))

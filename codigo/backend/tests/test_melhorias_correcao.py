@@ -30,6 +30,8 @@ def _k(emit, n, ym="2411"):
 K_FIM_OUT = _k(FORN, 301, "2410")   # emitida 30/10, não lançada em out nem em nov
 K_NOVO = _k(NOVO, 302)               # fornecedor fora do 0150
 K_CRED = _k(FORN, 303)               # crédito menor: revenda (pode lançar) e uso e consumo (vedado)
+K_ANT = _k(FORN, 305, "2410")        # emitida em outubro, escriturada em novembro
+K_DEV = _k(FORN, 306)                # nota do fornecedor com CFOP 2.202 (devolução recebida por ele): saída da loja
 
 
 def _sped(p: Path, ini: str, fim: str, notas_c: list[str]) -> Path:
@@ -85,13 +87,18 @@ _pasta.mkdir()
 (_pasta / "fim.xml").write_text(_xml(K_FIM_OUT, FORN, "FORNECEDOR", "2024-10-30", [ARROZ]), encoding="utf-8")
 (_pasta / "novo.xml").write_text(_xml(K_NOVO, NOVO, "DISTRIBUIDORA NOVA LTDA", "2024-11-10", [ARROZ], ind_pag="0",
                                       mod_frete="9"), encoding="utf-8")
+(_pasta / "dev.xml").write_text(_xml(K_DEV, FORN, "FORNECEDOR", "2024-11-14",
+                                     [dict(cod="X1", desc="ARROZ", ncm="10063021", cfop="2202", vl=100)]).replace(
+    "<tpNF>1</tpNF>", "<tpNF>0</tpNF>"), encoding="utf-8")
 (_pasta / "cred.xml").write_text(_xml(K_CRED, FORN, "FORNECEDOR", "2024-11-12", [CHOC, DETERG]), encoding="utf-8")
 _out = _sped(TMP / "out.txt", "01102024", "31102024", [])
 _nov = _sped(TMP / "nov.txt", "01112024", "30112024", [
     c100("0", "1", "F1", "303", K_CRED, "12112024", 150, 0),
     c170(1, "A2", 1, 100, "1102", "000", 0, 0, 0), c170(2, "A9", 1, 50, "1556", "000", 0, 0, 0),
     fx._l("C190", "000", "1102", "0", "100,00", "0", "0", "0", "0", "0", "0", ""),
-    fx._l("C190", "000", "1556", "0", "50,00", "0", "0", "0", "0", "0", "0", "")])
+    fx._l("C190", "000", "1556", "0", "50,00", "0", "0", "0", "0", "0", "0", ""),
+    c100("0", "1", "F1", "305", K_ANT, "28102024", 100, 0), c170(1, "A1", 1, 100, "1102", "000", 0, 0, 0),
+    fx._l("C190", "000", "1102", "0", "100,00", "0", "0", "0", "0", "0", "0", "")])
 importar([_out, _nov, _pasta])
 with db.tx() as con:
     EID = con.execute("SELECT id FROM empresas WHERE cnpj=?", (EMP,)).fetchone()["id"]
@@ -105,14 +112,27 @@ def _c100(chave):
     return next(f for f in L if f[1] == "C100" and f[9] == chave)
 
 
-def test_nota_do_fim_do_mes_anterior_entra_no_mes_seguinte():
+def test_escrituracao_pela_emissao():
     o = [a for a in OUT if a["chave"] == K_FIM_OUT]
-    assert o and o[0]["gravidade"] == "MEDIA" and "correção do SPED de 11/2024" in o[0]["detalhe"]
-    n = [a for a in NOV if a["chave"] == K_FIM_OUT]
-    assert n and n[0]["codigo"] == "SO_NO_SEFAZ" and n[0]["gravidade"] == "ALTA"
-    c = _c100(K_FIM_OUT)
-    assert (c[10], c[11]) == ("30102024", "01112024")       # emissão em outubro, entrada em 01/11
-    assert (c[13], c[17]) == ("1", "1")                      # a prazo; frete por conta do destinatário (XML)
+    assert o and o[0]["codigo"] == "SO_NO_SEFAZ" and o[0]["gravidade"] == "ALTA"     # vai em outubro
+    assert not any(a["chave"] == K_FIM_OUT for a in NOV)                            # não em novembro
+    assert not any(f[1] == "C100" and f[9] == K_FIM_OUT for f in L)
+    ant = [a for a in NOV if a["codigo"] == "EMITIDA_EM_OUTRO_MES"]
+    assert [a["chave"] for a in ant] == [K_ANT] and "SPED de 10/2024" in ant[0]["detalhe"]
+    assert any(f[1] == "C100" and f[9] == K_ANT for f in L)                      # tirar é opcional (desmarcado)
+    with db.tx() as con:
+        r = aj.corrigir(con, EID, "2024-11", aj.opcoes_padrao() + ["EMITIDA_EM_OUTRO_MES"], TMP / "saida2")
+    assert not any(x.startswith(f"|C100|0|1|F1|55|00|1|305|{K_ANT}") for x in r["sped"].read_text("latin-1").splitlines())
+
+
+def test_nota_emitida_pelo_fornecedor_entra_como_saida():
+    n = [a for a in NOV if a["chave"] == K_DEV]
+    assert n and n[0]["codigo"] == "NOTA_ENTRADA_DO_EMITENTE" and n[0]["gravidade"] == "ALTA"
+    c = _c100(K_DEV)
+    assert (c[2], c[3], c[4]) == ("1", "1", "F1") and c[22] == "12,00"
+    i = L.index(c)
+    assert L[i + 1][1] == "C170" and L[i + 1][11] == "6202"
+    assert any(f[1] == "C190" and f[3] == "6202" and f[7] == "12,00" for f in L[i + 1:i + 4])
 
 
 def test_participante_cadastrado_pelo_xml():

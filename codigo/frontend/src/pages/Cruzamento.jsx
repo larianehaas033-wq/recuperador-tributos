@@ -92,8 +92,47 @@ function Totais({ id, mes }) {
 }
 
 // mesma regra do programa (ajuste_sped): a opção de correção de cada inconsistência
-const opcaoDe = (a) => (a.codigo === 'SO_NO_SEFAZ' && a.gravidade !== 'ALTA' ? 'SO_NO_SEFAZ_FIM_MES'
-  : a.codigo === 'ICMS_ST_DIVERGENTE' && a.operacao === 'Entrada' ? 'ICMS_ST_ENTRADA' : a.codigo)
+const opcaoDe = (a) => (a.codigo === 'ICMS_ST_DIVERGENTE' && a.operacao === 'Entrada' ? 'ICMS_ST_ENTRADA' : a.codigo)
+
+// Quais arquivos entram no cruzamento: o mesmo cliente (CNPJ) e o mesmo mês, com alerta do que não confere
+function Fontes({ f }) {
+  if (!f) return null
+  return (
+    <div className={`card mb-6 p-5 ${f.tudo_ok ? '' : 'border-red-200'}`}>
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <div className={`font-semibold ${f.tudo_ok ? 'text-navy' : 'text-bad'}`}>
+          {f.tudo_ok ? '✓ ' : '⚠ '}Arquivos deste cruzamento: {f.cliente} · CNPJ {cnpj(f.cnpj)} · {competencia(f.periodo)}
+        </div>
+        <div className="text-xs text-muted">Só entram notas do SEFAZ emitidas no mês e do mesmo CNPJ do SPED</div>
+      </div>
+      <ul className="mb-3 space-y-0.5 text-sm">
+        {f.checks.map((c, i) => <li key={i} className={c.ok ? 'text-ok' : 'text-bad'}>{c.ok ? '✓' : '⚠'} {c.texto}</li>)}
+      </ul>
+      <table className="w-full text-xs">
+        <thead><tr className="bg-navy-50 text-left text-muted">
+          <th className="px-3 py-1.5">Fonte</th><th>Arquivo</th><th>CNPJ</th><th>Período / datas</th><th className="text-right">Notas</th><th className="pl-4">Situação</th>
+        </tr></thead>
+        <tbody>
+          {f.sped.map((s, i) => (
+            <tr key={'s' + i} className="border-t border-line">
+              <td className="px-3 py-1">SPED · {s.tipo}</td><td className="max-w-[260px] truncate" title={s.nome}>{s.nome}</td><td className="num">{cnpj(s.cnpj)}</td>
+              <td className="num">{dataBR(s.inicio)} a {dataBR(s.fim)}</td><td className="num text-right">{s.notas}</td>
+              <td className="pl-4">{s.assinado ? <span className="chip bg-green-50 text-ok">transmitido</span> : <span className="chip bg-amber-50 text-warn">sem assinatura</span>}</td>
+            </tr>
+          ))}
+          {f.sefaz.map((g, i) => (
+            <tr key={'x' + i} className="border-t border-line">
+              <td className="px-3 py-1">SEFAZ · {g.modelo} {g.operacao.toLowerCase()}</td><td className="max-w-[260px] truncate" title={g.arquivo}>{g.arquivo}</td>
+              <td className="num">{g.cnpj ? cnpj(g.cnpj) : '—'}</td><td className="num">{dataBR(g.inicio)} a {dataBR(g.fim)}</td>
+              <td className="num text-right">{g.notas}{g.canceladas ? ` (${g.canceladas} canc.)` : ''}</td>
+              <td className="pl-4">{g.mesmo_cnpj ? <span className="chip bg-green-50 text-ok">mesmo CNPJ</span> : <span className="chip bg-red-50 text-bad">outro CNPJ</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
 
 function Corrigir({ id, d, periodo }) {
   const [opcoes, setOpcoes] = useState([])
@@ -161,7 +200,7 @@ function Corrigir({ id, d, periodo }) {
 
 // Cruzamento SPED x SEFAZ: a escrituração do cliente contra as notas autorizadas (XML ou planilha do DF-e)
 export default function Cruzamento({ id, ir }) {
-  const [periodo, setPeriodo] = useState('')
+  const [periodo, setPeriodo] = useState('ultimo')
   const [d, setD] = useState(null)
   const [erro, setErro] = useState(null)
   const [empresa, setEmpresa] = useState(null)
@@ -187,7 +226,7 @@ export default function Cruzamento({ id, ir }) {
 
   const gerarExcel = async () => {
     setGerando(true); setArquivo(null)
-    try { const r = await api.post(`/api/empresas/${id}/cruzamento/abrir`, { periodo: periodo || null }); baixar(r); setArquivo(r) }
+    try { const r = await api.post(`/api/empresas/${id}/cruzamento/abrir`, { periodo: d?.periodo || null }); baixar(r); setArquivo(r) }
     catch (e) { setArquivo({ erro: e.message }) }
     finally { setGerando(false) }
   }
@@ -202,7 +241,7 @@ export default function Cruzamento({ id, ir }) {
       <button className="mb-3 flex items-center gap-1 text-sm text-muted hover:text-navy" onClick={() => ir('empresa', id)}><Icon name="voltar" />{empresa?.nome || 'Empresa'}</button>
       <Titulo sub={`${empresa ? cnpj(empresa.cnpj) + ' · ' : ''}EFD ICMS/IPI e EFD-Contribuições x notas autorizadas (XML ou planilha do DF-e), nota a nota e produto a produto`}
         acoes={<>
-          <select className="input !w-auto !py-1.5" value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
+          <select className="input !w-auto !py-1.5" value={d?.periodo || ''} onChange={(e) => setPeriodo(e.target.value)}>
             <option value="">Todos os meses</option>
             {(d?.meses || []).map((m) => <option key={m} value={m}>{competencia(m)}</option>)}
           </select>
@@ -217,6 +256,7 @@ export default function Cruzamento({ id, ir }) {
 
       {d && (
         <>
+          <Fontes f={d.fontes} />
           {d.avisos.length > 0 && <div className="mb-4 space-y-2">{d.avisos.map((a, i) => <Aviso key={i}>{a}</Aviso>)}</div>}
 
           {res.notas_conferidas > 0 || res.total > 0 ? (
@@ -229,7 +269,7 @@ export default function Cruzamento({ id, ir }) {
             </div>
           ) : null}
 
-          <Totais id={id} mes={periodo || d.meses[0]} />
+          <Totais id={id} mes={d.periodo || d.meses[0]} />
 
           {res.por_tipo.length > 0 && (
             <div className="card mb-6 overflow-hidden">
@@ -257,7 +297,7 @@ export default function Cruzamento({ id, ir }) {
             </div>
           )}
 
-          <Corrigir id={id} d={d} periodo={periodo} />
+          <Corrigir id={id} d={d} periodo={d.periodo} />
 
           {res.total === 0 && res.notas_conferidas > 0 && <Aviso tipo="ok">Nenhuma inconsistência entre o SPED e as notas do SEFAZ importadas.</Aviso>}
 

@@ -32,7 +32,10 @@ O200_FILHOS = {"0205", "0206", "0210", "0220", "0221"}
 # opções que a usuária marca ou desmarca na tela (chave = código do cruzamento)
 OPCOES = [
     ("SO_NO_SEFAZ", "Lançar nota que está no SEFAZ e falta no SPED", True),
-    ("SO_NO_SEFAZ_FIM_MES", "Lançar nota emitida nos últimos dias do mês (pode ser entrada do mês seguinte)", False),
+    ("EMITIDA_EM_OUTRO_MES", "Tirar deste SPED a nota emitida em outro mês (ela vai no SPED do mês da emissão)",
+     False),
+    ("NOTA_ENTRADA_DO_EMITENTE", "Lançar como saída a nota que o fornecedor ou cliente emitiu com a empresa como "
+                                 "remetente (CFOP espelho, ICMS como débito)", True),
     ("CANCELADA_NO_SEFAZ", "Nota cancelada no SEFAZ (própria: COD_SIT 02; de terceiro: sai do SPED)", True),
     ("CANCELADA_NO_SPED", "Nota autorizada lançada como cancelada: lançar com itens e valores", True),
     ("CREDITO_MAIOR", "Crédito de ICMS igual ao destacado (base, alíquota e valor do XML)", True),
@@ -60,9 +63,7 @@ OPCOES = [
     ("VALOR_NOTA_DIVERGENTE", "Valor total da nota igual ao do XML", True),
     ("C190_DIVERGENTE", "Refazer o C190 pela soma dos itens", True),
 ]
-NAO_CORRIGE = {"SO_NO_SPED": "Nota só no SPED: confira se falta o XML ou se a chave está errada (não é apagada).",
-               "NOTA_ENTRADA_DO_EMITENTE": "Nota de entrada do outro contribuinte: confira a operação (não é lançada "
-                                           "automaticamente)."}
+NAO_CORRIGE = {"SO_NO_SPED": "Nota só no SPED: confira se falta o XML ou se a chave está errada (não é apagada)."}
 CODIGOS_ICMS = {"CREDITO_MAIOR", "CREDITO_MENOR", "DEBITO_MENOR", "DEBITO_MAIOR"}
 CODIGOS_CABECALHO = {"DATA_DIVERGENTE", "NUMERO_DIVERGENTE", "PARTICIPANTE_DIVERGENTE", "VALOR_NOTA_DIVERGENTE"}
 CFOP_CODIGOS = {"CFOP_ST", "CFOP_SEM_ST", "CFOP_DEVOLUCAO", "CFOP_ORIGEM", "CFOP_DIVERGENTE"}
@@ -327,9 +328,7 @@ class Corretor:
             sel = []
             for a in lista:
                 op = a["codigo"]
-                if op == "SO_NO_SEFAZ" and a["gravidade"] != "ALTA":
-                    op = "SO_NO_SEFAZ_FIM_MES"
-                elif op == "ICMS_ST_DIVERGENTE" and a["operacao"] == "Entrada":
+                if op == "ICMS_ST_DIVERGENTE" and a["operacao"] == "Entrada":
                     op = "ICMS_ST_ENTRADA"
                 if a["codigo"] in NAO_CORRIGE:
                     self.nao_corrigido(a, NAO_CORRIGE[a["codigo"]])
@@ -342,6 +341,12 @@ class Corretor:
                 continue
             x = self.xml.get(chave)
             cods = {a["codigo"] for a in sel}
+            if "NOTA_ENTRADA_DO_EMITENTE" in cods and x:
+                x = dict(x, ind_oper="1", espelho=True)  # para a empresa é saída, emitida por terceiro
+                regs = self._nota_nova(x, sel[0])
+                if regs:
+                    inserir += regs
+                continue
             if "SO_NO_SEFAZ" in cods:
                 regs = self._nota_nova(x, sel[0])
                 if regs:
@@ -351,7 +356,12 @@ class Corretor:
                 continue
             ini, fim = blocos[chave]
             bloco = A.regs[ini:fim]
-            if "CANCELADA_NO_SEFAZ" in cods:
+            if "EMITIDA_EM_OUTRO_MES" in cods:
+                self._acumular(bloco, [])
+                self.log(cz._num(bloco[0].get(8)), "C100", "nota", "escriturada", "excluída",
+                         "Emitida em outro mês: vai no SPED do mês da emissão")
+                trocas[ini] = (fim, [])
+            elif "CANCELADA_NO_SEFAZ" in cods:
                 trocas[ini] = (fim, self._cancelar(bloco, x))
             elif "CANCELADA_NO_SPED" in cods:
                 regs = self._nota_nova(x, sel[0], antigo=bloco)
@@ -774,7 +784,7 @@ class Corretor:
             bc = 0.0 if not icms else ((d["vl_item"] - (d["vl_desc"] or 0)) if simples else d["vl_bc_icms"])
             aliq = 0.0 if not icms else (round(icms / bc * 100, 2) if simples and bc else d["aliq_icms"])
         else:
-            cfop, cst = d["cfop"], d["cst_icms"]
+            cfop, cst = (cz.cfop_espelho(d["cfop"]) if x.get("espelho") else d["cfop"]), d["cst_icms"]
             bc, aliq, icms = d["vl_bc_icms"], d["aliq_icms"], d["vl_icms"]
         st_op = cz._st_da_operacao(d["cst_icms"])
         bcst = d["vl_bc_icms_st"] if st_op else 0
@@ -811,14 +821,12 @@ class Corretor:
             [r for r in (self._c170_do_xml(d, x, entrada, propria) for _, d in sorted(xi.items())) if r is not None]
         tam = self.tam.get("C100", 31)
         frete = sum(d.get("vl_frete") or 0 for d in xi.values())
-        # entrada emitida no mês anterior e lançada neste: a data de entrada tem de estar no período do arquivo
-        dt_es = fd(x["data"]) if (x["data"] or "")[:7] == self.periodo else fd(f"{self.periodo}-01")
+        # escrituração pela data de emissão: entrada/saída na data da nota
+        dt_es = fd(x["data"])
         ind_pgto = x.get("ind_pag") if x.get("ind_pag") in ("0", "1") else "2"
         ind_frt = x.get("mod_frete") if x.get("mod_frete") in ("0", "1", "2", "3", "4", "9") else ("0" if frete else "9")
         if ind_pgto == "2" or not x.get("mod_frete"):
             self.avisos_pgto = True
-        if dt_es != fd(x["data"]):
-            self.avisos_data = True
         c100 = novo("C100", [x["ind_oper"], x["ind_emit"], cod_part, x["modelo"], "00", cz._num(x["serie"]), num_doc,
                              x["chave"], fd(x["data"]), dt_es, fv(x["vl_doc"]), ind_pgto,
                              fv(sum(d["vl_desc"] or 0 for d in xi.values())), "0",
@@ -1001,11 +1009,8 @@ def corrigir(con, empresa_id: int, periodo: str, opcoes: list[str] | None, pasta
     out = pasta / f"{base}_corrigido_SEFAZ.txt"
     c.arquivo.gravar(out)
     if c.avisos_nota_nova:
-        c.avisos.append("Notas de entrada lançadas pelo programa: a data de entrada foi preenchida com a data de "
-                        "emissão (o XML não tem a data de chegada). Confira antes de transmitir.")
-    if c.avisos_data:
-        c.avisos.append("Notas emitidas no fim do mês anterior foram lançadas neste mês com data de entrada no dia 1º. "
-                        "Ajuste a data se a mercadoria chegou em outro dia.")
+        c.avisos.append("Notas de entrada lançadas pelo programa com data de entrada igual à de emissão (escrituração "
+                        "pela emissão).")
     if c.avisos_pgto:
         c.avisos.append("Em parte das notas lançadas a forma de pagamento ou o frete não vieram no arquivo do SEFAZ "
                         "(a planilha do DF-e não traz): ficaram como 2 (outros) e pelo valor do frete. Com o XML, o "

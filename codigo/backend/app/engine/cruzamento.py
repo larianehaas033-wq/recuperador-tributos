@@ -16,7 +16,6 @@ retificação); BAIXA = conferir (pode ser só forma de escriturar ou crédito n
 """
 from __future__ import annotations
 
-import calendar
 from collections import defaultdict
 
 TOL = 0.01
@@ -64,11 +63,17 @@ INFO = {
         corrigir="Lançar a nota (C100/C170/C190) na EFD do mês da entrada ou saída. Se a nota não é da empresa, "
                  "registrar a manifestação do destinatário (desconhecimento ou operação não realizada)."),
     "NOTA_ENTRADA_DO_EMITENTE": dict(
-        titulo="Nota de entrada emitida pelo outro contribuinte (a mercadoria saiu da empresa) não escriturada",
-        fundamento="NF-e com CFOP de entrada (1.xxx/2.xxx/3.xxx) emitida pelo fornecedor ou cliente: é a entrada dele "
-                   "(ex.: devolução ou retorno que ele recebeu da empresa). Ajuste SINIEF 07/2005.",
-        corrigir="Conferir a operação: se a empresa devolveu ou remeteu a mercadoria, a saída dela deve estar "
-                 "escriturada com a nota correspondente. Não é lançada automaticamente."),
+        titulo="Nota emitida pelo fornecedor ou cliente com a empresa como remetente, não escriturada",
+        fundamento="A NF-e autorizada tem a empresa como destinatária e o fisco cruza com a EFD. Com CFOP de entrada "
+                   "(1.xxx/2.xxx/3.xxx) do emitente, para a empresa é saída (ex.: devolução feita pela nota do "
+                   "fornecedor); o ICMS destacado é débito (estorna o crédito da compra).",
+        corrigir="Escriturar como saída emitida por terceiro (C100 IND_OPER 1, IND_EMIT 1) com o CFOP de saída "
+                 "correspondente (ex.: 2.201 = 6.201) e o ICMS da nota."),
+    "EMITIDA_EM_OUTRO_MES": dict(
+        titulo="Nota escriturada em mês diferente do mês de emissão",
+        fundamento="Regra do escritório: as notas são escrituradas pela data de emissão (DT_DOC no período da EFD).",
+        corrigir="Escriturar a nota no SPED do mês de emissão e tirá-la deste (se o do mês de emissão já foi "
+                 "transmitido, retificá-lo)."),
     "SO_NO_SPED": dict(
         titulo="Nota escriturada no SPED e não encontrada no SEFAZ",
         fundamento="Guia Prático da EFD ICMS/IPI, C100: a chave de acesso deve ser a do documento autorizado.",
@@ -322,11 +327,28 @@ def _carregar(con, empresa_id: int, periodo: str | None):
     return arquivos, notas_sped, notas_xml
 
 
+def mesmo_estabelecimento(notas_sped: list, notas_xml: list) -> tuple[list, list]:
+    """Só entram no cruzamento as notas do SEFAZ do mesmo CNPJ do SPED (a empresa agrupa matriz e filiais pela raiz).
+    Nota sem o estabelecimento gravado (importada antes da 2.1.4) entra. Devolve (notas que entram, de fora)."""
+    estab = {n["cnpj_estab"] for n in notas_sped if n.get("cnpj_estab")}
+    if not estab:
+        return notas_xml, []
+    dentro, fora = [], []
+    for x in notas_xml:
+        (fora if x.get("cnpj_estab") and x["cnpj_estab"] not in estab else dentro).append(x)
+    return dentro, fora
+
+
 def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
     """Cruza a escrituração da empresa com as notas do SEFAZ. periodo = 'AAAA-MM' (vazio = todos os meses)."""
     arquivos, notas_sped, notas_xml = _carregar(con, empresa_id, periodo)
     out = _Coletor()
     avisos: list[str] = []
+    notas_xml, fora = mesmo_estabelecimento(notas_sped, notas_xml)
+    if fora:
+        outros = sorted({x["cnpj_estab"] for x in fora})
+        avisos.append(f"{len(fora)} nota(s) do SEFAZ de outro estabelecimento (CNPJ {', '.join(outros)}) ficaram fora "
+                      "do cruzamento: o SPED é de outro CNPJ. Importe o SPED desse estabelecimento para cruzá-las.")
     periodos_esc = defaultdict(set)  # origem -> meses escriturados
     for a in arquivos:
         periodos_esc["SPED_ICMS" if a["tipo"] == "EFD_ICMS_IPI" else "SPED_CONTRIB"].add(a["p"])
@@ -395,45 +417,41 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
             continue
         sped = sped_por_origem[origem]
         # ---------------------------------------------------------------- nota só no SEFAZ
-        todas_chaves_origem = {n["chave"] for n in con.execute(
-            "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem=? AND chave IS NOT NULL",
-            (empresa_id, origem))}
-        meses_todos = {r[0] for r in con.execute(
-            "SELECT DISTINCT substr(periodo_ini,1,7) FROM arquivos_sped WHERE empresa_id=? AND tipo=?",
-            (empresa_id, COMO_ESCRITURACAO[origem]))}
+        # notas de entrada e saída são escrituradas pela data de emissão (regra da usuária, 21/12/2026)
+        lancada_em = defaultdict(set)
+        for r in con.execute(
+                "SELECT n.chave, substr(a.periodo_ini,1,7) p FROM notas_fiscais n JOIN arquivos_sped a ON a.id=n.arquivo_id "
+                "WHERE n.empresa_id=? AND n.origem=? AND n.chave IS NOT NULL", (empresa_id, origem)):
+            lancada_em[r["chave"]].add(r["p"])
         for x in notas_xml:
-            if x["chave"] in todas_chaves_origem or x["cancelada"]:
-                continue
-            if x["periodo"] not in meses:
-                # entrada emitida no fim do mês anterior, que não está no SPED daquele mês nem neste: é deste mês
-                ant = _fim_do_mes_anterior(x, meses, meses_todos) if origem == "SPED_ICMS" else None
-                if ant and not entrada_do_emitente.get(x["id"]):
-                    out.add("SO_NO_SEFAZ", "ALTA", None, xml=x, escrit=origem, campo="C100",
-                            sefaz=_r(x["vl_doc"]), diferenca=_r(x["vl_doc"]),
-                            detalhe=f"Emitida em {x['data'][8:10]}/{x['data'][5:7]}/{x['data'][:4]}, no fim do mês "
-                                    f"anterior, e não está no SPED de {ant[5:]}/{ant[:4]} nem neste: lançar neste mês "
-                                    "(a data de entrada fica o 1º dia do mês; confira).")
+            if x["cancelada"] or x["periodo"] not in meses or x["periodo"] in lancada_em.get(x["chave"], ()):
                 continue
             if origem == "SPED_CONTRIB" and x["ind_oper"] == "0":
                 continue  # compra sem crédito não precisa estar na EFD-Contribuições
-            grav, det, cod = "ALTA", "", "SO_NO_SEFAZ"
             if x["ind_emit"] == "1" and entrada_do_emitente.get(x["id"]):
-                out.add("NOTA_ENTRADA_DO_EMITENTE", "BAIXA", None, xml=x, escrit=origem, campo="C100",
-                        sefaz=_r(x["vl_doc"]), detalhe=f"CFOP do documento: {entrada_do_emitente[x['id']]}.")
+                if not lancada_em.get(x["chave"]) and origem == "SPED_ICMS":
+                    out.add("NOTA_ENTRADA_DO_EMITENTE", "ALTA", None, xml=x, escrit=origem, campo="C100",
+                            sefaz=_r(x["vl_doc"]), diferenca=_r(x["vl_doc"]),
+                            detalhe=f"CFOP do documento: {entrada_do_emitente[x['id']]}; para a empresa, saída "
+                                    f"(CFOP {', '.join(cfop_espelho(c) for c in entrada_do_emitente[x['id']].split(','))}).")
+                    out.lista[-1]["operacao"] = "Saída"
                 continue
-            if x["ind_oper"] == "0" and x["data"]:
-                ano, mes, dia = (int(v) for v in x["data"].split("-"))
-                prox = f"{ano + (mes == 12)}-{(mes % 12) + 1:02d}"
-                if dia > calendar.monthrange(ano, mes)[1] - 5:
-                    grav = "MEDIA"
-                    if prox in meses_todos:
-                        det = (f"Emitida no fim do mês e também não está no SPED de {prox[5:]}/{prox[:4]}: a correção "
-                               f"do SPED de {prox[5:]}/{prox[:4]} lança a nota como entrada daquele mês.")
-                    else:
-                        det = (f"Emitida no fim do mês; se a mercadoria chegou em {prox[5:]}/{prox[:4]}, a nota vai na "
-                               "EFD desse mês (importe-a para conferir).")
-            out.add("SO_NO_SEFAZ", grav, None, xml=x, escrit=origem, campo="C100",
+            outros = sorted(lancada_em.get(x["chave"], ()))
+            det = (f"Escriturada no SPED de {', '.join(m[5:] + '/' + m[:4] for m in outros)}; pela data de emissão, "
+                   "vai neste mês.") if outros else ""
+            out.add("SO_NO_SEFAZ", "ALTA", None, xml=x, escrit=origem, campo="C100",
                     sefaz=_r(x["vl_doc"]), diferenca=_r(x["vl_doc"]), detalhe=det)
+
+        # ---------------------------------------------------------------- nota emitida em outro mês
+        if origem == "SPED_ICMS":
+            for chave, n in sped.items():
+                if (n["cod_sit"] or "00") in CANCELADA_SPED or not n["data"] or n["data"][:7] == n["periodo_arquivo"]:
+                    continue
+                m = n["data"][:7]
+                out.add("EMITIDA_EM_OUTRO_MES", "MEDIA", n, escrit=origem, campo="DT_DOC", sped=_r(n["vl_doc"]),
+                        detalhe=f"Emitida em {n['data'][8:10]}/{m[5:]}/{m[:4]} e escriturada em "
+                                f"{n['periodo_arquivo'][5:]}/{n['periodo_arquivo'][:4]}: pela data de emissão, vai no "
+                                f"SPED de {m[5:]}/{m[:4]}" + (" (já está lá)." if m in lancada_em.get(chave, ()) else "."))
 
         # ---------------------------------------------------------------- nota só no SPED
         for chave, n in sped.items():
@@ -524,16 +542,11 @@ def _cruzar_nota(out: _Coletor, origem: str, n: dict, x: dict, its: list, itx: l
             _cruzar_itens_contrib(out, origem, n, x, por_num_s, por_num_x, entrada, propria, stats)
 
 
-def _fim_do_mes_anterior(x: dict, meses: set, meses_todos: set) -> str | None:
-    """Entrada emitida nos últimos 5 dias do mês anterior a um mês em análise, com o SPED daquele mês importado.
-    Devolve o mês de emissão (AAAA-MM) ou None."""
-    if x["ind_oper"] != "0" or not x["data"] or not x["periodo"]:
-        return None
-    ano, mes, dia = (int(v) for v in x["data"].split("-"))
-    prox = f"{ano + (mes == 12)}-{(mes % 12) + 1:02d}"
-    if prox in meses and x["periodo"] in meses_todos and dia > calendar.monthrange(ano, mes)[1] - 5:
-        return x["periodo"]
-    return None
+def cfop_espelho(cfop: str) -> str:
+    """CFOP de saída da empresa para a nota que o outro contribuinte emitiu com CFOP de entrada (1.xxx -> 5.xxx,
+    2.xxx -> 6.xxx, 3.xxx -> 7.xxx, mesmo final: devolução de venda dele = devolução de compra da empresa)."""
+    c = (cfop or "").strip()
+    return {"1": "5", "2": "6", "3": "7"}.get(c[:1], c[:1]) + c[1:] if len(c) == 4 else c
 
 
 _REGRAS = None
@@ -616,6 +629,8 @@ def _cruzar_itens_icms(out, origem, n, x, por_s, por_x, entrada, propria, simple
         # CFOP
         if entrada and not propria:
             cod = _cfop_entrada(d["cfop"], s["cfop"], _tem_st(d["cst_icms"]))
+        elif not propria and (d["cfop"] or "")[:1] in "123":  # nota do emitente com CFOP de entrada: espelho
+            cod = None if (s["cfop"] or "") == cfop_espelho(d["cfop"]) else "CFOP_DIVERGENTE"
         else:
             cod = None if (s["cfop"] or "") == (d["cfop"] or "") else "CFOP_DIVERGENTE"
         if cod:

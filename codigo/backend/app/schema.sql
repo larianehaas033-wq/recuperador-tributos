@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS arquivos_sped (
     regime        TEXT,                      -- EFD-Contribuições: regime do período (registro 0110)
     assinado      INTEGER,                   -- 1 = tem a assinatura digital do PVA (arquivo transmitido)
     le_ajustes    INTEGER,                   -- 1 = importado por versão que grava M220/M620 (1.4.25+)
+    cnpj          TEXT,                      -- SPED: CNPJ do registro 0000
     qtd_registros INTEGER,
     importado_em  TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -61,7 +62,9 @@ CREATE TABLE IF NOT EXISTS notas_fiscais (
     vl_pis        REAL,
     vl_cofins     REAL,
     ind_pag       TEXT,                      -- XML: indicador da forma de pagamento (0 à vista, 1 a prazo)
-    mod_frete     TEXT                       -- XML: modalidade do frete (transp/modFrete)
+    mod_frete     TEXT,                      -- XML: modalidade do frete (transp/modFrete)
+    cnpj_estab    TEXT                       -- CNPJ do estabelecimento da empresa na nota (SPED: 0000/C010; XML: emitente
+                                             -- na emissão própria, destinatário nas compras)
 );
 CREATE INDEX IF NOT EXISTS ix_nf_chave ON notas_fiscais(chave);
 CREATE INDEX IF NOT EXISTS ix_nf_emp ON notas_fiscais(empresa_id, origem, periodo);

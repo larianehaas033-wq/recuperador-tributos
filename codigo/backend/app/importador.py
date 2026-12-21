@@ -22,7 +22,7 @@ ITEM_COLS = [
 NOTA_COLS = [
     "empresa_id", "arquivo_id", "origem", "chave", "modelo", "serie", "numero", "data", "periodo", "ind_oper",
     "ind_emit", "cnpj_emit", "cnpj_part", "crt_emit", "cod_sit", "cancelada", "vl_doc", "vl_icms", "vl_icms_st", "vl_pis",
-    "vl_cofins", "fin_nfe", "chave_ref", "vl_cred_sn", "resumo_pis", "ind_pag", "mod_frete",
+    "vl_cofins", "fin_nfe", "chave_ref", "vl_cred_sn", "resumo_pis", "ind_pag", "mod_frete", "cnpj_estab",
 ]
 
 REGIME = {"1": "LUCRO_REAL", "2": "LUCRO_PRESUMIDO", "3": "MISTO"}
@@ -100,6 +100,17 @@ def arquivo_assinado(path: Path) -> bool:
     return i >= 0 and b"SBRCAAEPDR" in fim[i:]
 
 
+def _cnpj_0000(path: Path, tipo: str) -> str:
+    """CNPJ do registro 0000 (EFD ICMS/IPI: campo 7; EFD-Contribuições: campo 9)."""
+    from .parsers.sped_common import only_digits
+    try:
+        with path.open("r", encoding="latin-1", errors="replace") as fh:
+            f = fh.readline().strip().split("|")
+        return only_digits(f[7] if tipo == "EFD_ICMS_IPI" else f[9]) if len(f) > 9 else ""
+    except OSError:
+        return ""
+
+
 def _guardar_copia(path: Path, h: str) -> Path:
     """Guarda uma cópia da EFD ICMS/IPI na pasta de dados: o "Corrigir SPED pelo SEFAZ" parte do arquivo original,
     mesmo que o arquivo escolhido seja movido ou apagado depois."""
@@ -124,6 +135,12 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
     with db.tx() as con:
         ja = con.execute("SELECT id, caminho FROM arquivos_sped WHERE hash = ?", (h,)).fetchone()
         if ja:
+            cnpj0 = _cnpj_0000(path, tipo)
+            if cnpj0:  # importado antes da 2.1.4: grava o CNPJ do arquivo e o estabelecimento das notas
+                con.execute("UPDATE arquivos_sped SET cnpj=? WHERE id=? AND cnpj IS NULL", (cnpj0, ja["id"]))
+                if tipo == "EFD_ICMS_IPI":
+                    con.execute("UPDATE notas_fiscais SET cnpj_estab=? WHERE arquivo_id=? AND cnpj_estab IS NULL",
+                                (cnpj0, ja["id"]))
             if tipo == "EFD_ICMS_IPI" and not Path(ja["caminho"] or "").is_file():
                 # importado antes da 2.1.1 (sem cópia guardada): guarda agora, para o "Corrigir SPED pelo SEFAZ"
                 con.execute("UPDATE arquivos_sped SET caminho=? WHERE id=?", (str(_guardar_copia(path, h)), ja["id"]))
@@ -160,9 +177,9 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
         caminho = _guardar_copia(path, h) if tipo == "EFD_ICMS_IPI" else path
         cur = con.execute(
             "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, periodo_ini, periodo_fim, finalidade,"
-            " regime, qtd_registros, assinado, le_ajustes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            " regime, qtd_registros, assinado, le_ajustes, cnpj) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (empresa_id, tipo, path.name, str(caminho), h, r.dt_ini, r.dt_fin, r.finalidade, regime, r.registros,
-             1 if assinado else 0, 1 if tipo == "EFD_CONTRIB" else None),
+             1 if assinado else 0, 1 if tipo == "EFD_CONTRIB" else None, r.cnpj),
         )
         atualizar_regime(con, empresa_id)
         con.execute("UPDATE analises SET desatualizada=1 WHERE empresa_id=?", (empresa_id,))
@@ -172,6 +189,7 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
         nota_ids: dict[int, int] = {}
         for n in r.notas:
             vals = dict(n, empresa_id=empresa_id, arquivo_id=arquivo_id, origem=origem_doc,
+                        cnpj_estab=n.get("cnpj_estab") or r.cnpj,
                         cnpj_emit=r.cnpj if n.get("ind_emit") == "0" else n.get("cnpj_part"),
                         resumo_pis=json.dumps(n["c175"]) if n.get("c175") else None)
             cur = con.execute(
@@ -304,6 +322,10 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                             " WHERE chave=? AND origem='XML' AND fin_nfe IS NULL",
                             (n.get("fin_nfe"), n.get("chave_ref"), n.get("vl_cred_sn"), n.get("crt_emit"), n["chave"]))
             resumo["completadas"] += c.rowcount
+            if n["chave"] in existentes:  # importado antes da 2.1.4: grava o estabelecimento da empresa na nota
+                con.execute("UPDATE notas_fiscais SET cnpj_estab=CASE WHEN substr(cnpj_emit,1,8)=(SELECT raiz_cnpj FROM "
+                            "empresas e WHERE e.id=notas_fiscais.empresa_id) THEN cnpj_emit ELSE ? END WHERE chave=? AND "
+                            "origem='XML' AND cnpj_estab IS NULL", (n["cnpj_dest"], n["chave"]))
             if n["chave"] in existentes and (n.get("ind_pag") or n.get("mod_frete")):
                 con.execute("UPDATE notas_fiscais SET ind_pag=coalesce(ind_pag, ?), mod_frete=coalesce(mod_frete, ?) "
                             "WHERE chave=? AND origem='XML'", (n.get("ind_pag"), n.get("mod_frete"), n["chave"]))
@@ -336,7 +358,7 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                 cur = con.execute(
                     "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, finalidade) VALUES"
                     " (?,?,?,?,?,?)",
-                    (empresa_id, "XML_NFE", "Lote de XMLs", ";".join(str(p) for p in paths)[:500],
+                    (empresa_id, "XML_NFE", rotulo if rotulo != "XMLs" else "Lote de XMLs", ";".join(str(p) for p in paths)[:500],
                      f"{h}-{empresa_id}", "original"),
                 )
                 arquivos[empresa_id] = cur.lastrowid
@@ -355,6 +377,7 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                 fin_nfe=n.get("fin_nfe"), chave_ref=n.get("chave_ref"), vl_cred_sn=n.get("vl_cred_sn"),
                 cancelada=cancelada, vl_doc=n["vl_doc"], vl_icms=n["vl_icms"], vl_icms_st=n["vl_icms_st"],
                 vl_pis=n["vl_pis"], vl_cofins=n["vl_cofins"], ind_pag=n.get("ind_pag") or None,
+                cnpj_estab=n["cnpj_emit"] if emp_emit == empresa_id else n["cnpj_dest"],
                 mod_frete=n.get("mod_frete") or None,
             )
             cur = con.execute(

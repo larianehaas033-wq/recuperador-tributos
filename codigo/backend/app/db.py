@@ -27,9 +27,9 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 
 MIGRACOES = {"itens_nota": [("cst_ibscbs", "TEXT"), ("cclasstrib", "TEXT"), ("vl_frete", "REAL"), ("vl_seg", "REAL"),
                             ("vl_outro", "REAL"), ("vl_cred_sn", "REAL"), ("aliq_icms_st", "REAL")],
-             "arquivos_sped": [("regime", "TEXT"), ("assinado", "INTEGER"), ("le_ajustes", "INTEGER")], "notas_fiscais": [("crt_emit", "TEXT"), ("fin_nfe", "TEXT"), ("chave_ref", "TEXT"),
+             "arquivos_sped": [("regime", "TEXT"), ("assinado", "INTEGER"), ("le_ajustes", "INTEGER"), ("cnpj", "TEXT")], "notas_fiscais": [("crt_emit", "TEXT"), ("fin_nfe", "TEXT"), ("chave_ref", "TEXT"),
                                ("vl_cred_sn", "REAL"), ("resumo_pis", "TEXT"),
-                               ("ind_pag", "TEXT"), ("mod_frete", "TEXT")],
+                               ("ind_pag", "TEXT"), ("mod_frete", "TEXT"), ("cnpj_estab", "TEXT")],
              "creditos_identificados": [("num_item", "TEXT")],
              "analises": [("desatualizada", "INTEGER DEFAULT 0")],
              "empresas": [("regime_manual", "TEXT")],
