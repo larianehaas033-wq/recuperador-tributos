@@ -330,6 +330,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
   const [filtro, setFiltro] = useState('')
   const [escolhas, setEscolhas] = useState({})
   const [salvando, setSalvando] = useState(false)
+  const [salvandoLinha, setSalvandoLinha] = useState(null)
   const [msgEscolha, setMsgEscolha] = useState(null)
   const [paraCliente, setParaCliente] = useState(null)
   const [editaNcm, setEditaNcm] = useState({})
@@ -366,20 +367,28 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
       }, 350)
     }
   }
-  const cancelarNcm = (idx) => {
+  const limparLinha = (idx) => {
+    clearTimeout(timers.current[idx])
     setEditaNcm((x) => ({ ...x, [idx]: false })); setPrevias((p) => ({ ...p, [idx]: null })); setSugestoes((x) => { const n = { ...x }; delete n[idx]; return n })
     setEscolhas((e) => { const n = { ...e }; delete n[idx]; return n })
   }
-  const salvarEscolhas = async () => {
-    setSalvando(true); setMsgEscolha(null)
+  const cancelarNcm = limparLinha   // "Desfazer" e "cancelar": a linha volta ao que estava antes da alteração
+  const alterada = (l) => { const e = escolhas[l.idx]; return !!e && (!!(e.ncm || '').replace(/\D/g, '') || (e.cclasstrib != null && e.cclasstrib !== '')) }
+  // grava as escolhas pela mesma rota do "Salvar escolhas"; com idx, manda só aquele produto
+  const salvarEscolhas = async (so = null) => {
+    if (so == null) setSalvando(true); else setSalvandoLinha(so)
+    setMsgEscolha(null)
     try {
-      const lista = Object.entries(escolhas).map(([idx, v]) => ({ idx: Number(idx), ...v, ncm: v.ncm ? v.ncm.replace(/\D/g, '') : undefined }))
+      const lista = Object.entries(escolhas).filter(([idx]) => so == null || Number(idx) === so)
+        .map(([idx, v]) => ({ idx: Number(idx), ...v, ncm: v.ncm ? v.ncm.replace(/\D/g, '') : undefined }))
       const r = await api.post('/api/ncm/escolhas', { lote: res.lote, escolhas: lista })
       const porIdx = Object.fromEntries(r.linhas.map((x) => [x.idx, x]))
       setRes((old) => ({ ...old, linhas: old.linhas.map((l) => (porIdx[l.idx] ? { ...l, ...porIdx[l.idx] } : l)) }))
-      setEscolhas({}); setEditaNcm({}); setPrevias({}); setSugestoes({})
-      setMsgEscolha({ tipo: 'ok', texto: `${r.linhas.length} produtos confirmados. Ficam gravados para este cliente: na próxima importação já aparecem como Certo.` })
-    } catch (e) { setMsgEscolha({ tipo: 'erro', texto: e.message }) } finally { setSalvando(false) }
+      if (so == null) { setEscolhas({}); setEditaNcm({}); setPrevias({}); setSugestoes({}) } else limparLinha(so)
+      setMsgEscolha({ tipo: 'ok', texto: so == null
+        ? `${r.linhas.length} produtos confirmados. Ficam gravados para este cliente: na próxima importação já aparecem como Certo.`
+        : `Produto confirmado: ${res.linhas.find((l) => l.idx === so)?.descricao || ''}. Fica gravado para este cliente.` })
+    } catch (e) { setMsgEscolha({ tipo: 'erro', texto: e.message }) } finally { if (so == null) setSalvando(false); else setSalvandoLinha(null) }
   }
   const gerarParaCliente = async () => {
     setMsgEscolha(null)
@@ -442,7 +451,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
         className={`flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-10 text-center ${arrastando ? 'border-gold bg-gold-100/40' : 'border-line'}`}>
         <Icon name="importar" className="h-7 w-7 text-navy-600" />
         <div className="mt-2 font-semibold text-navy">Arraste a planilha de produtos ou os XMLs</div>
-        <div className="mt-1 max-w-xl text-sm text-muted">Planilha do Excel (.xlsx ou .xls) ou .csv com a coluna NCM, e se tiver, código, descrição e valor (calcula a CBS e o IBS de 2027). Sem a coluna NCM, o programa usa o NCM dos produtos que já estão no catálogo. Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota. Ou o SPED Fiscal/Contribuições (.txt): usa o cadastro de produtos do cliente (registro 0200).</div>
+        <div className="mt-1 max-w-xl text-sm text-muted">Planilha do Excel (.xlsx ou .xls) ou .csv com a coluna NCM, e se tiver, código, código de barras (EAN/GTIN), descrição e valor (calcula a CBS e o IBS de 2027). Sem a coluna NCM, o programa usa o NCM dos produtos que já estão no catálogo. Ou XMLs de NF-e/NFC-e (soltos, em pasta ou .zip): o programa refaz o IBS/CBS de cada item como a apuração assistida e compara com a nota. Ou o SPED Fiscal/Contribuições (.txt): usa o cadastro de produtos do cliente (registro 0200).</div>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <button className="btn-primary" disabled={!!job} onClick={() => remoto ? input.current.click() : escolher('arquivos')}><Icon name="arquivo" />Escolher arquivos</button>
           <button className="btn-ghost" disabled={!!job} onClick={() => remoto ? inputPasta.current.click() : escolher('pasta')}><Icon name="pasta" />Escolher pasta de XMLs</button>
@@ -477,7 +486,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                 ))}
               </div>
               <div className="flex flex-wrap gap-2">
-                <button className="btn-primary" disabled={!nEscolhas || salvando} onClick={salvarEscolhas}>{salvando ? 'Salvando...' : `Salvar escolhas${nEscolhas ? ` (${nEscolhas})` : ''}`}</button>
+                <button className="btn-primary" disabled={!nEscolhas || salvando} onClick={() => salvarEscolhas()}>{salvando ? 'Salvando...' : `Salvar escolhas${nEscolhas ? ` (${nEscolhas})` : ''}`}</button>
                 <button className="btn-ghost" onClick={gerarParaCliente}><Icon name="excel" />Gerar planilha para o cliente</button>
                 <button className="btn-ghost" disabled={!!job} onClick={() => reanalisar(res.lote)}><Icon name="atualizar" />Analisar de novo</button>
                 <button className="btn-gold" onClick={abrir}><Icon name="excel" />Abrir planilha completa</button>
@@ -485,11 +494,11 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
             </div>
             {msgEscolha && <Aviso tipo={msgEscolha.tipo}>{msgEscolha.texto}</Aviso>}
             {paraCliente && <ParaCliente r={paraCliente} remoto={remoto} />}
-            <p className="text-xs text-muted">Escolha o cClassTrib certo na coluna da tabela (ou clique no NCM para corrigir) e salve. A escolha fica gravada para este cliente, e a planilha para o cliente traz o que ele precisa mudar no sistema dele.</p>
+            <p className="text-xs text-muted">Escolha o cClassTrib certo na coluna da tabela (ou clique no NCM para corrigir) e salve: um produto por vez, no botão Salvar da linha, ou todos de uma vez em Salvar escolhas. Desfazer volta a linha ao que estava. A escolha fica gravada para este cliente, e a planilha para o cliente traz o que ele precisa mudar no sistema dele.</p>
             <TabelaRolavel className="rounded-md border border-line">
               <table className="w-full">
                 <thead className="bg-navy-50"><tr>
-                  <th className="th">Código</th><th className="th">Descrição</th><th className="th">NCM</th><th className="th">Situação</th>
+                  <th className="th">Código</th><th className="th">Código de barras</th><th className="th">Descrição</th><th className="th">NCM</th><th className="th">Situação</th>
                   <th className="th">cClassTrib</th><th className="th">Tratamento</th>{res.notas > 0 && <th className="th">Na nota</th>}
                 </tr></thead>
                 <tbody>
@@ -497,6 +506,7 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                     <React.Fragment key={i}>
                     <tr>
                       <td className="td num">{l.codigo}</td>
+                      <td className="td num text-xs">{l.cod_barras}</td>
                       <td className="td min-w-[180px]">{l.descricao}
                         {l.notas_total > 0 && <div className="mt-1">
                           <button className="text-[11px] text-navy underline decoration-dotted" onClick={() => setAbreNotas((x) => ({ ...x, [l.idx]: !x[l.idx] }))}>
@@ -563,12 +573,21 @@ function VariosProdutos({ aoSalvar, remoto, admin }) {
                                 {l.opcoes.map((o) => <option key={o.cclasstrib} value={o.cclasstrib} title={o.descricao}>{o.rotulo}</option>)}
                               </select>
                             : <span className="font-semibold">{l.cclasstrib || '—'}</span>}
+                        {alterada(l) && <div className="mt-1.5 flex gap-1 font-sans">
+                          <button className="rounded bg-navy px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-navy-700 disabled:opacity-50"
+                            title="Grava só este produto (o mesmo que o Salvar escolhas faz)"
+                            disabled={salvando || salvandoLinha != null || previas[l.idx]?.ok === false}
+                            onClick={() => salvarEscolhas(l.idx)}>{salvandoLinha === l.idx ? 'Salvando...' : 'Salvar'}</button>
+                          <button className="rounded border border-line bg-white px-2 py-0.5 text-[11px] text-muted hover:text-bad"
+                            title="Volta a linha ao NCM e ao cClassTrib que estavam antes" disabled={salvandoLinha === l.idx}
+                            onClick={() => limparLinha(l.idx)}>Desfazer</button>
+                        </div>}
                       </td>
                       <td className="td text-xs">{l.reducao == null ? '' : red({ reducao_cbs: l.reducao })}</td>
                       {res.notas > 0 && <td className={`td num ${l.confere ? '' : 'font-semibold text-bad'}`}>{l.usado || '—'}</td>}
                     </tr>
                     {l.conferir && (
-                      <tr><td colSpan={res.notas > 0 ? 7 : 6} className="border-0 px-3 pb-2.5 pt-0 text-xs text-muted">
+                      <tr><td colSpan={res.notas > 0 ? 8 : 7} className="border-0 px-3 pb-2.5 pt-0 text-xs text-muted">
                         <button className="text-navy underline decoration-dotted" onClick={() => setAbreMotivo((x) => ({ ...x, [l.idx]: !x[l.idx] }))}>
                           {abreMotivo[l.idx] ? 'esconder o que conferir' : 'o que conferir / base legal'}</button>
                         {abreMotivo[l.idx] && <div className="mt-1 rounded bg-slate-50 p-2 leading-5">{l.conferir}</div>}

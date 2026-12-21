@@ -93,7 +93,7 @@ def test_sped_notas_e_previa_de_ncm():
     from openpyxl import load_workbook
     wb = load_workbook(config.DATA_DIR / "relatorios" / pc["arquivo"])
     assert "Notas com os produtos" in wb.sheetnames
-    assert "NF 100" in str(wb["Correções"]["N6"].value)
+    assert "NF 100" in str(wb["Correções"]["O6"].value)
 
 
 def test_planilhas_do_excel_xls_xml_html_e_aba_certa():
