@@ -347,6 +347,13 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
     modelos_xml = {n["modelo"] for n in notas_xml}
     datas_xml = sorted(n["data"] for n in notas_xml if n["data"])
     cob_ini, cob_fim = (datas_xml[0], datas_xml[-1]) if datas_xml else (None, None)
+    # cobertura por modelo e operação: XMLs de NFC-e de parte do mês não fazem as outras parecerem "só no SPED"
+    cob = {}
+    for n in notas_xml:
+        if n["data"]:
+            k = (n["modelo"], n["ind_oper"])
+            a, b = cob.get(k, (n["data"], n["data"]))
+            cob[k] = (min(a, n["data"]), max(b, n["data"]))
     if "65" not in modelos_xml and any(n["modelo"] == "65" for n in notas_sped):
         avisos.append("NFC-e (modelo 65) não conferidas: o arquivo do SEFAZ importado só tem NF-e. Importe os XMLs "
                       "das NFC-e para cruzá-las também.")
@@ -434,10 +441,12 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
                 continue
             if (n["cod_sit"] or "00") in CANCELADA_SPED:
                 continue
-            if not n["data"] or not cob_ini or not (cob_ini <= n["data"] <= cob_fim):
+            ci, cf = cob.get((n["modelo"], n["ind_oper"]), (None, None))
+            if not n["data"] or not ci or not (ci <= n["data"] <= cf):
                 continue
             out.add("SO_NO_SPED", "MEDIA", n, escrit=origem, campo="C100", sped=_r(n["vl_doc"]),
-                    detalhe=f"O arquivo do SEFAZ importado cobre de {cob_ini} a {cob_fim}.")
+                    detalhe=f"O arquivo do SEFAZ importado ({'NFC-e' if n['modelo'] == '65' else 'NF-e'}, "
+                            f"{'saídas' if n['ind_oper'] == '1' else 'entradas'}) cobre de {ci} a {cf}.")
 
         # ---------------------------------------------------------------- nota nos dois
         for chave, n in sped.items():

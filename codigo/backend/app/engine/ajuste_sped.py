@@ -294,13 +294,13 @@ class Corretor:
         self.tam = {}
         for r in A.regs:
             self.tam.setdefault(r.reg, len(r.f))
-        self.tem_c170_propria = False
+        self.c170_propria: set[str] = set()
         blocos = self._blocos()
         for chave, (ini, fim) in blocos.items():
             c100 = A.regs[ini]
-            if c100.get(3) == "0" and any(A.regs[j].reg == "C170" for j in range(ini + 1, fim)):
-                self.tem_c170_propria = True
-                break
+            if c100.get(3) == "0" and c100.get(5) not in self.c170_propria \
+                    and any(A.regs[j].reg == "C170" for j in range(ini + 1, fim)):
+                self.c170_propria.add(c100.get(5))  # modelos de emissão própria escriturados com C170
 
         chaves = {a["chave"] for a in incs if a["chave"]}
         self.xml, self.xitens = _xml_da_empresa(con, eid, chaves)
@@ -793,11 +793,13 @@ class Corretor:
         entrada = x["ind_oper"] == "0"
         num_doc = cz._num(x["numero"])
         self._chave_atual = x["chave"]
-        if x["modelo"] != "55":
-            self.nao_corrigido(inc, "Só NF-e (modelo 55) é lançada automaticamente.")
+        if x["modelo"] not in ("55", "65") or (x["modelo"] == "65" and not propria):
+            self.nao_corrigido(inc, "Só NF-e e NFC-e de emissão própria são lançadas automaticamente.")
             return []
-        cod_part = self._participante(x["cnpj_part"], num_doc)
-        if not cod_part:
+        nfce = x["modelo"] == "65"
+        # NFC-e: sem participante no C100 (Guia Prático, C100 de NFC-e: COD_PART vazio)
+        cod_part = "" if nfce else self._participante(x["cnpj_part"], num_doc)
+        if not nfce and not cod_part:
             self.nao_corrigido(inc, f"O participante (CNPJ/CPF {x['cnpj_part']}) não está no 0150 deste SPED e não há "
                                     "XML dele importado (a planilha do DF-e não traz nome e endereço): importe o XML da "
                                     "nota ou cadastre-o no sistema.")
@@ -805,7 +807,7 @@ class Corretor:
         if not xi:
             self.nao_corrigido(inc, "A nota não tem itens no XML/planilha importada.")
             return []
-        c170s = [] if (propria and not self.tem_c170_propria) else \
+        c170s = [] if (propria and x["modelo"] not in self.c170_propria) else \
             [r for r in (self._c170_do_xml(d, x, entrada, propria) for _, d in sorted(xi.items())) if r is not None]
         tam = self.tam.get("C100", 31)
         frete = sum(d.get("vl_frete") or 0 for d in xi.values())
@@ -817,7 +819,7 @@ class Corretor:
             self.avisos_pgto = True
         if dt_es != fd(x["data"]):
             self.avisos_data = True
-        c100 = novo("C100", [x["ind_oper"], x["ind_emit"], cod_part, "55", "00", cz._num(x["serie"]), num_doc,
+        c100 = novo("C100", [x["ind_oper"], x["ind_emit"], cod_part, x["modelo"], "00", cz._num(x["serie"]), num_doc,
                              x["chave"], fd(x["data"]), dt_es, fv(x["vl_doc"]), ind_pgto,
                              fv(sum(d["vl_desc"] or 0 for d in xi.values())), "0",
                              fv(sum(d["vl_item"] or 0 for d in xi.values())), ind_frt, fv(frete),

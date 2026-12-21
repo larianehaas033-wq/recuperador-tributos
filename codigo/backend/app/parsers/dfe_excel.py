@@ -13,6 +13,54 @@ from .sped_common import only_digits
 COLUNAS_MINIMAS = {"ChaveAcesso", "IdItem", "ValorICMS", "NcmProduto", "CfopProduto"}
 
 
+# Nomes alternativos das colunas (planilhas de itens de NFC-e e exportações com nome diferente). O nome do
+# leiaute de NF-e do DF-e tem prioridade; o alternativo só vale quando ele não existe na planilha.
+ALIASES = {
+    "ChaveAcesso": ("chaveacessonfce", "chaveacessonfe", "chavedeacesso", "chaveacessodocumento", "chave"),
+    "IdItem": ("numeroitem", "nitem", "numitem", "item"),
+    "NcmProduto": ("ncm", "codigoncm"),
+    "CfopProduto": ("cfop",),
+    "ValorICMS": ("valoricms", "vlicms", "vicms"),
+    "DataEmissaoNfe": ("dataemissaonfce", "dataemissao", "dataemissaodocumento", "dhemi"),
+    "NumeroDocumento": ("numeronfce", "numeronfe", "numero", "nnf"),
+    "SerieDocumento": ("serienfce", "serie"),
+    "ValorTotalProduto": ("valorproduto", "vprod", "valortotalitem"),
+    "DescricaoProduto": ("descricao", "xprod"),
+    "Produto": ("codigoproduto", "cprod"),
+    "QuantidadeUnidadeComercial": ("quantidade", "qcom"),
+    "UnidadeComercial": ("unidade", "ucom"),
+    "ValorDesconto": ("desconto", "vdesc"),
+    "ValorBaseCalculoICMS": ("basecalculoicms", "vbc", "valorbcicms"),
+    "PercentualIcmsAliq": ("aliquotaicms", "picms"),
+    "CnpjEmitente": ("cnpjdoemitente",),
+    "SituacaoDocumento": ("situacao", "situacaonfce"),
+}
+
+
+def _n(x) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(x or "")).encode("ascii", "ignore").decode().lower()
+    return "".join(ch for ch in t if ch.isalnum())
+
+
+def _cabecalho(cab: list) -> list[str]:
+    """Troca os nomes alternativos pelo nome do leiaute de NF-e do DF-e."""
+    nomes = [str(c) if c is not None else "" for c in cab]
+    presentes = set(nomes)
+    norm = [_n(c) for c in nomes]
+    for canon, alts in ALIASES.items():
+        if canon in presentes:
+            continue
+        for alt in alts:
+            if alt in norm:
+                i = norm.index(alt)
+                if nomes[i] not in ALIASES or nomes[i] == canon:
+                    nomes[i] = canon
+                    presentes.add(canon)
+                    break
+    return nomes
+
+
 def eh_planilha_dfe(path: Path) -> bool:
     if path.suffix.lower() not in (".xlsx", ".xlsm"):
         return False
@@ -20,7 +68,7 @@ def eh_planilha_dfe(path: Path) -> bool:
         import openpyxl
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
         cab = next(wb.worksheets[0].iter_rows(values_only=True), ())
-        return COLUNAS_MINIMAS <= {str(c) for c in cab if c}
+        return COLUNAS_MINIMAS <= set(_cabecalho(list(cab)))
     except Exception:  # noqa: BLE001
         return False
 
@@ -53,11 +101,17 @@ def _s(v) -> str:
     return str(v).strip()
 
 
+def _situacao_ok(v) -> bool:
+    """Autorizada, salvo situação de cancelada, denegada ou inutilizada (planilhas de NFC-e usam outros textos)."""
+    t = _n(v)
+    return not t or not any(x in t for x in ("cancel", "deneg", "inutil", "101", "110", "301", "302"))
+
+
 def ler_planilha_dfe(path: Path) -> list[dict]:
     import openpyxl
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     linhas = wb.worksheets[0].iter_rows(values_only=True)
-    cab = [str(c) if c is not None else "" for c in next(linhas)]
+    cab = _cabecalho(list(next(linhas)))
     notas: dict[str, dict] = {}
     for vals in linhas:
         r = dict(zip(cab, vals))
@@ -80,7 +134,7 @@ def ler_planilha_dfe(path: Path) -> list[dict]:
                 nome_emit="", uf_emit=_s(r.get("UfEmitente")), crt_emit="1" if simples else "3",
                 cnpj_dest=only_digits(_s(r.get("CnpjDoDestinatario")) or _s(r.get("CpfDoDestinatario"))),
                 dest_cpf=bool(_s(r.get("CpfDoDestinatario"))), nome_dest="", uf_dest=_s(r.get("UfDestinatario")),
-                cstat="", autorizada=_s(r.get("SituacaoDocumento")).lower().startswith("autoriz"),
+                cstat="", autorizada=_situacao_ok(r.get("SituacaoDocumento")),
                 vl_doc=0.0, vl_icms=0.0, vl_icms_st=0.0, vl_pis=0.0, vl_cofins=0.0, itens=[], fonte="DFE_EXCEL",
             )
         orig = _s(r.get("OrigemMercadoria"))[:1]
