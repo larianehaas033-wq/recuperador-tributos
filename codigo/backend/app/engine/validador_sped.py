@@ -64,6 +64,20 @@ NUMERICOS = {
     "H010": [4, 5, 6],
 }
 DATAS = {"0000": [4, 5], "C100": [10, 11], "E100": [2, 3], "E116": [4], "H005": [2]}
+# Registros filhos do C100 e os modelos (COD_MOD do C100) em que podem ser informados: título de cada registro no
+# Guia Prático da EFD ICMS/IPI 3.2.5 (ex.: "REGISTRO C170: ITENS DO DOCUMENTO (CÓDIGO 01, 1B, 04 e 55)") e Exceção 9 do
+# C100 (NFC-e: só C100, C190, C191, C195, C197 e C185). Fora disso o PVA recusa a importação: "O registro não deve ser
+# informado para o modelo de documento do Registro Pai".
+MODELOS_FILHO = {
+    "C101": {"55"}, "C105": {"55"}, "C110": {"01", "1B", "04", "55"}, "C111": {"01", "1B", "04", "55"},
+    "C112": {"01", "1B", "04", "55"}, "C113": {"01", "1B", "04", "55"}, "C114": {"01", "1B", "04", "55"},
+    "C115": {"01", "1B", "04"}, "C116": {"01", "1B", "04", "55"}, "C120": {"01", "55"}, "C140": {"01"}, "C141": {"01"},
+    "C160": {"01", "04"}, "C165": {"01"}, "C170": {"01", "1B", "04", "55"}, "C171": {"01", "55"}, "C172": {"01"},
+    "C173": {"01", "55"}, "C174": {"01"}, "C175": {"01", "55"}, "C176": {"01", "55"}, "C177": {"01", "55"},
+    "C179": {"01"}, "C180": {"01", "1B", "04", "55"}, "C181": {"01", "1B", "04", "55"},
+    "C185": {"01", "1B", "04", "55", "65"}, "C186": {"01", "1B", "04", "55"}, "C191": {"55", "65"},
+}
+
 DOCS_ICMS = {"C320", "C390", "C490", "C590", "C690", "C790", "C850", "C890", "D190", "D300", "D390", "D410", "D590",
              "D690", "D696", "D737", "D760"}
 
@@ -325,6 +339,10 @@ class Validador:
             for j in filhos:
                 r = self.L[j]
                 reg = r[0]
+                if reg in MODELOS_FILHO and g(c, 5) in MODELOS_C100 and g(c, 5) not in MODELOS_FILHO[reg]:
+                    self.add(ERRO, "FILHO_MODELO", j + 1, reg, "O registro não deve ser informado para o modelo de "
+                             "documento do registro pai (C100) (Guia Prático).", "COD_MOD", g(c, 5), nd)
+                    continue
                 if reg == "C170":
                     self._c170(r, j + 1, c, nd, nums, digitos)
                     k = (g(r, 10).zfill(3), g(r, 11), round(num(g(r, 14)), 2))
@@ -574,10 +592,44 @@ class Validador:
 
 
 # --------------------------------------------------------------------------------------------- leitura
+def decodificar(raw: bytes) -> tuple[str, str]:
+    """Texto do arquivo e a codificação lida. Confere o arquivo INTEIRO: um arquivo em ISO-8859-1 com o primeiro
+    acento depois do começo não pode ser lido como UTF-8 (o acento virava "?")."""
+    try:
+        return raw.decode("utf-8"), "utf-8"
+    except UnicodeDecodeError:
+        return raw.decode("latin-1"), "latin-1"
+
+
+def _para_latin1(t: str) -> str:
+    """Caracteres que não existem no ISO-8859-1 (aspas curvas, travessão, reticências...) viram o equivalente simples."""
+    import unicodedata
+    out = []
+    for ch in t:
+        if ord(ch) < 256:
+            out.append(ch)
+            continue
+        troca = {"\u2013": "-", "\u2014": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+                 "\u2026": "...", "\u20ac": "EUR", "\ufeff": ""}.get(ch)
+        if troca is None:
+            troca = "".join(c for c in unicodedata.normalize("NFKD", ch) if ord(c) < 256 and not unicodedata.combining(c))
+        out.append(troca or "?")
+    return "".join(out)
+
+
+def gravar_sped(path: Path, linhas: list[str], nl: str = "\r\n") -> None:
+    """Grava a EFD como o PVA exige: texto ISO-8859-1 (Latin-1), sem BOM, começando pelo |0000|. Um arquivo em
+    UTF-8 faz o PVA dizer que "o registro obrigatório 0000 não foi encontrado no formato esperado"."""
+    texto = _para_latin1(nl.join(linhas) + nl)
+    raw = texto.encode("latin-1", errors="replace")
+    if not raw.startswith(b"|0000|"):
+        raise ValueError("O arquivo corrigido não começa pelo registro 0000: não foi gravado.")
+    path.write_bytes(raw)
+
+
 def ler(path: Path) -> tuple[list[str], str, str]:
     """Linhas do arquivo até o 9999 (a assinatura digital fica de fora), codificação e fim de linha."""
-    enc = detect_encoding(path)
-    texto = path.read_bytes().decode(enc, errors="replace")
+    texto, enc = decodificar(path.read_bytes())
     nl = "\r\n" if "\r\n" in texto[:20000] else "\n"
     out = []
     for ln in texto.splitlines():

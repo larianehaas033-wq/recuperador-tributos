@@ -24,8 +24,9 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-from .validador_sped import (CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, NUMERICOS, VERSAO_ANO, campos, chave_ok,
-                             cnpj_ok, cpf_ok, cst_ok, data, documentos, g, ler, municipios, num, validar_linhas)
+from .validador_sped import (CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, MODELOS_C100, MODELOS_FILHO, NUMERICOS, PAI,
+                             VERSAO_ANO, campos, chave_ok,
+                             cnpj_ok, cpf_ok, cst_ok, data, documentos, g, gravar_sped, ler, municipios, num, validar_linhas)
 
 TOL = 0.011
 CST_ENTRADA_ZERO = ("30", "40", "41", "50", "60")
@@ -582,7 +583,27 @@ class Corretor:
         self._escolhas_red(d, oper, emit, nd)
         self._itens(d, oper, nd)
         self._cfop_uf(d, oper, nd)
-        return self._resumo(d, nd)
+        return self._filhos_do_modelo(self._resumo(d, nd), nd)
+
+    def _filhos_do_modelo(self, d, nd):
+        """Tira os registros filhos que o Guia Prático não admite para o modelo do C100 (ex.: C170 e C110 na NFC-e,
+        C140 na NF-e), com os filhos deles. Roda depois do C190 refeito pelos itens, então o resumo fica certo."""
+        mod = g(d[0], 5)
+        if mod not in MODELOS_C100:
+            return d
+        fora, caidos, novo = Counter(), set(), [d[0]]
+        for r in d[1:]:
+            reg = r[0]
+            if (reg in MODELOS_FILHO and mod not in MODELOS_FILHO[reg]) or PAI.get(reg) in caidos:
+                caidos.add(reg)
+                fora[reg] += 1
+                continue
+            caidos.discard(reg)
+            novo.append(r)
+        if fora:
+            self.mudou("FILHO_MODELO", d[0], "registros filhos", ", ".join(f"{k} ({v})" for k, v in sorted(fora.items())),
+                       f"excluídos: não se informam para o modelo {mod} (Guia Prático)", nd)
+        return novo
 
     def _itens(self, d, oper, nd):
         c170 = [r for r in d if r[0] == "C170"]
@@ -1060,7 +1081,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
             break
     depois = validar_linhas(c.L)
     saida.parent.mkdir(parents=True, exist_ok=True)
-    saida.write_bytes((nl.join("|" + "|".join(r) + "|" for r in c.L) + nl).encode(enc, errors="replace"))
+    gravar_sped(saida, ["|" + "|".join(r) + "|" for r in c.L], nl)
     log = [m for m in c.log if not (m["codigo"] == "CONTAGEM" and m["antes"] == "recontado" and m["depois"] == "ok")
            ] + [m for m in c.log if m["codigo"] == "CONTAGEM" and m["antes"] == "recontado"][:1]
     cobertos = {(p["codigo"], p.get("nota")) for p in c.pendente} | {p["codigo"] for p in c.pendente} | c.tela_ok

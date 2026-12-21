@@ -188,9 +188,8 @@ def cst_entrada(cst_xml: str, cst_sped: str | None) -> str:
 # ------------------------------------------------------------------------------------------ arquivo
 class Arquivo:
     def __init__(self, path: Path):
-        enc = detect_encoding(path)
-        texto = path.read_bytes().decode(enc, errors="replace")
-        self.enc = "latin-1" if enc != "utf-8" else "utf-8"
+        from .validador_sped import decodificar
+        texto, self.enc = decodificar(path.read_bytes())
         self.nl = "\r\n" if "\r\n" in texto else "\n"
         self.regs: list[Reg] = []
         for ln in texto.splitlines():
@@ -202,7 +201,8 @@ class Arquivo:
                 break  # depois do 9999 vem a assinatura digital do PVA: o arquivo corrigido sai sem ela
 
     def gravar(self, out: Path) -> None:
-        out.write_bytes((self.nl.join(r.texto() for r in self.regs) + self.nl).encode(self.enc, errors="replace"))
+        from .validador_sped import gravar_sped
+        gravar_sped(out, [r.texto() for r in self.regs], self.nl)   # sempre ISO-8859-1: o PVA não lê UTF-8
 
 
 def _xml_da_empresa(con, empresa_id: int, chaves: set[str]):

@@ -186,3 +186,60 @@ def test_endpoint_escolhas():
     s = esperar(c.post(url, json={"escolhas": {p["ref"]: {"acao": "chave", "chave": k}}}).json()["job"])
     assert s["status"] == "CONCLUIDO", s
     assert not any(x["codigo"] == "C100_CHAVE_DV" for x in s["resultado"]["pendentes"])
+
+
+def test_arquivo_corrigido_sai_em_iso_8859_1_mesmo_se_o_recebido_for_utf8(tmp_path):
+    L = [ln.replace("EMPRESA TESTE LTDA", "EMPRESA AÇÃO “TESTE” LTDA") if ln.startswith("|0000|") else ln for ln in montar()]
+    arq = tmp_path / "utf8.txt"
+    arq.write_bytes(b"\xef\xbb\xbf" + ("\r\n".join(L) + "\r\n").encode("utf-8"))   # com BOM, como o Bloco de Notas grava
+    validar_e_corrigir(arq, tmp_path / "c.txt", None, None)
+    raw = (tmp_path / "c.txt").read_bytes()
+    assert raw.startswith(b"|0000|")                                           # sem BOM
+    assert "EMPRESA AÇÃO \"TESTE\" LTDA".encode("latin-1") in raw              # ISO-8859-1, aspas simples
+    raw.decode("latin-1")
+
+
+def test_acento_depois_do_comeco_nao_vira_interrogacao(tmp_path):
+    L = montar()
+    L.insert(5, "|0190|PCT|PACOTE " + "X" * 10 + "|")
+    corpo = ("\r\n".join(L[:3]) + "\r\n").encode("latin-1") + b"|0190|M2|" + b"A" * 300000 + b"\r\n"
+    corpo += ("\r\n".join(L[3:]) + "\r\n").replace("UNIDADE", "UNIDADE MÉTRICA").encode("latin-1")
+    arq = tmp_path / "lat.txt"
+    arq.write_bytes(corpo)
+    validar_e_corrigir(arq, tmp_path / "c.txt", None, None)
+    assert "UNIDADE MÉTRICA".encode("latin-1") in (tmp_path / "c.txt").read_bytes()
+
+
+# ---------------------------------------------------------------- filhos que o modelo do C100 não admite
+K_NFCE = chave(EMP, "65", 1, 300, 11)
+
+
+def _nfce_com_itens():
+    return montar([
+        f"|C100|1|0||65|00|1|300|{K_NFCE}|10112026|10112026|100,00|0|0|0|100,00|9|0|0|0|100,00|17,00|0|0|0|0|0|0|0|",
+        "|C110|0450X|VENDA CONSUMIDOR|",
+        "|C170|1|P1||1|UN|100,00|0|0|000|5102||100,00|17,00|17,00|0|0|0|0|||0|0|0||0|0|0|0|0||0|0|0|0|0||0|",
+        "|C190|000|5102|17,00|100,00|100,00|17,00|0|0|0|0||",
+    ])
+
+
+def test_nfce_nao_leva_itens_nem_informacao_complementar(tmp_path):
+    arq = gravar(tmp_path, _nfce_com_itens())
+    antes = validar(arq)
+    assert [o["registro"] for o in antes["ocorrencias"] if o["codigo"] == "FILHO_MODELO"] == ["C110", "C170"]
+    r = validar_e_corrigir(arq, tmp_path / "c.txt", None, None)
+    B = campos(ler(tmp_path / "c.txt")[0])
+    i = next(n for n, x in enumerate(B) if x[0] == "C100" and x[7] == "300")
+    assert B[i + 1][0] == "C190" and B[i + 2][0] not in ("C110", "C170")
+    assert B[i + 1][6] == "17,00"                                            # o resumo da NFC-e continua
+    m = next(x for x in r["mudancas"] if x["codigo"] == "FILHO_MODELO")
+    assert m["antes"] == "C110 (1), C170 (1)"
+    assert r["depois"]["erros"] == 0, [(o["codigo"], o["registro"]) for o in r["depois"]["ocorrencias"]]
+
+
+def test_arquivo_ja_corrigido_nao_muda_de_novo(tmp_path):
+    arq = gravar(tmp_path, _nfce_com_itens())
+    validar_e_corrigir(arq, tmp_path / "c1.txt", None, None)
+    r = validar_e_corrigir(tmp_path / "c1.txt", tmp_path / "c2.txt", None, None)
+    assert (tmp_path / "c1.txt").read_bytes() == (tmp_path / "c2.txt").read_bytes()
+    assert not r["mudancas"]
