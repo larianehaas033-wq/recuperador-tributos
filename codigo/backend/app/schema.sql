@@ -101,7 +101,12 @@ CREATE TABLE IF NOT EXISTS itens_nota (
     aliq_cofins   REAL,
     vl_cofins     REAL,
     cst_ibscbs    TEXT,
-    cclasstrib    TEXT
+    cclasstrib    TEXT,
+    vl_frete      REAL,                      -- XML: frete, seguro e outras despesas do item (vFrete, vSeg, vOutro)
+    vl_seg        REAL,
+    vl_outro      REAL,
+    vl_cred_sn    REAL,                      -- XML: crédito de ICMS do Simples Nacional do item (vCredICMSSN)
+    aliq_icms_st  REAL                       -- XML: alíquota do ICMS-ST (pICMSST)
 );
 CREATE INDEX IF NOT EXISTS ix_itens_emp ON itens_nota(empresa_id, origem, periodo);
 CREATE INDEX IF NOT EXISTS ix_itens_chave ON itens_nota(chave);

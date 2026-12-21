@@ -441,6 +441,55 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
     return out
 
 
+def gerar_excel_correcao(empresa_id: int, periodo: str, res: dict) -> Path:
+    """Relatório do SPED corrigido pelo SEFAZ: o que mudou (antes e depois) e o que não foi corrigido."""
+    with db.tx() as con:
+        e = dict(con.execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone())
+    wb = Workbook()
+    head = Font(bold=True, color="FFFFFF")
+    fill = PatternFill("solid", fgColor=NAVY)
+
+    def cabecalho(ws, cols, widths):
+        ws.append(cols)
+        for i, w in enumerate(widths, 1):
+            c = ws.cell(row=ws.max_row, column=i)
+            c.font, c.fill = head, fill
+            c.alignment = Alignment(vertical="center", wrap_text=True)
+            ws.column_dimensions[get_column_letter(i)].width = w
+        ws.freeze_panes = f"A{ws.max_row + 1}"
+
+    ws = wb.active
+    ws.title = "Resumo"
+    ws.append([f"SPED corrigido pelo SEFAZ: {e['nome']} ({_cnpj(e['cnpj'])}), competência {periodo[5:]}/{periodo[:4]}"])
+    ws.cell(row=1, column=1).font = Font(bold=True, size=13, color=NAVY)
+    ws.append([f"Gerado em {datetime.now():%d/%m/%Y %H:%M}. Arquivo: {Path(res['sped']).name}"])
+    ws.append([f"Notas alteradas: {res['notas_alteradas']} · alterações: {len(res['mudancas'])} · não corrigidas: "
+               f"{len(res['nao_corrigido'])}"])
+    ws.append([f"ICMS dos C190: débitos {_brl(res['delta_debitos'])} · créditos {_brl(res['delta_creditos'])} "
+               "(diferença levada ao E110)"])
+    for a in res["avisos"]:
+        ws.append([a])
+    ws.append([])
+    ws.append(["O arquivo sai sem assinatura, pronto para importar no sistema contábil, conferir e transmitir pelo PVA."])
+    ws.column_dimensions["A"].width = 120
+
+    ws = wb.create_sheet("O que mudou")
+    cabecalho(ws, ["Nota", "Registro", "Item/produto", "Campo", "Antes", "Depois", "Motivo", "Chave de acesso"],
+              [12, 9, 14, 18, 22, 22, 55, 47])
+    for m in res["mudancas"]:
+        ws.append([m["nota"], m["registro"], m["item"], m["campo"], m["antes"], m["depois"], m["motivo"], m["chave"]])
+    ws.auto_filter.ref = ws.dimensions
+
+    ws = wb.create_sheet("Não corrigido")
+    cabecalho(ws, ["Nota", "Item/produto", "Inconsistência", "Motivo", "Chave de acesso"], [12, 14, 50, 80, 47])
+    for n in res["nao_corrigido"]:
+        ws.append([n["nota"], n["item"], n["inconsistencia"], n["motivo"], n["chave"]])
+    ws.auto_filter.ref = ws.dimensions
+    out = _livre(Path(res["sped"]).with_name(Path(res["sped"]).stem + "_o_que_mudou.xlsx"))
+    wb.save(out)
+    return out
+
+
 # ------------------------------------------------------------------------------------------ PDF
 def _texto_pdf(v) -> str:
     """Tira caracteres de controle e símbolos fora da fonte (emoji etc.) para o PDF não falhar."""

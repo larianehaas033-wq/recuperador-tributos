@@ -17,6 +17,7 @@ ITEM_COLS = [
     "num_item", "cod_item", "descricao", "ncm", "cfop", "unidade", "qtd", "vl_item", "vl_desc", "cst_icms",
     "vl_bc_icms", "aliq_icms", "vl_icms", "vl_bc_icms_st", "vl_icms_st", "vl_ipi", "cst_pis", "vl_bc_pis",
     "aliq_pis", "vl_pis", "cst_cofins", "vl_bc_cofins", "aliq_cofins", "vl_cofins", "cst_ibscbs", "cclasstrib",
+    "vl_frete", "vl_seg", "vl_outro", "vl_cred_sn", "aliq_icms_st",
 ]
 NOTA_COLS = [
     "empresa_id", "arquivo_id", "origem", "chave", "modelo", "serie", "numero", "data", "periodo", "ind_oper",
@@ -99,6 +100,22 @@ def arquivo_assinado(path: Path) -> bool:
     return i >= 0 and b"SBRCAAEPDR" in fim[i:]
 
 
+def _guardar_copia(path: Path, h: str) -> Path:
+    """Guarda uma cópia da EFD ICMS/IPI na pasta de dados: o "Corrigir SPED pelo SEFAZ" parte do arquivo original,
+    mesmo que o arquivo escolhido seja movido ou apagado depois."""
+    import shutil
+    from . import config
+    pasta = config.DATA_DIR / "sped"
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        destino = pasta / f"{h[:16]}_{path.name}"
+        if not destino.exists():
+            shutil.copy2(path, destino)
+        return destino
+    except OSError:
+        return path
+
+
 def importar_sped(path: Path, progress: Progress | None = None) -> dict:
     tipo = identificar_tipo(path)
     if not tipo:
@@ -136,10 +153,11 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
             con.execute("DELETE FROM arquivos_sped WHERE id = ?", (antigo["id"],))
             substituido = antigo["nome"]
 
+        caminho = _guardar_copia(path, h) if tipo == "EFD_ICMS_IPI" else path
         cur = con.execute(
             "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, periodo_ini, periodo_fim, finalidade,"
             " regime, qtd_registros, assinado, le_ajustes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (empresa_id, tipo, path.name, str(path), h, r.dt_ini, r.dt_fin, r.finalidade, regime, r.registros,
+            (empresa_id, tipo, path.name, str(caminho), h, r.dt_ini, r.dt_fin, r.finalidade, regime, r.registros,
              1 if assinado else 0, 1 if tipo == "EFD_CONTRIB" else None),
         )
         atualizar_regime(con, empresa_id)
@@ -266,6 +284,12 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                             " WHERE chave=? AND origem='XML' AND fin_nfe IS NULL",
                             (n.get("fin_nfe"), n.get("chave_ref"), n.get("vl_cred_sn"), n.get("crt_emit"), n["chave"]))
             resumo["completadas"] += c.rowcount
+            if n["chave"] in existentes:
+                con.executemany(
+                    "UPDATE itens_nota SET vl_frete=?, vl_seg=?, vl_outro=?, vl_cred_sn=?, aliq_icms_st=? WHERE chave=?"
+                    " AND origem='XML' AND num_item=? AND vl_frete IS NULL",
+                    [(it.get("vl_frete"), it.get("vl_seg"), it.get("vl_outro"), it.get("vl_cred_sn"),
+                      it.get("aliq_icms_st"), n["chave"], it.get("num_item")) for it in n["itens"]])
             if n.get("fonte") == "DFE_EXCEL":  # 2.1.1: total da nota pela regra do vNF (antes vinha do vItem)
                 con.execute("UPDATE notas_fiscais SET vl_doc=? WHERE chave=? AND origem='XML' AND abs(vl_doc-?)>0.005",
                             (n["vl_doc"], n["chave"], n["vl_doc"]))

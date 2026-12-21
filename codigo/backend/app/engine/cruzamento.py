@@ -63,6 +63,12 @@ INFO = {
                    "A SEF e a Receita cruzam as NF-e autorizadas com a EFD.",
         corrigir="Lançar a nota (C100/C170/C190) na EFD do mês da entrada ou saída. Se a nota não é da empresa, "
                  "registrar a manifestação do destinatário (desconhecimento ou operação não realizada)."),
+    "NOTA_ENTRADA_DO_EMITENTE": dict(
+        titulo="Nota de entrada emitida pelo outro contribuinte (a mercadoria saiu da empresa) não escriturada",
+        fundamento="NF-e com CFOP de entrada (1.xxx/2.xxx/3.xxx) emitida pelo fornecedor ou cliente: é a entrada dele "
+                   "(ex.: devolução ou retorno que ele recebeu da empresa). Ajuste SINIEF 07/2005.",
+        corrigir="Conferir a operação: se a empresa devolveu ou remeteu a mercadoria, a saída dela deve estar "
+                 "escriturada com a nota correspondente. Não é lançada automaticamente."),
     "SO_NO_SPED": dict(
         titulo="Nota escriturada no SPED e não encontrada no SEFAZ",
         fundamento="Guia Prático da EFD ICMS/IPI, C100: a chave de acesso deve ser a do documento autorizado.",
@@ -362,6 +368,12 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
         for it in con.execute(f"SELECT * FROM itens_nota WHERE nota_id IN ({','.join('?' * len(ids))})", ids):
             itens_xml[it["nota_id"]].append(dict(it))
 
+    # notas de terceiros com CFOP de entrada: é a entrada do emitente (a empresa foi a remetente)
+    entrada_do_emitente = {}
+    for r in con.execute("SELECT nota_id, group_concat(DISTINCT cfop) c FROM itens_nota WHERE empresa_id=? AND "
+                         "origem='XML' GROUP BY nota_id HAVING min(substr(cfop,1,1)) IN ('1','2','3') AND "
+                         "max(substr(cfop,1,1)) IN ('1','2','3')", (empresa_id,)):
+        entrada_do_emitente[r["nota_id"]] = r["c"]
     stats = dict(notas_sped=0, notas_sefaz=len(notas_xml), notas_conferidas=0, itens_conferidos=0,
                  cobertura_ini=cob_ini, cobertura_fim=cob_fim)
     sped_por_origem = defaultdict(dict)
@@ -387,7 +399,11 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
                 continue
             if origem == "SPED_CONTRIB" and x["ind_oper"] == "0":
                 continue  # compra sem crédito não precisa estar na EFD-Contribuições
-            grav, det = "ALTA", ""
+            grav, det, cod = "ALTA", "", "SO_NO_SEFAZ"
+            if x["ind_emit"] == "1" and entrada_do_emitente.get(x["id"]):
+                out.add("NOTA_ENTRADA_DO_EMITENTE", "BAIXA", None, xml=x, escrit=origem, campo="C100",
+                        sefaz=_r(x["vl_doc"]), detalhe=f"CFOP do documento: {entrada_do_emitente[x['id']]}.")
+                continue
             if x["ind_oper"] == "0" and x["data"]:
                 ano, mes, dia = (int(v) for v in x["data"].split("-"))
                 prox = f"{ano + (mes == 12)}-{(mes % 12) + 1:02d}"

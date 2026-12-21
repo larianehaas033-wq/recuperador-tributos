@@ -445,6 +445,35 @@ def abrir_cruzamento(empresa_id: int, body: PeriodoCruz, request: Request):
     return _abrir(gerar_excel_cruzamento(empresa_id, body.periodo or None), request)
 
 
+@app.get("/api/cruzamento/opcoes")
+def opcoes_correcao():
+    from .engine import ajuste_sped
+    return [{"codigo": c, "titulo": t, "padrao": p} for c, t, p in ajuste_sped.OPCOES]
+
+
+class Correcao(BaseModel):
+    periodo: str
+    opcoes: list[str] | None = None
+
+
+@app.post("/api/empresas/{empresa_id}/cruzamento/corrigir")
+def corrigir_sped(empresa_id: int, body: Correcao):
+    """Gera a EFD ICMS/IPI corrigida pelo SEFAZ (arquivo novo; o importado não muda) e o relatório do que mudou."""
+    from .engine import ajuste_sped
+    from .reports.relatorios import gerar_excel_correcao
+    pasta = config.DATA_DIR / "relatorios"
+    try:
+        with db.tx() as con:
+            r = ajuste_sped.corrigir(con, empresa_id, body.periodo, body.opcoes, pasta)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    rel = gerar_excel_correcao(empresa_id, body.periodo, r)
+    return {"sped": {"nome": r["sped"].name, "caminho": str(r["sped"])}, "relatorio": {"nome": rel.name, "caminho": str(rel)},
+            "notas_alteradas": r["notas_alteradas"], "alteracoes": len(r["mudancas"]),
+            "nao_corrigido": len(r["nao_corrigido"]), "avisos": r["avisos"], "delta_debitos": r["delta_debitos"],
+            "delta_creditos": r["delta_creditos"], "assinado": r["assinado"]}
+
+
 # ------------------------------------------------------------------------- empresas e análises
 @app.get("/api/empresas")
 def empresas():
