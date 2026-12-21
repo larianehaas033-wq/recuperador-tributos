@@ -186,8 +186,8 @@ def test_nota_certa_nao_gera_nada():
 
 def test_nota_so_no_sefaz_e_fim_de_mes():
     assert [a["gravidade"] for a in _de(K_FALTA, "SO_NO_SEFAZ")] == ["ALTA"]
-    fim = _de(K_FIM, "SO_NO_SEFAZ")      # escrituração pela emissão: nota do fim do mês também é do mês
-    assert fim and fim[0]["gravidade"] == "ALTA"
+    fim = _de(K_FIM, "SO_NO_SEFAZ")
+    assert fim and fim[0]["gravidade"] == "MEDIA" and "fim do mês" in fim[0]["detalhe"]
 
 
 def test_nota_so_no_sped_e_cancelada():

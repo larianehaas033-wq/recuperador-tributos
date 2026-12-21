@@ -92,7 +92,8 @@ function Totais({ id, mes }) {
 }
 
 // mesma regra do programa (ajuste_sped): a opção de correção de cada inconsistência
-const opcaoDe = (a) => (a.codigo === 'ICMS_ST_DIVERGENTE' && a.operacao === 'Entrada' ? 'ICMS_ST_ENTRADA' : a.codigo)
+const opcaoDe = (a) => (a.codigo === 'SO_NO_SEFAZ' && a.gravidade !== 'ALTA' ? 'SO_NO_SEFAZ_FIM_MES'
+  : a.codigo === 'ICMS_ST_DIVERGENTE' && a.operacao === 'Entrada' ? 'ICMS_ST_ENTRADA' : a.codigo)
 
 // Quais arquivos entram no cruzamento: o mesmo cliente (CNPJ) e o mesmo mês, com alerta do que não confere
 function Fontes({ f }) {

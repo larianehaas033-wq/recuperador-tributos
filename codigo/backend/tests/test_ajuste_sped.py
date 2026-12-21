@@ -168,8 +168,7 @@ def test_nota_que_falta_e_lancada_e_cancelada_sai():
     assert any(f[1] == "0200" and f[2] == f"{FORN[:8]}-F9" and f[8] == "21069090" for f in L)
     assert num(b[0][22]) == 12 and sum(num(f[5]) for f in b if f[1] == "C190") == 100
     assert not any(f[1] == "C100" and f[9] == K_CANC for f in L)
-    fim = next(f for f in L if f[1] == "C100" and f[9] == K_FIM)   # pela emissão: lançada no mês, entrada = emissão
-    assert (fim[10], fim[11]) == ("29112024", "29112024")
+    assert not any(f[1] == "C100" and f[9] == K_FIM for f in L)   # fim do mês: desmarcado por padrão
 
 
 def test_ipi_fora_do_valor_do_item_e_venda():
@@ -182,8 +181,7 @@ def test_ipi_fora_do_valor_do_item_e_venda():
 
 def test_apuracao_e_contadores():
     e110 = next(f for f in L if f[1] == "E110")
-    # débitos +7 (venda); créditos: -22 (nota 801: 34+12 -> 24), -0 (cancelada sem ICMS), +12 (nota 803 lançada),
-    # +0 (nota 804 do fim do mês, sem ICMS)
+    # débitos +7 (venda); créditos: -22 (nota 801: 34+12 -> 24), -0 (cancelada sem ICMS), +12 (nota lançada)
     assert num(e110[2]) == 17 and num(e110[6]) == 65 and num(e110[13]) == 0 and num(e110[14]) == 48
     from collections import Counter
     cont = Counter(f[1] for f in L)
@@ -206,7 +204,7 @@ def test_relatorio_e_reimportacao_sem_pendencia_corrigivel():
     assert r[0]["status"] == "IMPORTADO" and r[0]["substituiu"]
     with db.tx() as con:
         sobra = {(a["codigo"], a["gravidade"]) for a in cz.cruzar(con, EID, "2024-11")["inconsistencias"]}
-    assert sobra == set()
+    assert sobra == {("SO_NO_SEFAZ", "MEDIA")}   # só a nota do fim do mês, que ficou desmarcada
 
 
 def test_api_corrigir():

@@ -36,8 +36,9 @@ def test_composicao_fecha_e_saidas_batem_depois_da_correcao():
     _fecha(c)
     sai = c["saidas"]["linhas"][0]
     assert sai["bate"] and sai["sped"]["icms"] == 17
-    ent = c["entradas"]["composicao"][0]["itens"] if c["entradas"]["composicao"] else []
-    assert not any(i["codigo"] == "nao_lancada" for i in ent)     # pela emissão, todas lançadas no mês
+    ent = c["entradas"]["composicao"][0]["itens"]
+    nao = next(i for i in ent if i["codigo"] == "nao_lancada")
+    assert [n["numero"] for n in nao["notas"]] == ["804"] and "fim do mês" in nao["notas"][0]["detalhe"]
     a = c["apuracao"]
     assert a["credito_acima_destacado"] == 0 and a["diferenca_recolher"] == 0
 

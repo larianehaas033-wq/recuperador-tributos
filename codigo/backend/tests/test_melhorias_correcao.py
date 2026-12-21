@@ -112,17 +112,18 @@ def _c100(chave):
     return next(f for f in L if f[1] == "C100" and f[9] == chave)
 
 
-def test_escrituracao_pela_emissao():
+def test_nota_do_fim_do_mes_anterior_entra_no_mes_seguinte():
     o = [a for a in OUT if a["chave"] == K_FIM_OUT]
-    assert o and o[0]["codigo"] == "SO_NO_SEFAZ" and o[0]["gravidade"] == "ALTA"     # vai em outubro
-    assert not any(a["chave"] == K_FIM_OUT for a in NOV)                            # não em novembro
-    assert not any(f[1] == "C100" and f[9] == K_FIM_OUT for f in L)
-    ant = [a for a in NOV if a["codigo"] == "EMITIDA_EM_OUTRO_MES"]
-    assert [a["chave"] for a in ant] == [K_ANT] and "SPED de 10/2024" in ant[0]["detalhe"]
-    assert any(f[1] == "C100" and f[9] == K_ANT for f in L)                      # tirar é opcional (desmarcado)
-    with db.tx() as con:
-        r = aj.corrigir(con, EID, "2024-11", aj.opcoes_padrao() + ["EMITIDA_EM_OUTRO_MES"], TMP / "saida2")
-    assert not any(x.startswith(f"|C100|0|1|F1|55|00|1|305|{K_ANT}") for x in r["sped"].read_text("latin-1").splitlines())
+    assert o and o[0]["gravidade"] == "MEDIA" and "correção do SPED de 11/2024" in o[0]["detalhe"]
+    n = [a for a in NOV if a["chave"] == K_FIM_OUT]
+    assert n and n[0]["codigo"] == "SO_NO_SEFAZ" and n[0]["gravidade"] == "ALTA"
+    c = _c100(K_FIM_OUT)
+    assert (c[10], c[11]) == ("30102024", "01112024")       # emissão em outubro, entrada em 01/11
+    assert (c[13], c[17]) == ("1", "1")                      # a prazo; frete por conta do destinatário (XML)
+
+
+def test_nota_emitida_antes_e_lancada_pela_entrada_esta_certa():
+    assert not any(a["chave"] == K_ANT for a in NOV)          # escrituração pela data de entrada
 
 
 def test_nota_emitida_pelo_fornecedor_entra_como_saida():

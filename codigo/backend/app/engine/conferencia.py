@@ -98,6 +98,8 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
         xml_por_chave[x["chave"]] = x
 
     avisos = []
+    ultimo = f"{periodo}-{calendar.monthrange(int(periodo[:4]), int(periodo[5:]))[1]:02d}"
+    prox = f"{int(periodo[:4]) + (periodo[5:] == '12')}-{int(periodo[5:]) % 12 + 1:02d}"
     if not any(a["assinado"] for a in arq if a["id"] == id_arq):
         avisos.append("EFD ICMS/IPI sem assinatura digital (arquivo do sistema, ainda não transmitido).")
 
@@ -142,9 +144,14 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
                 if n is None:
                     mes = lancada_em.get(x["chave"])
                     if mes and mes != periodo:
-                        nota("outro_mes", x, x, -1, f"Lançada em {mes[5:]}/{mes[:4]}; pela emissão, vai neste mês")
+                        nota("outro_mes", x, x, -1, f"Lançada em {mes[5:]}/{mes[:4]} (entrada)")
                     else:
-                        nota("nao_lancada", x, x, -1, "")
+                        det = ""
+                        if oper == "0" and x["data"] and x["data"] > f"{ultimo[:8]}{int(ultimo[8:]) - 5:02d}":
+                            det = (f"Emitida no fim do mês e fora do SPED de {prox[5:]}/{prox[:4]}: a correção daquele mês "
+                                   "lança a nota" if prox in meses_sped else
+                                   f"Emitida no fim do mês: confira no SPED de {prox[5:]}/{prox[:4]} (não importado)")
+                        nota("nao_lancada", x, x, -1, det)
                 else:
                     d = {k: (n[k] or 0.0) - (x[k] or 0.0) for k in CAMPOS}
                     if any(abs(v) > 0.005 for v in d.values()):
@@ -158,8 +165,8 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
                 if n["chave"] in chaves_a:
                     continue
                 if (n["data"] or "")[:7] != periodo:
-                    nota("emitida_antes", n, n, 1, f"Emitida em {n['data'][8:10]}/{n['data'][5:7]}/{n['data'][:4]}: "
-                         "pela emissão, vai no SPED daquele mês" if n["data"] else "")
+                    nota("emitida_antes", n, n, 1, f"Emitida em {n['data'][8:10]}/{n['data'][5:7]}/{n['data'][:4]}"
+                         if n["data"] else "")
                 else:
                     x = xml_por_chave.get(n["chave"])
                     nota("sem_sefaz", n, n, 1, "Nota cancelada no SEFAZ" if x and x["cancelada"] else "")
