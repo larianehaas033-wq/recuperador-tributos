@@ -1,14 +1,13 @@
 {
-  "versao": "2.1.20",
+  "versao": "2.1.21",
   "publicado_em": "2026-12-22",
-  "pacote": "atualizacoes/sistema-2.1.20.zip",
-  "sha256": "0ac2b7ea1ee8dce6d3e8471bf0cebb7943203e42f89ad1b667a693be241abdf3",
+  "pacote": "atualizacoes/sistema-2.1.21.zip",
+  "sha256": "1b7c230d9419b311b3afc0325e7a680173caab33ddb2a978f36437b0203c2c4c",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.21.3",
   "notas": [
-    "Validar SPED: conferência com a SEFAZ na mesma tela. A saída própria que falta é lançada e a nota própria fica com o ICMS destacado, com opção de desfazer",
-    "Entradas que faltam: confirmação nota a nota, com aviso quando a nota deve ser do mês seguinte ou já está no SPED de outro mês",
-    "Nota de entrada emitida pelo fornecedor (devolução, troca ou recusa) aparece com a compra original e a escolha do que fazer",
-    "Nota que existe na SEFAZ não sai mais do arquivo como inutilizada; aviso de CC-e fora das pendências"
+    "Compras: o crédito de ICMS segue o destacado na nota, inclusive em bonificação, com opção de desfazer; uso e consumo, ativo e ST continuam sem crédito",
+    "Conferência com a SEFAZ: as notas que faltam mostram o nome do fornecedor e os produtos; o crédito menor que o destacado aparece com o motivo",
+    "Sugestões da regra nas compras (cesta básica, 12%) passam a só avisar, sem mudar o crédito"
   ]
 }
