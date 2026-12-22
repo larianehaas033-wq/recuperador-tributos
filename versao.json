@@ -1,12 +1,15 @@
 {
-  "versao": "2.1.23",
+  "versao": "2.1.24",
   "publicado_em": "2026-12-22",
-  "pacote": "atualizacoes/sistema-2.1.23.zip",
-  "sha256": "3a400efa224349bbd579499a9c39a40c3a434c18aee1f65621662b50c20cab46",
+  "pacote": "atualizacoes/sistema-2.1.24.zip",
+  "sha256": "d2031f754eef79745bc94d8ba37df4eabf223061e54faacffddd9c7a2595eacb",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.22.1",
   "notas": [
-    "Compras com ST (1.403, bonificação 1.910 e 2.403 com CST de ST): o crédito de ICMS sai sozinho, com o total na tela e opção de desfazer",
-    "Item em 1.403 que veio sem ST e é vendido com débito passa para 1.102 e mantém o crédito da nota"
+    "ICMS do mês: o esperado pela SEFAZ é o ICMS das saídas (NF-e e NFC-e), e os créditos aparecem por motivo até a guia",
+    "CFOP e CST avaliados item por item: o programa corrige NF-e própria e compras, com desfazer, sem mudar o ICMS das saídas",
+    "Lista \"Para orientar o cliente\", na tela e no Excel, com o imposto pago a mais, a nota e como emitir certo",
+    "O programa aprende com os SPED de meses anteriores: tira a entrada em dobro e separa uso e consumo de revenda",
+    "PIS/COFINS até 28/02/2027 e CBS a partir de 01/03/2027 na análise, precificação e consulta de NCM"
   ]
 }
