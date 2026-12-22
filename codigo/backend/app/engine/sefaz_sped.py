@@ -709,7 +709,8 @@ class Sefaz:
                 al = round(icms / bc * 100, 2) if bc else 0.0
             sobe = icms - num(g(r, 15)) > TOL
             if abs(num(g(r, 15)) - icms) <= TOL or sobe and (
-                    not sozinho or sn or self._porque_sem_credito(r, i) or g(r, 3) in uso):
+                    not sozinho or sn or g(r, 3) in uso or self._porque_sem_credito(r, i) not in (
+                        ("", "mercadoria com ST") if getattr(c, "st_acao", "") == "manter" else ("",))):
                 continue
             if sozinho and not sobe and self._incompleto(i):
                 continue

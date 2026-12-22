@@ -740,25 +740,27 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   )
 }
 
-// Compras com ST retido que vieram com crédito: uma decisão só, para todas as notas
+// Compras com ST que vieram com crédito: 1.403 sai sozinho; nos outros CFOP, uma decisão só para todas as notas
 function CreditoSt({ q, escolhas, setEscolhas, aplicar, rodando }) {
-  if (!q || (!q.itens && !q.acao)) return null
-  const acao = escolhas[q.ref]?.acao || q.acao
+  if (!q || (!q.itens && !q.auto_itens && !q.troca_itens && !q.acao)) return null
+  const acao = escolhas[q.ref]?.acao ?? q.acao
   const mudou = acao !== q.acao
+  const desfeito = q.acao === 'manter'
   return (
     <div className="rounded-xl border border-line bg-white p-4">
-      <div className="mb-1 font-semibold text-navy">Crédito de ICMS em compras com ST{q.itens > 0 ? `: ${br(q.icms)}` : ''}</div>
-      <div className="mb-2 text-xs text-muted">
-        {q.itens > 0
-          ? `${q.itens} item(ns) de ${q.notas} nota(s) têm o ICMS já retido por ST (CST 10, 30, 60 ou 70) e vieram com crédito. ${q.acao === 'tirar' ? 'O crédito foi tirado.' : 'Nada mudou ainda: tirar aumenta o ICMS a recolher nesse valor.'}`
-          : 'Nenhuma compra com ST está com crédito neste arquivo.'} O RICMS/SC, art. 34, II, não dá crédito nessas compras, salvo as exceções do art. 23-A do Anexo 3.
-        A resposta vale para todas as notas e para os próximos meses desta empresa.
+      <div className="mb-1 font-semibold text-navy">Crédito de ICMS em compras com ST</div>
+      <div className="mb-2 space-y-1 text-xs text-muted">
+        <div>O RICMS/SC, art. 34, II, não dá crédito nessas compras, salvo as exceções do art. 23-A do Anexo 3.</div>
+        {q.auto_itens > 0 && <div>CFOP 1.403: {q.auto_itens} item(ns) de {q.auto_notas} nota(s), <b>{br(q.auto_icms)}</b> de crédito {desfeito ? 'mantido por decisão sua' : 'que o programa tirou sozinho'}.</div>}
+        {q.troca_itens > 0 && <div>{q.troca_itens} item(ns) estavam em 1.403, mas vieram sem ST e são vendidos com débito: {desfeito ? 'ficaram em 1.403 por decisão sua' : 'passaram para 1.102'}, com o crédito de {br(q.troca_icms)}.</div>}
+        {q.itens > 0 && <div>Outros CFOP com CST de ST (bonificação, compra de outro estado): {q.itens} item(ns) de {q.notas} nota(s), <b>{br(q.icms)}</b> de crédito. {q.acao === 'tirar' ? 'O crédito foi tirado.' : 'Nada mudou neles: tirar aumenta o ICMS a recolher nesse valor.'}</div>}
+        <div>A resposta vale para todas as notas e para os próximos meses desta empresa.</div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <select className="input !w-96 text-xs" value={acao} onChange={(ev) => setEscolhas((x) => ({ ...x, [q.ref]: { acao: ev.target.value } }))}>
-          {!acao && <option value="">Ainda não decidi</option>}
-          <option value="tirar">Tirar o crédito de todas</option>
-          <option value="manter">Deixar o crédito como veio</option>
+          {!q.acao && <option value="">Tirar só do 1.403 (como está)</option>}
+          <option value="tirar">Tirar o crédito de todas, nos outros CFOP também</option>
+          <option value="manter">Desfazer: deixar o crédito como veio</option>
         </select>
         <button className="btn-gold ml-auto" disabled={rodando || !mudou} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
       </div>

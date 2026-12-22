@@ -404,7 +404,8 @@ class Corretor:
             if "#UC|" in k:
                 self.uso[_sem_part(k.split("#", 1)[0])].append((k.split("#UC|", 1)[1], e))
         self.st_acao = ""                        # "tirar" = compra com ST retido fica sem crédito (ver _credito_st)
-        self.st_itens: dict = {}
+        self.st_itens, self.st_auto, self.st_troca = {}, {}, {}     # item -> (nota, ICMS): a confirmar, 1.403 e 1.403 -> 1.102
+        self.vendas_icms: dict = {}              # produto -> vendas com débito menos vendas sem débito
         self.aplicadas: set[str] = set()
         self.conferidos: list[dict] = []
         self.automaticos: list[dict] = []        # correções que o programa aplicou pela regra (a tela permite desfazer)
@@ -1119,23 +1120,39 @@ class Corretor:
                                else " (desfeito na tela)" if e["acao"] == "manter" else " (revenda, escolhido na tela)"), nd)
 
     def _credito_st(self, d, oper, emit, nd):
-        """Compra com o ICMS já retido por ST (CST x10, x30, x60, x70) que está com crédito do ICMS próprio do fornecedor.
-        RICMS/SC-01, art. 34, II: não dá crédito, porque a revenda sai sem débito. Muda bastante o imposto do mês, então o
-        programa só tira depois de um "sim" na tela, que vale para todas as notas e para os próximos meses."""
+        """Compra com ST que está com crédito do ICMS próprio do fornecedor (RICMS/SC-01, art. 34, II: não dá crédito,
+        porque a revenda sai sem débito).
+        - CFOP 1.403: o programa tira sozinho (regra da Lariane, 22/12/2026). Exceção: item que veio sem ST (CST 00/20) e
+          é vendido com débito entrou no CFOP errado; vai para 1.102 e mantém o crédito, senão o imposto é cobrado
+          duas vezes;
+        - outros CFOP com CST de ST (x10, x30, x60, x70), como bonificação 1.910 e compra 2.403: só com o "sim" da tela.
+        "manter" na tela desfaz os dois."""
         if oper != "0" or emit != "1":
             return
         for r in d:
-            if r[0] != "C170" or g(r, 10)[-2:] not in ("10", "30", "60", "70") or num(g(r, 15)) <= 0:
+            cst, cfop = g(r, 10).zfill(3), g(r, 11)
+            if r[0] != "C170" or num(g(r, 15)) <= 0:
                 continue
-            self.st_itens[self.nota_sem_part(), g(d[0], 4), g(r, 2)] = (nd, num(g(r, 15)))
-            if self.st_acao != "tirar":
+            k, icms = (self.nota_sem_part(), g(d[0], 4), g(r, 2)), num(g(r, 15))
+            antes = f"CFOP {cfop} CST {g(r, 10)} BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
+            st = cst[-2:] in ("10", "30", "60", "70")
+            if cfop == "1403" and not st and cst[-2:] in ("00", "20") and self.vendas_icms.get(g(r, 3), 0) > 0:
+                self.st_troca[k] = (nd, icms)
+                if self.st_acao != "manter":
+                    _s(r, 11, "1102")
+                    self.mudou("CFOP_SEM_ST", r, f"item {g(r, 2)} ({g(r, 3)})", antes, "CFOP 1102, com o mesmo crédito (veio sem "
+                               "ST e é vendido com débito de ICMS)", nd)
                 continue
-            antes = f"CST {g(r, 10)} BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
-            _s(r, 10, (g(r, 10)[:1] or "0") + ("60" if num(g(r, 18)) <= 0 else "90"))
+            if cfop != "1403" and not st:
+                continue
+            (self.st_auto if cfop == "1403" else self.st_itens)[k] = (nd, icms)
+            if self.st_acao == "manter" or cfop != "1403" and self.st_acao != "tirar":
+                continue
+            _s(r, 10, cst[0] + ("90" if num(g(r, 18)) > 0 or cst[-2:] not in ("00", "10", "20", "30", "60", "70") else "60"))
             for n in (13, 14, 15):
                 _s(r, n, "0")
-            self.mudou("ST_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
-                       f"CST {g(r, 10)} sem crédito (ICMS retido por ST; confirmado na tela)", nd)
+            self.mudou("ST_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes, f"CST {g(r, 10)} sem crédito (" + (
+                "CFOP 1.403" if cfop == "1403" else "ICMS retido por ST, confirmado na tela") + ")", nd)
 
     def _cfop_uf(self, d, oper, nd):
         """CFOP trocado de UF: 5.xxx/1.xxx com participante de outra UF, ou 6.xxx/2.xxx com participante da mesma UF.
@@ -1822,7 +1839,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     apur0 = resumo_apuracao(L)
     L0 = [list(r) for r in L]                  # o Corretor muda L no lugar
     escolhas = {} if escolhas is None else escolhas
-    from .uso_consumo import automaticas
+    from .uso_consumo import automaticas, vendas_com_debito
     automaticas(L0, escolhas, con, empresa_id)
     sefaz = None
     if com_sefaz:
@@ -1830,6 +1847,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         sefaz = sefaz_sped.abrir(L, con, empresa_id, escolhas)
     c = Corretor(L, con, empresa_id, escolhas, sefaz)
     c.st_acao = _st_lembrado(g(L[0], 7) if L else "", escolhas)
+    c.vendas_icms = vendas_com_debito(L0, con, empresa_id)
     for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
         n = len(c.log)
         c.executar()
@@ -1869,8 +1887,9 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         quadro["esperado"] = sefaz_sped.esperado(quadro, apur1["icms"])
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 apuracao=dict(antes=apur0, depois=apur1),
-                st_credito=dict(ref=ST_CREDITO, acao=c.st_acao, itens=len(c.st_itens), notas=len({k[:2] for k in c.st_itens}),
-                                icms=round(sum(v for _, v in c.st_itens.values()), 2)),
+                st_credito=dict(ref=ST_CREDITO, acao=c.st_acao, **{pre + campo: v for pre, q in (
+                    ("", c.st_itens), ("auto_", c.st_auto), ("troca_", c.st_troca)) for campo, v in (
+                    ("itens", len(q)), ("notas", len({k[:2] for k in q})), ("icms", round(sum(v for _, v in q.values()), 2)))}),
                 automaticos=c.automaticos, sefaz=quadro, sefaz_notas=sefaz,
                 comparacao=comparar(antes, depois), linhas=(L0, c.L))
 

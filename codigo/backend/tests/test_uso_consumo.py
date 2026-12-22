@@ -176,17 +176,23 @@ def test_uso_com_credito_e_resolvido_sozinho(tmp_path):
     assert next(x for x in B if x[0] == "C170" and x[2] == "E1")[14] == "1,20"
 
 
-def test_credito_de_compra_com_st_so_sai_com_o_sim(tmp_path):
-    L = [ln.replace("|0|0|000|1403|", "|0|0|010|1403|") for ln in arquivo(["E1", "E2"], ("1403", "1102"))]
+def test_credito_de_compra_com_st(tmp_path):
+    """1.403 perde o crédito sozinho; o que veio sem ST e é vendido com débito vai para 1.102; outro CFOP só com o sim."""
+    L = arquivo(["E1", "E2", "E3", "E4"], ("1403", "1403", "1403", "1910"), extra=_venda(["E2"]))
+    L = [ln.replace("|000|", "|010|") if ln.startswith(("|C170|1|E1", "|C170|4|E4")) else ln for ln in L]
+    itens = lambda B: {x[2]: (x[10], x[9], x[14]) for x in B if x[0] == "C170" and x[2].startswith("E")}  # noqa: E731
     r, B, _ = rodar(tmp_path, L)
-    antes = credito(B)
-    assert (r["st_credito"]["itens"], r["st_credito"]["icms"], r["st_credito"]["acao"]) == (1, 1.2, "")
+    assert itens(B) == {"E1": ("1403", "060", "0"), "E2": ("1102", "000", "1,20"), "E3": ("1403", "060", "0"),
+                        "E4": ("1910", "010", "1,20")}
+    q = r["st_credito"]
+    assert (q["acao"], q["auto_itens"], q["auto_icms"], q["troca_itens"], q["troca_icms"], q["itens"], q["icms"]) == (
+        "", 2, 2.4, 1, 1.2, 1, 1.2)
+    assert r["depois"]["erros"] == 0 and r["comparacao"]["erros_novos"] == 0
     assert conferir_escolhas({"STC#": {"acao": "x"}}) and conferir_escolhas({"STC#": {"acao": "tirar"}}) is None
     r, B, _ = rodar(tmp_path, L, {"STC#": {"acao": "tirar"}})
-    x = next(x for x in B if x[0] == "C170" and x[2] == "E1")
-    assert (x[9], x[12], x[14]) == ("060", "0", "0") and r["depois"]["erros"] == 0
-    assert round(uc.num(antes) - uc.num(credito(B)), 2) == 1.2
+    assert itens(B)["E4"] == ("1910", "060", "0") and itens(B)["E2"][0] == "1102" and r["depois"]["erros"] == 0
     r, B, _ = rodar(tmp_path, L)                                             # vale para as próximas validações
-    assert r["st_credito"]["acao"] == "tirar" and credito(B) != antes
+    assert r["st_credito"]["acao"] == "tirar" and itens(B)["E4"][2] == "0"
     r, B, _ = rodar(tmp_path, L, {"STC#": {"acao": "manter"}})
-    assert credito(B) == antes
+    assert {k: (v[0], v[2]) for k, v in itens(B).items()} == {
+        "E1": ("1403", "1,20"), "E2": ("1403", "1,20"), "E3": ("1403", "1,20"), "E4": ("1910", "1,20")}

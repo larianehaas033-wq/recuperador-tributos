@@ -155,6 +155,29 @@ def _vendidos_sefaz(con, emp, de: str, ate: str) -> set:
         return set()
 
 
+def vendas_com_debito(L_in, con=None, emp: int | None = None) -> dict:
+    """Produto -> vendas do mês com débito de ICMS menos as vendas sem débito (o arquivo recebido ou, na cópia corrigida,
+    que já não traz os itens das vendas, as notas da SEFAZ)."""
+    saldo: dict = defaultdict(int)
+    if not L_in or L_in[0][0] != "0000":
+        return saldo
+    for _, r in _itens(L_in, "1"):
+        if g(r, 11)[1:2] in ("1", "4") and g(r, 11)[1:] not in ("151", "152"):
+            saldo[g(r, 3)] += 1 if num(g(r, 15)) > 0 else -1
+    if con is not None and emp is not None:
+        try:
+            for x in con.execute(
+                    "SELECT i.cod_item c, sum(CASE WHEN i.vl_icms>0 THEN 1 ELSE -1 END) n FROM itens_nota i JOIN "
+                    "notas_fiscais n ON n.id=i.nota_id WHERE i.empresa_id=? AND i.origem='XML' AND n.ind_emit='0' AND "
+                    "n.ind_oper='1' AND coalesce(n.cancelada,0)=0 AND i.periodo=? AND substr(i.cfop,2,1) IN ('1','4') AND "
+                    "substr(i.cfop,2) NOT IN ('151','152') GROUP BY 1", (emp, mes_do_arquivo(L_in))):
+                if x["c"] not in saldo:
+                    saldo[x["c"]] = x["n"]
+        except Exception:
+            pass
+    return saldo
+
+
 # ------------------------------------------------------------------ análise
 def _tipico(ncm: str) -> str:
     return next((nome for nome, pre in TIPICOS if ncm and ncm.startswith(pre)), "")
