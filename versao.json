@@ -1,14 +1,12 @@
 {
-  "versao": "2.1.22",
+  "versao": "2.1.23",
   "publicado_em": "2026-12-22",
-  "pacote": "atualizacoes/sistema-2.1.22.zip",
-  "sha256": "b22d23c28766ba25c857bc8ce56ceabfb7325202688b6460661fa672ef54a893",
+  "pacote": "atualizacoes/sistema-2.1.23.zip",
+  "sha256": "3a400efa224349bbd579499a9c39a40c3a434c18aee1f65621662b50c20cab46",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.21.3",
   "notas": [
-    "Uso e consumo: o que já veio em 1.556 com crédito de ICMS perde o crédito sozinho, com o total na tela; o que aparece em vendas volta para revenda. Os dois têm desfazer",
-    "Conferência com a SEFAZ: a tela mostra a conta da diferença, corrige alíquota, CST e IPI por item e separa só o que depende de você",
-    "ICMS a recolher: comparação com o esperado pela SEFAZ, com alerta quando o SPED fica abaixo",
-    "Compras com ST que vieram com crédito: uma decisão só para todas as notas"
+    "Compras com ST (1.403, bonificação 1.910 e 2.403 com CST de ST): o crédito de ICMS sai sozinho, com o total na tela e opção de desfazer",
+    "Item em 1.403 que veio sem ST e é vendido com débito passa para 1.102 e mantém o crédito da nota"
   ]
 }
