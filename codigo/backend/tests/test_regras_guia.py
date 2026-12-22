@@ -297,3 +297,12 @@ def test_reclassificacao_com_icms_so_numa_ponta_avisa(tmp_path):
     r, _ = rodar(tmp_path, _reclass(icms_sai="120,00"))
     p = next(p for p in r["conferidos"] if p["codigo"] == "RECLASS_PAR_ICMS")
     assert p["nota"] == "201 / 202" and "não se anulam" in p["motivo"]
+
+
+def test_codigo_de_receita_sc_sugerido_pelo_vencimento():
+    from app.engine.correcao_validacao import sugerir_cod_rec_sc, CLASSES_VENCIDAS_SC
+    assert sugerir_cod_rec_sc("1449", "10112026", "31102026")[0] == "144910014"
+    assert sugerir_cod_rec_sc("1449", "20112026", "31102026") is None        # outro vencimento: ela informa
+    assert sugerir_cod_rec_sc("1473", "10112026", "31102026") is None
+    assert sugerir_cod_rec_sc("1449", "10012027", "31122026")[0] == "144910014"
+    assert "10111" in CLASSES_VENCIDAS_SC

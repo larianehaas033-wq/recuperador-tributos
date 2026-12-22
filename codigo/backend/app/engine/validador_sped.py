@@ -122,7 +122,7 @@ def cest_existe(cod: str, ref) -> bool:
 
 def cod_rec_ok(uf: str, cod: str) -> bool:
     """Código de receita do E116 pela tabela da UF. SC (Portaria SEF 287/2011): 9 dígitos, os 4 do código da receita
-    (ex.: 1449 ICMS normal, 1473 ICMS-ST) + os 5 da classe de vencimento (ex.: 144910111)."""
+    (ex.: 1449 ICMS normal, 1473 ICMS-ST) + os 5 da classe de vencimento (ex.: 144910014)."""
     if uf == "SC":
         return bool(re.fullmatch(r"\d{9}", cod or ""))
     return bool(cod)

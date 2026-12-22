@@ -305,7 +305,7 @@ def conferir_escolhas(escolhas: dict) -> str | None:
             continue
         if ref.startswith("E116#"):
             if acao != "cod_rec" or not re.fullmatch(r"\d{9}", re.sub(r"\D", "", str(e.get("codigo") or ""))):
-                return "Código de receita: informe os 9 dígitos (receita + classe de vencimento), ex.: 144910111."
+                return "Código de receita: informe os 9 dígitos (receita + classe de vencimento), ex.: 144910014."
             continue
         nota = ref.split("#")[0].split("|")
         if ref.endswith("#ITENS") and acao == "itens" and len(nota) == 6:
@@ -338,6 +338,25 @@ def problema_chave(k: str, mod: str, ser: str, nd: str) -> str | None:
     if k[20:22] != mod or k[22:25].lstrip("0") != ser.lstrip("0") or k[25:34].lstrip("0") != nd.lstrip("0"):
         return (f"a chave é da nota modelo {k[20:22]}, série {k[22:25].lstrip('0') or '0'}, número "
                 f"{k[25:34].lstrip('0')}, e não desta (modelo {mod}, série {ser or '0'}, número {nd}).")
+    return None
+
+
+# Classes de vencimento do ICMS em SC (tabela Código/Classe do quadro 12 da DIME). Só as conferidas entram aqui.
+CLASSES_VENCIDAS_SC = {"10111": "pela tabela da DIME, é a classe de vencimento até o 20º dia, com vigência encerrada em "
+                                "10/2008."}
+
+
+def sugerir_cod_rec_sc(atual: str, dt_vcto: str, dt_fin: str) -> tuple[str, str] | None:
+    """Sugestão do código completo de SC (receita + classe) pelo vencimento do E116. Só para o ICMS normal (1449)
+    com vencimento até o 10º dia do mês seguinte ao período (classe 10014). A tela pede confirmação."""
+    rec = re.sub(r"\D", "", atual or "")[:4]
+    v, f = data(dt_vcto), data(dt_fin)
+    if rec != "1449" or not v or not f:
+        return None
+    mes_seg = (f.year + (f.month == 12), f.month % 12 + 1)
+    if (v.year, v.month) == mes_seg and v.day <= 10:
+        return ("144910014", "1449 (ICMS) + classe 10014: vencimento até o 10º dia após o período de apuração "
+                             "(tabela Código/Classe do quadro 12 da DIME). Confira com o código do DARE.")
     return None
 
 
@@ -1584,10 +1603,17 @@ class Corretor:
                 self.mudou("E116_COD_REC", r, "COD_REC", atual, novo + (" (o mesmo do mês anterior desta empresa)"
                                                                       if e.get("lembrado") else " (informado na tela)"))
                 _s(r, 5, novo)
+                if uf == "SC" and novo[4:] in CLASSES_VENCIDAS_SC:
+                    self.conferidos.append(dict(
+                        codigo="E116_COD_REC", registro="E116", campo="COD_REC", valor=novo, nota="", ref=ref + "#CLASSE",
+                        motivo=f"Confira a classe {novo[4:]}: {CLASSES_VENCIDAS_SC[novo[4:]]} Compare com o código "
+                               "do DARE e, se for outro, informe de novo na tela."))
                 continue
+            sug = sugerir_cod_rec_sc(atual, g(r, 4), g(self.L[0], 5)) if uf == "SC" else None
             self.pendente.append(dict(
                 codigo="E116_COD_REC", registro="E116", campo="COD_REC", valor=atual, nota="", ref=ref,
-                acoes=["cod_rec"], receita=atual[:4],
+                acoes=["cod_rec"], receita=atual[:4], sugerido=sug[0] if sug else None,
+                sugerido_motivo=sug[1] if sug else None,
                 motivo="Em SC o código de receita do E116 tem 9 dígitos: os 4 da receita (1449 ICMS normal, 1473 ICMS-ST) "
                        "+ os 5 da classe de vencimento (Portaria SEF 287/2011), ex.: 144910111. O código completo está no "
                        "DARE do ICMS da empresa. Informe na tela: o programa lembra para os próximos meses desta empresa."))

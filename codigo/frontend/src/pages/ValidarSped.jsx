@@ -302,8 +302,15 @@ function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], 
                         onChange={(ev) => muda(p.ref, { ...e, chave: ev.target.value })} />
                     )}
                     {e.acao === 'cod_rec' && (
-                      <input className="input num w-full text-xs" placeholder={`9 dígitos, ex.: ${p.receita || '1449'}10111`} value={e.codigo || ''}
+                      <input className="input num w-full text-xs" placeholder={`9 dígitos, ex.: ${p.sugerido || (p.receita || '1449') + '10014'}`} value={e.codigo || ''}
                         onChange={(ev) => muda(p.ref, { ...e, codigo: ev.target.value })} />
+                    )}
+                    {p.codigo === 'E116_COD_REC' && p.sugerido && e.codigo !== p.sugerido && (
+                      <div className="mt-1 text-xs">
+                        <button className="font-semibold text-navy underline" onClick={() => muda(p.ref, { ...e, acao: 'cod_rec', codigo: p.sugerido })}>
+                          usar {p.sugerido}</button>
+                        <div className="text-muted">{p.sugerido_motivo}</div>
+                      </div>
                     )}
                     {e.acao === 'base_reduzida' && (
                       <input className="input num w-full text-xs" placeholder="base reduzida, ex.: 200,00" value={e.base || ''}
