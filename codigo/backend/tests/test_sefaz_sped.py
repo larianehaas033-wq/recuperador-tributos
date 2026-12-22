@@ -698,3 +698,16 @@ def test_fornecedor_so_com_notas_sem_direito_perde_o_credito(base, tmp_path):
     assert q["simples"]["n"] == 0 and [(x["numero"], x["tirado"]) for x in q["simples"]["possiveis"]] == [("501", True)]
     q, B, _ = base[1]({sf.PREFIXO + k: dict(acao="manter")}, linhas=L)
     assert q["simples"]["icms"] == 4.08 and q["simples"]["notas"][0]["conferir"]
+
+
+def test_texto_da_nota_que_nega_o_credito_vence_o_csosn(base, tmp_path):
+    """CSOSN 101 e pCredSN preenchido, sem valor, com "não gera direito a crédito" no infAdFisco: sem crédito."""
+    _xml_simples(base, tmp_path)
+    base[1]()                                              # primeiro sem o texto, como a planilha: mantém o do SPED
+    p = tmp_path / "xml" / "ent.xml"
+    t = p.read_text(encoding="utf-8").replace("<CSOSN>101</CSOSN>", "<CSOSN>101</CSOSN><pCredSN>4.0000</pCredSN><vCredICMSSN>0.00</vCredICMSSN>")
+    p.write_text(t.replace("</infNFe>", "<infAdic><infAdFisco>OPTANTE PELO SIMPLES NACIONAL.|NAO GERA DIREITO A CREDITO FISCAL DE ISS, ICMS "
+                           "E DE IPI.|</infAdFisco></infAdic></infNFe>"), encoding="utf-8")
+    q, B, _ = base[1]()
+    assert not _simples(B)[1] and q["simples"]["n"] == 0 and e110(B)[1] == "0,00"
+    assert [x["definitivo"] for x in q["simples"]["possiveis"]] == [True] and not q["credito"]

@@ -2087,7 +2087,7 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
         for cel in w[w.max_row]:
             cel.font = Font(bold=True)
         for x in sn["possiveis"]:
-            w.append(["Sem crédito: precisa do XML", x["numero"], _br(x["data"]), _br(x["entrada"]), x["nome"], x["doc"], x["vl"], "", "", "",
+            w.append(["Sem direito a crédito" if x.get("definitivo") else "Sem crédito: confirmar", x["numero"], _br(x["data"]), _br(x["entrada"]), x["nome"], x["doc"], x["vl"], "", "", "",
                       x["motivo"], x["chave"]])
         for row in w.iter_rows(min_row=2, min_col=7, max_col=10):
             for cel in row:

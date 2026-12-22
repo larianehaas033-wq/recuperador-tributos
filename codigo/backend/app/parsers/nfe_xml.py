@@ -176,12 +176,18 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
 _VALOR = r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)"
 
 
+def sem_direito_no_texto(txt: str) -> bool:
+    """A nota diz que não dá crédito de ICMS ("não gera direito a crédito fiscal de ISS, ICMS e de IPI")."""
+    t = unicodedata.normalize("NFKD", txt or "").encode("ascii", "ignore").decode().upper()
+    return bool(re.search(r"NAO\s+(?:GERA|PERMITE|DA)\b[^.;|]{0,40}CREDITO[^.;|]{0,40}ICMS", t))
+
+
 def credito_no_texto(txt: str) -> tuple[float, float]:
     """Valor e alíquota do crédito que o fornecedor do Simples escreve na nota (Resolução CGSN 140/2018, art. 60: "permite o
     aproveitamento do crédito de ICMS no valor de R$ ...; correspondente à alíquota de ...%"). Zero = não achou."""
     t = unicodedata.normalize("NFKD", txt or "").encode("ascii", "ignore").decode().upper()
     m = re.search(r"(?:APROVEITAMENTO|CREDITO)[^%]{0,80}?ICMS", t)
-    if not m or re.search(r"NAO\s+(?:GERA|PERMITE|DA)\b[^.;]{0,40}CREDITO[^.;]{0,20}ICMS", t):
+    if not m or sem_direito_no_texto(t):
         return 0.0, 0.0
     t = t[m.start():m.start() + 400]
     n = lambda v: float(v.replace(".", "").replace(",", ".") if "," in v or re.fullmatch(r"\d{1,3}(\.\d{3})+", v) else v)  # noqa: E731
@@ -193,8 +199,10 @@ def _credito_simples(nota: dict, txt: str) -> None:
     """Fornecedor do Simples que não preencheu o vCredICMSSN: usa o crédito das informações complementares, dividido pelos
     itens que permitem crédito."""
     itens = [i for i in nota["itens"] if i["csosn"] in ("101", "201", "900")]
+    nota["cred_sn_txt"] = None
     if not itens or any(i["vl_cred_sn"] for i in itens):
         return
+    nota["cred_sn_txt"] = "nao" if sem_direito_no_texto(txt) else "sem_valor"      # o XML foi lido e não dá o valor
     valor, aliq = credito_no_texto(txt)
     base = [(i["vl_item"] or 0.0) - (i["vl_desc"] or 0.0) for i in itens]
     total = sum(base)

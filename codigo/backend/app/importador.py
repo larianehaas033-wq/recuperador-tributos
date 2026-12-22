@@ -23,6 +23,7 @@ NOTA_COLS = [
     "empresa_id", "arquivo_id", "origem", "chave", "modelo", "serie", "numero", "data", "periodo", "ind_oper",
     "ind_emit", "cnpj_emit", "cnpj_part", "crt_emit", "cod_sit", "cancelada", "vl_doc", "vl_icms", "vl_icms_st", "vl_pis",
     "vl_cofins", "fin_nfe", "chave_ref", "vl_cred_sn", "resumo_pis", "ind_pag", "mod_frete", "cnpj_estab", "dt_sai",
+    "cred_sn_txt",
 ]
 
 REGIME = {"1": "LUCRO_REAL", "2": "LUCRO_PRESUMIDO", "3": "MISTO"}
@@ -338,6 +339,8 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                     " AND origem='XML' AND num_item=? AND vl_frete IS NULL",
                     [(it.get("vl_frete"), it.get("vl_seg"), it.get("vl_outro"), it.get("vl_cred_sn"),
                       it.get("aliq_icms_st"), n["chave"], it.get("num_item")) for it in n["itens"]])
+            if n["chave"] in existentes and n.get("cred_sn_txt"):
+                con.execute("UPDATE notas_fiscais SET cred_sn_txt=? WHERE chave=? AND origem='XML'", (n["cred_sn_txt"], n["chave"]))
             if n["chave"] in existentes and n.get("vl_cred_sn"):  # a planilha não trazia o crédito do Simples; o XML traz
                 con.executemany("UPDATE itens_nota SET vl_cred_sn=? WHERE chave=? AND origem='XML' AND CAST(num_item AS INTEGER)="
                                 "CAST(? AS INTEGER) AND length(cst_icms)=4 AND coalesce(vl_cred_sn, 0)=0",
@@ -388,6 +391,7 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                 vl_pis=n["vl_pis"], vl_cofins=n["vl_cofins"], ind_pag=n.get("ind_pag") or None,
                 cnpj_estab=n["cnpj_emit"] if emp_emit == empresa_id else n["cnpj_dest"],
                 mod_frete=n.get("mod_frete") or None, dt_sai=n.get("dt_sai"),
+                cred_sn_txt=n.get("cred_sn_txt"),
             )
             cur = con.execute(
                 f"INSERT INTO notas_fiscais ({','.join(NOTA_COLS)}) VALUES ({','.join('?' * len(NOTA_COLS))})",

@@ -259,7 +259,8 @@ class Sefaz:
         return onde, meses
 
     def itens(self, chave: str) -> list[dict]:
-        return [dict(r) for r in self.con.execute(
+        nao = self.notas[chave].get("cred_sn_txt") == "nao"       # a própria nota diz que não gera crédito
+        return [dict(r, sn_nao=nao) for r in self.con.execute(
             "SELECT * FROM itens_nota WHERE nota_id=? ORDER BY CAST(num_item AS INTEGER)", (self.notas[chave]["id"],))]
 
     def _nome(self, doc: str) -> str:
@@ -727,7 +728,7 @@ class Sefaz:
         201, 900) sem o valor dele, ou sem CST. Aí o crédito do SPED fica como está, com um aviso."""
         cst = i["cst_icms"] or ""
         if len(cst) == 4:
-            return cst[1:] in ("101", "201", "900") and not i["vl_cred_sn"]
+            return cst[1:] in ("101", "201", "900") and not i["vl_cred_sn"] and not i.get("sn_nao")
         return len(cst) != 3 or (cst[1:] in ("00", "10", "20", "70") and not i["vl_icms"])
 
     @staticmethod

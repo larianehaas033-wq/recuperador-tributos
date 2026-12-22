@@ -216,7 +216,13 @@ class CreditoSimples:
         pode = any(i["cst_icms"][1:] in PERMITE for i in sn)
         h = self.hist.get(cnpj)
         if not itens:
-            if pode and not permitido:
+            if pode and not permitido and x.get("cred_sn_txt") == "nao":
+                self.possiveis[ch] = dict(valor=None, tirado=False, definitivo=True, motivo="O CSOSN permitiria crédito, mas o texto da "
+                                          "própria nota diz que ela não gera direito a crédito de ICMS: fica sem.")
+            elif pode and not permitido and x.get("cred_sn_txt"):
+                self.possiveis[ch] = dict(valor=None, tirado=False, motivo="O XML foi lido e não traz o valor do crédito, nem nos itens nem nas "
+                                          "informações complementares: fica sem crédito, salvo se o fornecedor informar o valor.")
+            elif pode and not permitido:
                 v = round(sum((i["vl_item"] or 0.0) - (i["vl_desc"] or 0.0) for i in sn if i["cst_icms"][1:] in PERMITE)
                           * h["aliq"] / 100, 2) if h else None
                 self.possiveis[ch] = dict(valor=v, tirado=False, motivo="A nota permite crédito (CSOSN 101), mas a planilha não traz o "

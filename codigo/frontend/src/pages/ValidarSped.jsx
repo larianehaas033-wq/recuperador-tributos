@@ -374,8 +374,9 @@ function CreditoSimples({ s, escolhas, setEscolhas, aplicar, rodando }) {
         <table className="w-full min-w-[900px] text-xs">
           <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Fornecedor</th><th className="pr-3 text-right">Base</th><th className="pr-3 text-right">Alíquota</th><th className="pr-3 text-right">Crédito</th><th>De onde vem</th></tr></thead>
           <tbody>{s.notas.map((x) => linha(x))}
-            {s.possiveis.length > 0 && <tr><td colSpan={6} className="px-3 pb-1 pt-3 font-semibold text-navy">Sem crédito por enquanto: importe o XML para confirmar</td></tr>}
-            {s.possiveis.map((x) => linha(x, true))}</tbody>
+            {[['Sem crédito por enquanto: falta confirmar', s.possiveis.filter((x) => !x.definitivo)], ['Sem direito a crédito, pelo texto da nota', s.possiveis.filter((x) => x.definitivo)]].map(([t, l]) => l.length > 0 && (
+              <Fragment key={t}><tr><td colSpan={6} className="px-3 pb-1 pt-3 font-semibold text-navy">{t}</td></tr>{l.map((x) => linha(x, true))}</Fragment>
+            ))}</tbody>
         </table>
       </TabelaRolavel>
       <div className="mt-2 text-xs text-muted">A lista também está no Excel, na aba "Crédito do Simples para a DCIP".</div>

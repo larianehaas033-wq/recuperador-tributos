@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS notas_fiscais (
     ind_pag       TEXT,                      -- XML: indicador da forma de pagamento (0 à vista, 1 a prazo)
     mod_frete     TEXT,                      -- XML: modalidade do frete (transp/modFrete)
     dt_sai        TEXT,                      -- XML: data de saída/entrada (dhSaiEnt), se informada
+    cred_sn_txt   TEXT,                      -- XML do Simples sem o valor do crédito: "nao" (o texto nega) ou "sem_valor"
     cnpj_estab    TEXT                       -- CNPJ do estabelecimento da empresa na nota (SPED: 0000/C010; XML: emitente
                                              -- na emissão própria, destinatário nas compras)
 );
