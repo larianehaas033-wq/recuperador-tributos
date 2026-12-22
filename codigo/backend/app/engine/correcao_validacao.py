@@ -341,9 +341,16 @@ def problema_chave(k: str, mod: str, ser: str, nd: str) -> str | None:
     return None
 
 
-# Classes de vencimento do ICMS em SC (tabela Código/Classe do quadro 12 da DIME). Só as conferidas entram aqui.
-CLASSES_VENCIDAS_SC = {"10111": "pela tabela da DIME, é a classe de vencimento até o 20º dia, com vigência encerrada em "
-                                "10/2008."}
+# Classes do ICMS normal (1449) com vigência encerrada, pela tabela Código/Classe do quadro 12 da DIME e da DDE
+# (versão 2013.01, SEF/SC). A 10014 (até o 10º dia após o período de apuração) segue em vigor.
+CLASSES_VENCIDAS_SC = {
+    "10111": "pela tabela da DIME, é a classe de vencimento até o 20º dia para quem pagou em dia por 18 meses, com "
+             "vigência encerrada em 10/2008.",
+    "10120": "pela tabela da DIME, é a classe do transporte ferroviário (até o 20º dia), com vigência encerrada em "
+             "11/2012.",
+    "10294": "pela tabela da DIME, é a classe de regime especial (COMPEX, PRÓ-EMPREGO), com vigência encerrada em "
+             "11/2012.",
+}
 
 
 def sugerir_cod_rec_sc(atual: str, dt_vcto: str, dt_fin: str) -> tuple[str, str] | None:
