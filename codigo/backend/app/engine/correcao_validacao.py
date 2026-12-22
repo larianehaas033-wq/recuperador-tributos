@@ -268,6 +268,8 @@ def icms_da_nota_vale(x: dict, sug: dict, de_terceiro: bool = False) -> dict:
         novo = novo[0] + {"20": "00", "70": "10"}[novo[1:]]   # base cheia: sem redução
     elif novo[1:] in ("00", "10") and 0 < bc < valor - 0.01 and cst[1:] in ("20", "70"):
         novo = cst                                     # a nota reduziu a base: o CST com redução fica
+    if novo[1:] != str(sug.get("cst") or cst).zfill(3)[1:] and str(sug.get("cfop") or "")[1:] in ("102", "403", "405"):
+        sug = dict(sug, cfop=x.get("cfop"))            # CST travado pelo ICMS da nota: o CFOP de ST ou sem ST acompanha
     if novo[0] != cst[0] and cst[0] in "012345678":
         novo = cst[0] + novo[1:]
     pela_regra = ""
@@ -1115,6 +1117,7 @@ class Corretor:
                            "CFOP {} CST {} BC {} {}% ICMS {}".format(*valores),
                            "CFOP {} CST {} BC {} {}% ICMS {}".format(*novos) + (
                                " (uso e consumo não dá crédito)" if e.get("auto") and e["acao"] == "uso_consumo"
+                               else " (nos meses anteriores sempre foi revenda)" if e.get("porque") == "historico"
                                else " (aparece em vendas: revenda)" if e.get("auto")
                                else " (uso e consumo, confirmado na tela)" if e["acao"] == "uso_consumo"
                                else " (desfeito na tela)" if e["acao"] == "manter" else " (revenda, escolhido na tela)"), nd)
@@ -1883,7 +1886,9 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
             pend.append(p)
     quadro, apur1 = sefaz.quadro(c.L) if sefaz else None, resumo_apuracao(c.L)
     if quadro:
-        quadro["esperado"] = sefaz_sped.esperado(quadro, apur1["icms"])
+        quadro["icms_mes"] = sefaz.icms_do_mes(c.L, quadro, apur1["icms"])
+        if not quadro.get("sem_notas"):
+            quadro["avaliacao"] = sefaz.avaliacao.resumo(c.L)
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 apuracao=dict(antes=apur0, depois=apur1),
                 st_credito=dict(ref=ST_CREDITO, acao=c.st_acao, **{pre + campo: v for pre, q in (
@@ -1995,6 +2000,35 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
                 w.append([rot, op[x["oper"]], "NF-e" if x["modelo"] == "55" else "NFC-e", x["numero"], x.get("data", ""),
                           x.get("nome", ""), x["vl"], x["icms"], x.get("motivo") or (
                               f"ICMS na SEFAZ: {x['icms_sefaz']:.2f}".replace(".", ",") if "icms_sefaz" in x else "")])
+        w.auto_filter.ref = w.dimensions
+    im = (r.get("sefaz") or {}).get("icms_mes") or {}
+    if im.get("creditos"):
+        w = wb.create_sheet("ICMS do mês")
+        aba(w, ["Etapa", "Nota", "Data", "Nome", "ICMS"], [58, 14, 12, 44, 16])
+        cr, ap = im["creditos"], im["guia"]
+        for t in im["tipos"]:
+            w.append([f"Esperado pela SEFAZ: {t['modelo']} de saída ({t['n']} notas)", "", "", "", t["icms"]])
+        w.append(["Esperado pela SEFAZ: total das saídas", "", "", "", im["esperado"]])
+        w.append(["Débitos das saídas no SPED", "", "", "", im["debitos"]])
+        for x in im["devolucoes"]["notas"]:
+            w.append(["Débito de devolução ao fornecedor", x["numero"], x["data"], x["nome"], x["icms"]])
+        w.append(["Créditos destacados nas entradas (SEFAZ)", "", "", "", cr["destacado"]])
+        for q in cr["grupos"]:
+            for x in q["notas"]:
+                w.append([f"Crédito: {q['texto']}", x["numero"], x["data"], x["nome"], x["icms"]])
+        w.append(["Créditos aceitos no SPED", "", "", "", cr["aceito"]])
+        w.append(["ICMS a recolher (guia)", "", "", "", ap["a_recolher"]])
+        w.auto_filter.ref = w.dimensions
+    av = (r.get("sefaz") or {}).get("avaliacao") or {}
+    if av.get("orientar"):
+        w = wb.create_sheet("Orientar o cliente")
+        aba(w, ["Situação", "Modelo", "Código", "Produto", "NCM", "Notas", "Como saiu", "Como emitir", "Valor", "ICMS destacado",
+                "Diferença de ICMS"], [34, 9, 14, 40, 11, 40, 28, 60, 13, 14, 16])
+        for x in av["orientar"]:
+            w.append(["ICMS pago a mais" if x["certo"] else "Talvez pago a mais: confirmar" if x["tipo"] == "maior" else
+                      "Talvez pago a menos: conferir", x["modelo"], x["cod"], x["produto"], x["ncm"],
+                      ", ".join(x["notas"]) + (f" e mais {x['n_notas'] - len(x['notas'])}" if x["n_notas"] > len(x["notas"]) else ""),
+                      x["saiu"], x["como"], x["valor"], x["icms"], x["dif"]])
         w.auto_filter.ref = w.dimensions
     uc = r.get("uso_consumo") or {}
     if any(uc.get(k) for k in ("suspeitos", "credito", "decididos")):

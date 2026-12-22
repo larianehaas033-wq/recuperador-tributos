@@ -194,12 +194,15 @@ class Sefaz:
         ant, prox = _soma_mes(self.per, -1), _soma_mes(self.per, 1)
         self.notas = self._carregar([ant, self.per])
         self.tem_mes = any(x["periodo"] == self.per for x in self.notas.values())
+        self.assinadas: set[str] = set()       # chaves que já estão num SPED assinado de mês anterior
         self.em_outro, meses = self._outros_meses()
         self.tem_ant, self.tem_prox, self.meses = ant in meses, prox in meses, meses
         self.L0 = [list(r) for r in L]         # arquivo recebido: a compra desfeita é procurada nele
         self.decididas: dict[str, tuple] = {}  # nota de entrada do fornecedor -> (decisão do programa, motivo)
         self.adiadas = {k for k, e in memoria(self.cnpj, ant)["escolhas"].items() if e.get("acao") == "mes_seguinte"}
         _guardar_participantes(con, [r for r in L if r[0] == "0150"])
+        from .avaliacao_itens import Avaliacao
+        self.avaliacao = Avaliacao(self)
 
     def _carregar(self, meses: list[str]) -> dict:
         marc = ",".join("?" * len(meses))
@@ -207,7 +210,7 @@ class Sefaz:
             f"SELECT * FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND periodo IN ({marc}) AND modelo IN "
             "('55','65') AND (cnpj_estab IS NULL OR cnpj_estab=?)", (self.emp, *meses, self.cnpj)) if x["chave"]}
         for x in notas.values():
-            x.update(vl=x["vl_doc"] or 0.0, bc=0.0, icms=0.0, st=0.0, cred_st=0.0, n_itens=0, espelho=x["ind_emit"] == "1")
+            x.update(vl=x["vl_doc"] or 0.0, bc=0.0, icms=0.0, st=0.0, n_itens=0, espelho=x["ind_emit"] == "1")
         for r in self.con.execute(
                 "SELECT nota_id, cst_icms, substr(cfop,1,1) dig, count(*) n, sum(vl_bc_icms) bc, sum(vl_icms) icms, "
                 "sum(vl_cred_sn) sn, "
@@ -219,8 +222,6 @@ class Sefaz:
             x["n_itens"] += r["n"]
             x["bc"] += r["bc"] or 0.0
             x["icms"] += (r["sn"] if x["ind_emit"] == "1" and len(r["cst_icms"] or "") == 4 else r["icms"]) or 0.0
-            if len(r["cst_icms"] or "") == 3 and r["cst_icms"][1:] in ("10", "30", "60", "70"):
-                x["cred_st"] += r["icms"] or 0.0           # ICMS próprio do fornecedor em mercadoria com ST
             if cz._st_da_operacao(r["cst_icms"]):
                 x["st"] += r["st"] or 0.0
             x["espelho"] = x["espelho"] and r["dig"] in ("1", "2", "3")
@@ -234,12 +235,15 @@ class Sefaz:
         """Chave -> mês em que a nota já está escriturada, pelos SPED importados e pelos já validados aqui."""
         onde, meses = {}, set()
         for r in self.con.execute(
-                "SELECT n.chave, n.cod_sit, substr(a.periodo_ini,1,7) p FROM notas_fiscais n JOIN arquivos_sped a ON "
+                "SELECT n.chave, n.cod_sit, a.assinado, substr(a.periodo_ini,1,7) p FROM notas_fiscais n JOIN arquivos_sped a ON "
                 "a.id=n.arquivo_id WHERE n.empresa_id=? AND n.origem='SPED_ICMS' AND (n.cnpj_estab IS NULL OR "
                 "n.cnpj_estab=?) AND substr(a.periodo_ini,1,7)<>? AND n.modelo='55'", (self.emp, self.cnpj, self.per)):
             meses.add(r["p"])
             if r["chave"] and (r["cod_sit"] or "00") not in CANC:
                 onde.setdefault(r["chave"], r["p"])
+                if r["assinado"] and r["p"] < self.per:
+                    self.assinadas.add(r["chave"])
+                    onde[r["chave"]] = r["p"]
         for p in sorted(_arq(self.cnpj, self.per).parent.glob(f"{_arq(self.cnpj, self.per).stem[:-8]}_*.json")):
             mes = p.stem[-7:]
             if mes != self.per:
@@ -540,15 +544,35 @@ class Sefaz:
         e["debito"] += debito
         e["credito"] += credito
 
+    def _em_dobro(self, c, d, nd) -> None:
+        """Entrada com a mesma chave de uma nota do SPED assinado de mês anterior: foi lançada em dobro e sai deste mês. Só o
+        SPED assinado (o que foi entregue) decide; a tela permite desfazer."""
+        c100, mes = d[0], _mes(self.em_outro[g(d[0], 9)])
+        self._efeito("Entradas em dobro, já lançadas em mês anterior", 0.0, -self._totais(d)["icms"])
+        self._registrar(dict(chave=g(c100, 9), numero=nd, modelo=g(c100, 5), oper="0"), "dobro", g(c100, 12), mes)
+        c.mudou("NOTA_EM_DOBRO", c100, "nota", f"valor {g(c100, 12)}, ICMS {g(c100, 22)}",
+                f"tirada: a mesma chave já está no SPED assinado de {mes}", nd)
+
     def _registrar(self, x, tipo, antes, depois):
         if not any(a["chave"] == x["chave"] for a in self.acertadas):
             self.acertadas.append(dict(ref=PREFIXO + x["chave"], chave=x["chave"], numero=cz._num(x["numero"]), tipo=tipo,
                                        modelo=x["modelo"], oper=x["oper"], antes=antes, depois=depois))
 
     def acertar(self, c, d, nd):
+        """Iguala a nota à da SEFAZ e corrige CFOP e CST dos itens pela regra. Devolve a nota (None = sai do arquivo)."""
+        d = self._igualar(c, d, nd)
+        x = self.notas.get(g(d[0], 9)) if d else None
+        if x and not x["cancelada"] and g(d[0], 6) not in CANC and (self.esc.get(x["chave"]) or {}).get("acao") != "manter":
+            self.avaliacao.corrigir(c, d, x, nd)
+        return d
+
+    def _igualar(self, c, d, nd):
         """Nota do arquivo que a SEFAZ também tem. Devolve a nota (None = sai do arquivo)."""
         c100 = d[0]
         x = self.notas.get(g(c100, 9))
+        if g(c100, 2) == "0" and g(c100, 3) == "1" and g(c100, 9) in self.assinadas and g(c100, 6) not in CANC \
+                and (self.esc.get(g(c100, 9)) or {}).get("acao") != "manter":
+            return self._em_dobro(c, d, nd)
         if x is None or g(c100, 6) in CANC:
             return d
         acao = (self.esc.get(x["chave"]) or {}).get("acao")
@@ -894,9 +918,7 @@ class Sefaz:
                         for x in q})
         listas = dict(credito=sorted(credito, key=lambda z: -z["dif_icms"]), proprias=proprias, canceladas=canceladas,
                       sem_sefaz=sem, invertidas=invertidas, menor=menor, lancadas=lancadas, acertadas=self.acertadas, **grupos)
-        cred_st = round(sum(x["cred_st"] for x in self.notas.values() if x["periodo"] == self.per and not x["cancelada"]
-                            and x["oper"] == "0" and x["ind_emit"] == "1"), 2)
-        return dict(cred_st=cred_st, pendentes=pend, resolvidas=sozinhas, efeitos=[dict(motivo=m, n=e["n"], debito=round(e["debito"], 2), credito=round(e["credito"], 2))
+        return dict(pendentes=pend, resolvidas=sozinhas, efeitos=[dict(motivo=m, n=e["n"], debito=round(e["debito"], 2), credito=round(e["credito"], 2))
                                             for m, e in self.efeitos.items()], periodo=_mes(self.per), mes_ini=f"{self.per}-01", mes_fim=self.fim, proximo=_mes(_soma_mes(self.per, 1)),
                     totais=totais, credito_menor=dict(n=len(menor), icms=round(-sum(z["dif_icms"] for z in menor), 2)),
                     emitidas_antes=dict(n=outros["n"], vl=round(outros["vl"], 2), icms=round(outros["icms"], 2)),
@@ -905,29 +927,103 @@ class Sefaz:
                     **{k: q[:LIMITE] for k, q in listas.items()})
 
 
-def esperado(q: dict | None, icms: dict | None) -> dict | None:
-    """ICMS que a SEFAZ deve esperar no mês (débitos menos créditos das notas importadas, pela data de emissão) x o ICMS a
-    recolher do SPED corrigido. É estimativa do programa: a SEFAZ não informa esse total nas planilhas. Regra da Lariane
-    (22/12/2026): o SPED não pode ficar abaixo do esperado."""
-    if not q or q.get("sem_notas") or not icms:
-        return None
-    falta = [f"{t['modelo']} de {'saída' if t['oper'] == '1' else 'entrada'}" for t in q["totais"] if t["sped"]["n"] and not t["tem_sefaz"]]
-    if falta or {t["oper"] for t in q["totais"] if t["tem_sefaz"]} != {"0", "1"}:
-        return dict(incompleto=falta or ["entradas ou saídas"])
-    deb, cred = (round(sum(t["sefaz"]["icms"] for t in q["totais"] if t["oper"] == o), 2) for o in ("1", "0"))
-    esp = round(deb - cred, 2)
-    sped = round(icms["a_recolher"] - icms["saldo_credor_transportar"], 2)
-    partes = [dict(oper=t["oper"], modelo=t["modelo"], texto=c["texto"], notas=c["notas"],
-                   valor=round(c["icms"] if t["oper"] == "1" else -c["icms"], 2))
-              for t in q["totais"] if not t["bate"] for c in t["conta"] if abs(c["icms"]) > TOL]
-    resto = round(sped - esp - sum(x["valor"] for x in partes), 2)
-    if abs(resto) > TOL_DOC:
-        partes.append(dict(oper="", modelo="", notas=0, valor=resto,
-                           texto="ajustes, saldo credor e documentos que não estão nas planilhas (energia, frete)"))
-    sem_st = round(esp + q["cred_st"], 2)
-    return dict(debitos=deb, creditos=cred, esperado=esp, cred_st=q["cred_st"], esperado_sem_st=sem_st, sped=sped,
-                dif=round(sped - esp, 2), dif_sem_st=round(sped - sem_st, 2), partes=partes,
-                situacao="abaixo" if sped - esp < -TOL_DOC else "abaixo_st" if sped - sem_st < -TOL_DOC else "ok")
+    # -------------------------------------------------------------- ICMS do mês: esperado, débitos, créditos e guia
+    MOTIVOS_CREDITO = (("st", "compras com ST, sem crédito"), ("uso", "uso e consumo ou ativo, sem crédito"),
+                       ("mes_seguinte", "prováveis notas do mês seguinte"), ("outro_mes", "já estão no SPED de outro mês"),
+                       ("de_outro_mes", "emitidas em outro mês e lançadas neste"),
+                       ("faltando", "na SEFAZ e fora do SPED, para decidir"), ("fora", "ficam fora por decisão sua"),
+                       ("diferenca", "crédito do SPED diferente do destacado"), ("outras", "outras diferenças"))
+
+    def _planilhas(self, notas: list[dict]) -> list[dict]:
+        """ICMS das saídas por arquivo importado (com XML avulso seriam linhas demais: aí vai só o total)."""
+        q = defaultdict(list)
+        for x in notas:
+            q[x["arquivo_id"]].append(x)
+        if len(q) > 12:
+            return []
+        nome = {r["id"]: r["nome"] for r in self.con.execute(
+            f"SELECT id, nome FROM arquivos_sped WHERE id IN ({','.join('?' * len(q))})", tuple(q))}
+        return sorted((dict(nome=nome.get(k) or "", de=min(x["data"] for x in v), ate=max(x["data"] for x in v), n=len(v),
+                            icms=round(sum(x["icms"] for x in v), 2)) for k, v in q.items()), key=lambda z: (z["de"], z["ate"]))
+
+    def _falta_por_motivo(self, d, x) -> dict:
+        """Crédito destacado que não foi para o SPED numa compra lançada, por motivo."""
+        falta = round(x["icms"] - self._totais(d)["icms"], 2)
+        if abs(falta) <= TOL:
+            return {}
+        cod = {"uso e consumo ou ativo": "uso", "mercadoria com ST": "st", "": "diferenca"}
+        c170 = [r for r in d if r[0] == "C170"]
+        xi, out = self._par_itens(d, x), defaultdict(float)
+        for r in c170 if xi else ():
+            v = self._destacado(xi[id(r)]) - num(g(r, 15))
+            if abs(v) > TOL:
+                out[cod[self._porque_sem_credito(r, xi[id(r)])]] += v
+        resto = round(falta - sum(out.values()), 2)
+        if abs(resto) > TOL:
+            motivos = {cod[self._porque_sem_credito(r, dict(cst_icms=""))] for r in c170}
+            out[motivos.pop() if len(motivos) == 1 and falta > 0 else "diferenca"] += resto
+        return {k: round(v, 2) for k, v in out.items() if abs(v) > TOL}
+
+    def icms_do_mes(self, L, q: dict, icms: dict | None) -> dict | None:
+        """Regra da Lariane (22/12/2026): o esperado pela SEFAZ é o ICMS total das saídas da empresa (NF-e e NFC-e), sem
+        descontar crédito, e as saídas têm de bater sem tolerância. Nas entradas, a diferença entre emissão e entrada é normal. Depois ela avalia os créditos das entradas e chega
+        à guia."""
+        if not icms or q.get("sem_notas"):
+            return None
+        proprias = [x for x in self.notas.values() if x["periodo"] == self.per and not x["cancelada"]
+                    and x["ind_emit"] == "0" and x["oper"] == "1"]
+        falta = [t["modelo"] for t in q["totais"] if t["oper"] == "1" and t["sped"]["n"] and not t["tem_sefaz"]]
+        if falta or not proprias:
+            return dict(incompleto=falta or ["NF-e e NFC-e de saída"])
+        tipos = []
+        for mod, rot in (("65", "NFC-e"), ("55", "NF-e")):
+            v = [x for x in proprias if x["modelo"] == mod]
+            if v:
+                tipos.append(dict(modelo=rot, n=len(v), icms=round(sum(x["icms"] for x in v), 2), planilhas=self._planilhas(v)))
+        esp = round(sum(t["icms"] for t in tipos), 2)
+
+        deb = devol = aceito = 0.0
+        devolucoes, lancadas, grupos = [], set(), defaultdict(list)
+        doc = {g(r, 2): g(r, 3) for r in L if r[0] == "0150"}
+        for i, filhos in documentos(L):
+            c = L[i]
+            if g(c, 6) in CANC or g(c, 5) not in ("55", "65"):
+                continue
+            d = [c, *(L[j] for j in filhos)]
+            v, ch, x = self._totais(d)["icms"], g(c, 9), self.notas.get(g(c, 9))
+            nota = dict(numero=g(c, 8), nome=doc.get(g(c, 4), ""), data=(x or {}).get("data") or "", icms=round(v, 2))
+            if g(c, 2) == "1":
+                if g(c, 3) == "0":
+                    deb += v
+                else:
+                    devol += v
+                    devolucoes.append(nota)
+                continue
+            aceito += v
+            lancadas.add(ch)
+            if x and x["periodo"] == self.per and not x["cancelada"] and x["oper"] == "0":
+                for m, f in self._falta_por_motivo(d, x).items():
+                    grupos[m].append(dict(nota, icms=-f))
+            elif abs(v) > TOL:
+                dt = data(g(c, 10))
+                grupos["de_outro_mes" if x and x["periodo"] != self.per or dt and dt.strftime("%Y-%m") != self.per else "outras"
+                       ].append(dict(nota, data=nota["data"] or (dt.isoformat() if dt else "")))
+        deb, devol, aceito = (round(v, 2) for v in (deb, devol, aceito))
+        entradas = {ch: x for ch, x in self.notas.items() if x["periodo"] == self.per and not x["cancelada"] and x["oper"] == "0"}
+        situ = {f["chave"]: (k, f["nome"]) for k in ("faltando", "mes_seguinte", "outro_mes", "fora") for f in q[k]}
+        for ch, x in entradas.items():
+            if ch not in lancadas and abs(x["icms"]) > TOL:
+                k, nome = situ.get(ch, ("outras", self._nome(x["cnpj_part"] or "")))
+                grupos[k].append(dict(numero=cz._num(x["numero"]), nome=nome, data=x["data"], icms=round(-x["icms"], 2)))
+        destacado = round(sum(x["icms"] for x in entradas.values()), 2)
+        creditos = dict(destacado=destacado, aceito=aceito, grupos=[
+            dict(motivo=m, texto=t, n=len(grupos[m]), icms=round(sum(z["icms"] for z in grupos[m]), 2),
+                 notas=sorted(grupos[m], key=lambda z: -abs(z["icms"]))) for m, t in self.MOTIVOS_CREDITO if grupos.get(m)])
+        dif = round(deb - esp, 2) + 0.0
+        return dict(tipos=tipos, esperado=esp, debitos=deb, dif=dif, situacao="bate" if not dif else
+                    "abaixo" if dif < 0 else "acima", devolucoes=dict(icms=devol, n=len(devolucoes), notas=devolucoes),
+                    outros_debitos=round(icms["debitos"] - deb - devol, 2) + 0.0, creditos=creditos if entradas else None,
+                    outros_creditos=round(icms["creditos"] - aceito, 2) + 0.0, guia=icms)
 
 
 def abrir(L, con, emp: int | None, escolhas: dict | None) -> Sefaz | None:

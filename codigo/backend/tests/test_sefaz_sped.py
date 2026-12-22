@@ -353,19 +353,124 @@ def test_sem_cadastro_do_participante_pede_os_dados(base):
     assert nota(B, K_FALTA) is not None and r["depois"]["erros"] == 0
 
 
-def test_icms_esperado_pela_sefaz_x_sped():
-    """O alerta compara os dois lados e separa o crédito das compras com ST."""
-    def q(icms_ent=40.0, tem=True):
-        t = lambda o, a, b, conta: dict(oper=o, modelo="NF-e", sefaz=dict(icms=a), sped=dict(icms=b, n=1), tem_sefaz=tem or o == "1",  # noqa: E731
-                                        bate=not conta, conta=conta)
-        c = [dict(texto="prováveis notas do mês seguinte", notas=1, icms=icms_ent - 40.0)] if icms_ent != 40.0 else []
-        return dict(cred_st=5.0, totais=[t("1", 100.0, 100.0, []), t("0", 40.0, icms_ent, c)])
-    a = lambda v: dict(a_recolher=v, saldo_credor_transportar=0.0)  # noqa: E731
-    e = sf.esperado(q(30.0), a(70.0))
-    assert (e["esperado"], e["esperado_sem_st"], e["dif"], e["situacao"]) == (60.0, 65.0, 10.0, "ok")
-    assert [p["valor"] for p in e["partes"]] == [10.0]
-    assert sf.esperado(q(), a(60.0))["situacao"] == "abaixo_st"
-    e = sf.esperado(q(42.0), a(55.0))
-    assert e["situacao"] == "abaixo" and [p["valor"] for p in e["partes"]] == [-2.0, -3.0]
-    assert sf.esperado(q(tem=False), a(60.0))["incompleto"] == ["NF-e de entrada"]
-    assert sf.esperado(None, a(1.0)) is None
+def test_icms_do_mes_esperado_creditos_e_guia(base):
+    """Esperado pela SEFAZ = ICMS das saídas da empresa, sem descontar crédito; os créditos fecham com a guia, por motivo."""
+    xml, rodar = base
+    m = rodar()[0]["icms_mes"]
+    assert (m["esperado"], m["debitos"], m["situacao"], m["guia"]["a_recolher"]) == (85.0, 85.0, "bate", 49.0)
+    assert m["creditos"]["destacado"] == m["creditos"]["aceito"] == 36.0 and m["creditos"]["grupos"] == []
+    # nota do fornecedor que vira débito não entra no esperado; compra que falta aparece no motivo dela
+    xml("dev", K_DEV, FORN, EMP, "2026-11-08", [it(100, cfop="1202")], tp="0")
+    xml("compra", K_COMPRA, FORN, EMP, "2026-11-12", [it(50)])
+    xml("fim", K_FIM, FORN, EMP, "2026-11-29", [it(70)])
+    q, B, _ = rodar({sf.PREFIXO + K_DEV: dict(acao="lancar")})
+    m = q["icms_mes"]
+    assert (m["esperado"], m["debitos"], m["devolucoes"]["icms"], m["outros_debitos"]) == (85.0, 85.0, 12.0, 0.0)
+    c = m["creditos"]
+    assert [(x["motivo"], x["n"], x["icms"]) for x in c["grupos"]] == [("mes_seguinte", 1, -8.4), ("faltando", 1, -6.0)]
+    assert round(c["destacado"] + sum(x["icms"] for x in c["grupos"]), 2) == c["aceito"] == 36.0
+    assert round(m["debitos"] + m["devolucoes"]["icms"] - c["aceito"], 2) == m["guia"]["a_recolher"] == 61.0
+    # saída que ficou fora do SPED: débito abaixo do esperado
+    xml("falta", K_FALTA, EMP, CLI, "2026-11-20", [it(100, 17.0)])
+    m = rodar({sf.PREFIXO + K_FALTA: dict(acao="nao_lancar")})[0]["icms_mes"]
+    assert (m["esperado"], m["dif"], m["situacao"]) == (102.0, -17.0, "abaixo")
+
+
+def test_item_a_item_corrige_a_nota_propria_sem_mudar_o_icms(base):
+    """CST 20 com base cheia, no meio de um grupo certo do mesmo CST: só o item errado muda, e o ICMS continua o da nota."""
+    xml, rodar = base
+    xml("sai", K_SAI, EMP, FORN, "2026-11-10", [
+        dict(it(400, 17.0), cst="020"), dict(it(100, 17.0), cst="020", bc=41.18, icms=7.0)])
+    L = [x.replace("|C190|000|5102|17,00|500,00|500,00|85,00|0|0|0|0||", "|C190|020|5102|17,00|500,00|441,18|75,00|0|0|58,82|0||")
+         .replace("|500,00|85,00|0|0|0|0|0|0|0|", "|441,18|75,00|0|0|0|0|0|0|0|") for x in montar()]
+    q, B, r = rodar(linhas=L)
+    n = nota(B, K_SAI)
+    assert [(x[1], x[5], x[6]) for x in n if x[0] == "C190"] == [("000", "400,00", "68,00"), ("020", "41,18", "7,00")]
+    assert q["icms_mes"]["dif"] == 0 and q["icms_mes"]["debitos"] == 75.0
+    a = next(x for x in r["automaticos"] if x["codigo"] == "CST_ITEM_AUTO")
+    assert any(x["codigo"] == "CST_CCE" for x in r["conferidos"])
+    assert q["avaliacao"]["corrigidos"] == [dict(codigo="CST_ITEM_AUTO", antes="020", depois="000", n=1)]
+    # desfazer deixa o grupo como estava
+    _, B, r = rodar({a["ref"]: dict(acao="desfazer")}, linhas=L)
+    assert [x[1] for x in nota(B, K_SAI) if x[0] == "C190"] == ["020"]
+
+
+def test_compra_com_cfop_errado_segue_a_nota_do_fornecedor(base):
+    """5.102 lançada como devolução de venda (1.202) vira compra; 5.405 com CST 60 lançada em 1.102 vira 1.403."""
+    xml, rodar = base
+    xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(
+        it(100, cod="P2", desc="CERVEJA PILSEN LATA", ncm="22030000", cfop="5405"), cst="060", bc=0, aliq=0, icms=0)])
+    L = [x.replace("|000|1102||200,00|", "|000|1202||200,00|").replace("|000|1102||100,00|12,00|12,00|", "|060|1102||0|0|0|")
+         .replace("|C190|000|1102|12,00|300,00|300,00|36,00|0|0|0|0||", "|C190|000|1202|12,00|200,00|200,00|24,00|0|0|0|0||")
+         for x in montar()]
+    q, B, r = rodar(linhas=L)
+    c170 = [(x[9], x[10], x[14]) for x in nota(B, K_ENT) if x[0] == "C170"]
+    assert c170 == [("000", "1102", "24,00"), ("060", "1403", "0")]
+    refs = {a["ref"]: dict(acao="desfazer") for a in r["automaticos"] if a["codigo"] == "CFOP_ITEM_AUTO"}
+    assert len(refs) == 2
+    _, B, _ = rodar(refs, linhas=L)
+    assert [x[10] for x in nota(B, K_ENT) if x[0] == "C170"] == ["1202", "1102"]
+
+
+def test_orientacao_do_imposto_pago_a_mais(base):
+    """ICMS destacado em produto isento: o débito não muda; vai para a lista de orientação com a nota e o valor."""
+    xml, rodar = base
+    xml("sai", K_SAI, EMP, FORN, "2026-11-10", [dict(it(500, 17.0), desc="OVOS BRANCOS DZ", ncm="04072100")])
+    q, B, r = rodar()
+    o = q["avaliacao"]["orientar"]
+    assert [(x["tipo"], x["certo"], x["dif"], x["notas"]) for x in o] == [("maior", True, 85.0, ["100"])] and "CST 040" in o[0]["como"]
+    assert q["icms_mes"]["debitos"] == 85.0 and [x[1] for x in nota(B, K_SAI) if x[0] == "C190"] == ["000"]
+    from openpyxl import load_workbook
+
+    from app.engine.correcao_validacao import gerar_excel
+    w = load_workbook(gerar_excel(r, "t.txt", config.DATA_DIR))
+    assert {"ICMS do mês", "Orientar o cliente"} <= set(w.sheetnames) and w["Orientar o cliente"]["K2"].value == 85
+
+
+def test_reclassificacao_com_icms_e_orientada(base):
+    xml, rodar = base
+    xml("sai", K_SAI, EMP, EMP, "2026-11-10", [it(500, 17.0, cfop="5926")])
+    q, _, _ = rodar(linhas=[x.replace("|C190|000|5102|", "|C190|000|5926|") for x in montar()])
+    assert [(x["dif"], x["certo"]) for x in q["avaliacao"]["orientar"]] == [(85.0, True)]
+
+
+def _sped_anterior(tmp_path, chave_ent, assinado):
+    """SPED de outubro importado, com a nota de compra dentro."""
+    L = [x.replace(K_ENT, chave_ent).replace(K_SAI, chave(EMP, "55", 1, 90, 8))
+         for x in montar(ini="01102026", fim="31102026")]
+    p = gravar(tmp_path, L, "outubro.txt")
+    if assinado:
+        p.write_bytes(p.read_bytes() + b"SBRCAAEPDR0" + b"x" * 50)
+    importar([p])
+
+
+@pytest.mark.parametrize("assinado", [True, False])
+def test_entrada_em_dobro_sai_quando_o_mes_anterior_esta_assinado(base, tmp_path, assinado):
+    _, rodar = base
+    _sped_anterior(tmp_path, K_ENT, assinado)
+    q, B, r = rodar()
+    assert (nota(B, K_ENT) is None) == assinado
+    if assinado:
+        assert e110(B)[1] == "0,00" or e110(B)[1] == "0"
+        assert [(x["numero"], x["tipo"], x["depois"]) for x in q["acertadas"]] == [("500", "dobro", "10/2026")]
+        _, B, _ = rodar({sf.PREFIXO + K_ENT: dict(acao="manter")})
+        assert nota(B, K_ENT) is not None and e110(B)[1] == "36,00"
+
+
+def test_uso_e_consumo_aprende_com_os_meses_anteriores():
+    """Produto em 1.556 que nos meses anteriores só entrou como revenda volta para revenda; sem histórico, perde o crédito."""
+    from app.engine import uso_consumo as uc
+    L = [x.split("|")[1:-1] for x in montar()]
+    for r in L:
+        if r[0] == "C170":
+            r[10] = "1556"
+    m = uc.carregar(EMP)
+    m["meses"] = {"2026-09": dict(uso=[], revenda=[[FORN, "P1", "1"]], vendidos=["X"]),
+                  "2026-10": dict(uso=[[FORN, "P2", "3"]], revenda=[[FORN, "P1", "2"], [FORN, "P2", "2"]], vendidos=[])}
+    uc.gravar(EMP, m)
+    try:
+        e = {}
+        uc.automaticas(L, e)
+        assert {k[-2:]: (v["acao"], v.get("porque")) for k, v in e.items()} == {"P1": ("revenda", "historico"), "P2": ("uso_consumo", None)}
+    finally:
+        uc._arquivo(EMP).unlink()

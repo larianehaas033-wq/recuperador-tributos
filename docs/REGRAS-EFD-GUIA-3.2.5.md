@@ -72,8 +72,22 @@ fora dos valores válidos.
 - Uso e consumo com crédito (autorizado pela Lariane, 22/12/2026): item que já veio em x556/x407 e não foi vendido perde o
   crédito sozinho, embalagem incluída (RICMS/SC, art. 82, I); o que aparece em vendas volta para revenda (x102/x403) com o
   crédito da nota. Os dois têm desfazer. Sem saber o que foi vendido, continua como lista para confirmar.
-- ICMS a recolher (regra da Lariane, 22/12/2026): o SPED não pode ficar abaixo do que a SEFAZ espera no mês. O programa estima o
-  esperado (débitos menos créditos das notas importadas, pela emissão), também sem o crédito de ST, e alerta com o motivo.
+- ICMS do mês (regra da Lariane, 22/12/2026): o esperado pela SEFAZ é o ICMS total das saídas da empresa (NF-e e NFC-e das
+  planilhas), sem descontar crédito. As saídas têm de bater, sem tolerância; nas entradas, a diferença
+  entre emissão e entrada é normal e aparece explicada. Com esse número ela avalia os créditos das
+  entradas (destacado, o que sai por motivo, aceito) e chega à guia: débitos menos créditos aceitos.
+- CFOP e CST item por item (regra da Lariane, 22/12/2026; avaliacao_itens.py): cada item das planilhas da SEFAZ é comparado com a
+  regra. Nenhuma correção muda o ICMS das saídas.
+  - NF-e própria: CST e CFOP errados mudam no SPED, com desfazer e aviso de CC-e (Perguntas Frequentes 7.9, item 11.1.8.1:
+    a nota é escriturada já com as alterações da carta de correção). CST 90 não é trocado.
+  - NFC-e: não tem CC-e. O SPED segue a nota autorizada; o erro vira orientação para o cadastro do produto.
+  - Compra (CST do declarante, item 1.11.1): fornecedor com ST em x102 vai para x403; venda do fornecedor lançada como devolução
+    (x202) vira compra; bonificação lançada como compra vira x910.
+  - Imposto destacado a mais fica no débito e vai para "Para orientar o cliente", com nota, valor e como emitir. Quando a regra do
+    produto tem confiança média (12% da Seção II, carne temperada, massa fresca), a lista pede confirmação.
+- Meses anteriores (SPED importados ou já validados): entrada cuja chave está num SPED ASSINADO de mês anterior foi lançada em dobro e
+  sai sozinha, com desfazer. Produto em x556 que entrou 2 ou mais vezes nos meses anteriores, sempre como revenda, volta
+  para revenda. Item que já veio em x556 com CST 90 e sem crédito não é mexido.
 - Compra com ST e crédito: RICMS/SC, art. 34, II, veda, salvo art. 23-A do Anexo 3.
   Exceções (texto lido em 22/12/2026): matéria-prima ou material secundário de indústria com produto tributado; produção
   agropecuária; exportação; ativo permanente; transporte interestadual/intermunicipal; refeição de bar/restaurante com saída
