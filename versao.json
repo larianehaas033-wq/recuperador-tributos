@@ -1,12 +1,11 @@
 {
-  "versao": "2.1.15",
+  "versao": "2.1.16",
   "publicado_em": "2026-12-22",
-  "pacote": "atualizacoes/sistema-2.1.15.zip",
-  "sha256": "8faa8abf3a77be4d9375bca745056034b01b63eabeb198f8bbe7a24bb2ce44f8",
+  "pacote": "atualizacoes/sistema-2.1.16.zip",
+  "sha256": "8e450340c23e7e18c093bf83803564e455dc7d7771fa945d73bffd3a903f953e",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.21.3",
   "notas": [
-    "Sugestão por item também nas entradas (12% de fornecedor de SC, cesta básica, ST), com CFOP pela regra (1.403/5.405 com ST) e visto quando o item já está pela regra",
-    "Reclassificação (1.926/5.926) com ICMS destacado: base e ICMS zerados no SPED, com aviso"
+    "NF-e própria: os itens tirados do SPED ficam guardados (com NCM) e a cópia corrigida continua abrindo a nota com a sugestão pela regra"
   ]
 }
