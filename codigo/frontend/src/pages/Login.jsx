@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { api } from '../api'
 import { Aviso } from '../ui'
 
-export default function Login({ onEntrar }) {
+export default function Login({ onEntrar, versao }) {
   const [login, setLogin] = useState('')
   const [senha, setSenha] = useState('')
   const [erro, setErro] = useState(null)
@@ -34,6 +34,7 @@ export default function Login({ onEntrar }) {
           <p className="mt-2 text-center text-xs"><a className="text-navy underline" href="/api/rede/atalho">Criar atalho do programa neste computador</a>
             <span className="block text-muted">Baixa um arquivo: abra-o e o atalho com o ícone aparece na Área de Trabalho.</span></p>
         )}
+        {versao && <p className="mt-4 text-center text-xs text-muted">Versão {versao}</p>}
       </form>
     </div>
   )

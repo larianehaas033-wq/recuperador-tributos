@@ -48,6 +48,12 @@ export function Usuarios({ sessao }) {
     try { await fetchPut(`/api/usuarios/${u.id}`, dados); setMsg({ tipo: 'ok', texto }); carregar() }
     catch (err) { setMsg({ tipo: 'erro', texto: err.message }) }
   }
+  // pergunta antes e diz como ficou: o botão alterna, e dois cliques devolviam o perfil antigo sem ninguém notar
+  const mudarPerfil = (u) => {
+    const pergunta = u.admin ? `Tirar o perfil de administrador de ${u.nome} (usuário ${u.login})?`
+      : `Tornar ${u.nome} (usuário ${u.login}) administrador? A pessoa poderá atualizar o programa, excluir empresas e mexer nos usuários.`
+    if (window.confirm(pergunta)) alterar(u, { admin: !u.admin }, `${u.nome} (usuário ${u.login}) agora é ${u.admin ? 'Usuário comum' : 'Administrador'}.`)
+  }
   const novaSenha = (u) => {
     const s = window.prompt(`Nova senha provisória para ${u.nome} (8 ou mais caracteres, letras e números):`)
     if (s) alterar(u, { senha: s }, `Senha de ${u.nome} trocada. A pessoa cria a dela no próximo acesso.`)
@@ -78,7 +84,7 @@ export function Usuarios({ sessao }) {
                 <td className="td space-x-3 text-right text-xs">
                   {u.bloqueado && <button className="text-navy hover:underline" onClick={() => alterar(u, { desbloquear: true }, `${u.nome} desbloqueado.`)}>Desbloquear</button>}
                   <button className="text-navy hover:underline" onClick={() => novaSenha(u)}>Nova senha</button>
-                  <button className="text-navy hover:underline" onClick={() => alterar(u, { admin: !u.admin }, 'Perfil alterado.')}>{u.admin ? 'Tirar admin' : 'Tornar admin'}</button>
+                  <button className="text-navy hover:underline" onClick={() => mudarPerfil(u)}>{u.admin ? 'Tirar admin' : 'Tornar admin'}</button>
                   <button className="text-navy hover:underline" onClick={() => alterar(u, { ativo: !u.ativo }, u.ativo ? `${u.nome} desativado.` : `${u.nome} reativado.`)}>{u.ativo ? 'Desativar' : 'Reativar'}</button>
                   {sessao.usuario?.id !== u.id && <button className="text-bad hover:underline" onClick={() => excluir(u)}>Excluir</button>}
                 </td>
@@ -91,7 +97,7 @@ export function Usuarios({ sessao }) {
         <input className="input" placeholder="Nome" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
         <input className="input" placeholder="Usuário (ex.: maria)" value={novo.login} onChange={(e) => setNovo({ ...novo, login: e.target.value })} autoComplete="off" />
         <input className="input" type="password" placeholder={primeiro ? 'Sua senha' : 'Senha provisória'} value={novo.senha} onChange={(e) => setNovo({ ...novo, senha: e.target.value })} autoComplete="new-password" />
-        {!primeiro && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-navy" checked={novo.admin} onChange={(e) => setNovo({ ...novo, admin: e.target.checked })} />Admin</label>}
+        {!primeiro && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-navy" checked={novo.admin} onChange={(e) => setNovo({ ...novo, admin: e.target.checked })} />Criar como administrador</label>}
         <button className="btn-primary">{primeiro ? 'Criar meu usuário (administrador)' : 'Criar usuário'}</button>
       </form>
     </div>

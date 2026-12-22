@@ -34,7 +34,7 @@ export default function App() {
     if (!sessao.existem_usuarios) {
       return <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted">O administrador ainda não criou os usuários. Peça para ele criar o seu no computador onde o Fiscal - TekHaas está instalado (Configurações → Usuários).</div>
     }
-    return <Login onEntrar={() => window.location.reload()} />
+    return <Login versao={sessao.versao_programa} onEntrar={() => window.location.reload()} />
   }
   if (sessao.usuario?.trocar_senha) {
     return (
@@ -48,11 +48,12 @@ export default function App() {
 }
 
 function Principal({ sessao }) {
-  const usuario = sessao.usuario
-  const admin = !usuario || usuario.admin
   const sair = async () => { await api.post('/api/auth/logout'); window.location.reload() }
   const [rota, setRota] = useState(lerRota())
   const [status, setStatus] = useState(null)
+  // o status é renovado a cada minuto: se o perfil mudar (virou administrador), a tela acompanha sem sair e entrar
+  const usuario = sessao.usuario && status?.usuario?.id ? status.usuario : sessao.usuario
+  const admin = !usuario || usuario.admin
   const [atualizando, setAtualizando] = useState(false)
   const [versao, setVersao] = useState(null)
   const [baixando, setBaixando] = useState(false)
@@ -157,7 +158,7 @@ function Principal({ sessao }) {
   else if (rota.view === 'cruzamento') pagina = <Cruzamento id={rota.id} ir={ir} />
   else if (rota.view === 'analise') pagina = <Analise id={rota.id} ir={ir} status={status} />
   else if (rota.view === 'base') pagina = <BaseLegal status={status} onAtualizar={atualizar} atualizando={atualizando} recarregar={carregarStatus} />
-  else if (rota.view === 'config') pagina = <Configuracoes status={status} sessao={sessao} admin={admin} />
+  else if (rota.view === 'config') pagina = <Configuracoes status={status} sessao={sessao} admin={admin} versao={versao} />
   else pagina = <Painel ir={ir} status={status} />
 
   return (
@@ -169,6 +170,7 @@ function Principal({ sessao }) {
             <div className="leading-tight">
               <div className="text-[15px] font-bold">Fiscal</div>
               <div className="text-[11px] text-white/60">TekHaas</div>
+              <div className="mt-0.5 text-[11px] font-semibold text-gold">Versão {status?.versao_programa || sessao.versao_programa || '-'}</div>
             </div>
           </div>
         </div>
@@ -198,6 +200,12 @@ function Principal({ sessao }) {
                 </button>
               </>
             )}
+          </div>
+        )}
+        {versao?.nova && !admin && (
+          <div className="mx-3 rounded-md border border-gold/60 bg-gold/10 p-3 text-xs">
+            <div className="font-semibold text-gold">Nova versão {versao.disponivel}</div>
+            <div className="mt-1 text-white/70">O administrador instala uma vez e ela vale para todos os computadores.</div>
           </div>
         )}
         {usuario && (

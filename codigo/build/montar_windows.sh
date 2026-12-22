@@ -20,7 +20,7 @@ cp -r ../docs "$OUT/documentacao"
 cp windows/* "$OUT/"
 # finais de linha do Windows; .vbs precisa estar em ANSI (Windows-1252) por causa dos acentos
 for f in "$OUT"/*.vbs; do iconv -f UTF-8 -t WINDOWS-1252 "$f" | sed 's/$/\r/' > "$f.tmp" && mv "$f.tmp" "$f"; done
-sed -i 's/$/\r/' "$OUT/LEIA-ME.txt"
+sed -i 's/$/\r/' "$OUT/LEIA-ME.txt" "$OUT"/*.bat
 
 (cd dist && rm -f RecuperadorTributos.zip && zip -qr -9 RecuperadorTributos.zip RecuperadorTributos)
 du -sh "$OUT" dist/RecuperadorTributos.zip

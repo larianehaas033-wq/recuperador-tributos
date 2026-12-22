@@ -77,7 +77,8 @@ def auth_estado(request: Request):
     existem = auth.existem_usuarios()
     cfg = updater.configuracoes()
     return {"precisa_login": existem or not _local(request), "logado": u is not None, "usuario": u,
-            "local": _local(request), "existem_usuarios": existem, "modo_rede": bool(cfg.get("modo_rede"))}
+            "local": _local(request), "existem_usuarios": existem, "modo_rede": bool(cfg.get("modo_rede")),
+            "versao_programa": config.VERSION}
 
 
 @app.post("/api/auth/login")

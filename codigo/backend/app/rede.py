@@ -161,6 +161,19 @@ def atalho_vbs() -> str:
         '  If fso.FileExists(icone) Then f.WriteLine "IconFile=" & icone: f.WriteLine "IconIndex=0"',
         "  f.Close",
         "End If",
+        # atalho feito à mão pelo Edge ("Fiscal-TekHaas") fica com o ícone do Edge: põe o ícone do programa nele também
+        "If fso.FileExists(icone) Then",
+        "  For Each arq In fso.GetFolder(desk).Files",
+        '    If LCase(fso.GetExtensionName(arq.Name)) = "lnk" And LCase(Left(arq.Name, 6)) = "fiscal" Then',
+        "      Set velho = sh.CreateShortcut(arq.Path)",
+        '      If InStr(LCase(velho.TargetPath), "msedge") > 0 Then',
+        '        velho.IconLocation = icone & ",0"',
+        "        velho.Save",
+        "      End If",
+        "    End If",
+        "  Next",
+        "End If",
+        'sh.Run "ie4uinit.exe -show", 0, False',
         'MsgBox "Atalho ""Fiscal - TekHaas"" criado na Area de Trabalho.", 64, "Fiscal - TekHaas"',
     ]
     return "\r\n".join(linhas) + "\r\n"
