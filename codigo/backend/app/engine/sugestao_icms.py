@@ -164,8 +164,8 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
             if contribuinte and (data_iso or "9999") >= "2020-03-01":
                 al = 12.0                                  # base reduzida sobre a alíquota de 12% (mesma carga de 7%)
             if entrada:
-                conferir.append("Na entrada, a nota do fornecedor manda: se ele destacou sem a redução, usar a "
-                                "sugestão baixa o crédito para 7% do valor; confira com a contadora antes.")
+                conferir.append("Na entrada, a nota do fornecedor manda: se ele destacou sem a redução, o "
+                                "crédito segue o destacado e este é só um aviso.")
             return fim("20", al, valor * float(cesta["carga"]) / al,
                        f"Cesta básica de SC ({cesta['item']}): base reduzida para carga de {cesta['carga']:g}% "
                        f"({cesta['fundamento']}; cBenef SC820030).")

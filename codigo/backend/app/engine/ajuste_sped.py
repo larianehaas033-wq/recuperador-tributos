@@ -66,7 +66,8 @@ NAO_CORRIGE = {"SO_NO_SPED": "Nota só no SPED: confira se falta o XML ou se a c
 CODIGOS_ICMS = {"CREDITO_MAIOR", "CREDITO_MENOR", "DEBITO_MENOR", "DEBITO_MAIOR"}
 CODIGOS_CABECALHO = {"DATA_DIVERGENTE", "NUMERO_DIVERGENTE", "PARTICIPANTE_DIVERGENTE", "VALOR_NOTA_DIVERGENTE"}
 CFOP_CODIGOS = {"CFOP_ST", "CFOP_SEM_ST", "CFOP_DEVOLUCAO", "CFOP_ORIGEM", "CFOP_DIVERGENTE"}
-SEM_CREDITO_SUF = {"556", "407", "551", "406", "910", "949"}  # uso e consumo, ativo, bonificação, outras: sem crédito
+# uso e consumo e ativo: sem crédito no C170. Bonificação e outras entradas (x910, x949) levam o ICMS destacado na nota
+SEM_CREDITO_SUF = {"556", "407", "551", "406"}
 
 
 DESCR_CFOP = {  # Tabela de CFOP (Convênio s/n.º 1970), entradas mais comuns

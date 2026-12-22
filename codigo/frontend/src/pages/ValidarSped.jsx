@@ -484,6 +484,21 @@ function UsoConsumo({ q, escolhas, setEscolhas, aplicar, rodando }) {
 const dataBr = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '')
 
 // Cruzamento com a SEFAZ: compara o SPED corrigido com as notas importadas do mesmo mês e resolve as diferenças aqui
+const cnpjBr = (d) => (d?.length === 14 ? d.replace(/(..)(...)(...)(....)(..)/, '$1.$2.$3/$4-$5') : d)
+
+// Produtos da nota: os 3 primeiros, com o resto a um clique
+function Produtos({ itens }) {
+  const [tudo, setTudo] = useState(false)
+  return (
+    <div className="mt-0.5 text-muted">
+      {(tudo ? itens : itens.slice(0, 3)).map((p, i) => (
+        <div key={i}>{p.desc} <span className="num">· CFOP {p.cfop} · {br(p.vl)}{p.icms ? ` · ICMS ${br(p.icms)}` : ''}</span></div>
+      ))}
+      {itens.length > 3 && <button className="underline" onClick={() => setTudo(!tudo)}>{tudo ? 'mostrar menos' : `ver os ${itens.length} produtos`}</button>}
+    </div>
+  )
+}
+
 function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   const [abertos, setAbertos] = useState({ faltando: true, invertidas: true, mes_anterior: true })
   if (!q) return null
@@ -504,9 +519,10 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
     }
     if (tipo === 'lancadas') return [['', 'Manter'], ['nao_lancar', 'Desfazer: tirar do SPED'], ['mes_seguinte', `É de ${q.proximo}: tirar deste SPED`]]
     if (tipo === 'acertadas') return [['', 'Manter como na SEFAZ'], ['manter', 'Desfazer: voltar ao que estava no SPED']]
+    if ((tipo === 'credito' || tipo === 'menor' || tipo === 'proprias') && escolhas[x.ref]?.acao === 'manter') return [['manter', 'Manter o que estava no SPED'], ['', 'Igualar à nota da SEFAZ']]
     if (tipo === 'credito') return [['', 'Ainda não sei'], ['credito_nota', 'Usar o crédito da nota']]
     if (tipo === 'canceladas') return x.tirar ? [['', 'Ainda não sei'], ['tirar', 'Tirar do SPED']] : null
-    if (tipo === 'proprias' || tipo === 'sem_sefaz' || tipo === 'outro_mes') return null
+    if (tipo === 'proprias' || tipo === 'menor' || tipo === 'sem_sefaz' || tipo === 'outro_mes') return null
     return [['', x.auto ? 'Lançar neste mês' : 'Ainda não sei'], ...(x.auto ? [] : [['lancar', 'Lançar neste mês']]), ['mes_seguinte', `É de ${q.proximo}`], ['nao_lancar', 'Deixar fora do SPED']]
   }
   const valor = (tipo, x) => {
@@ -544,13 +560,15 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
           return (
             <tr key={x.ref} className="border-t border-line align-top">
               <td className="px-3 py-1.5"><div className="num font-semibold">{x.numero}{x.data ? ` · ${dataBr(x.data)}` : ''}</div>
-                <div className="text-muted">{x.modelo === '65' ? 'NFC-e' : 'NF-e'} · {x.espelho || tipo === 'invertidas' ? 'emitida pelo fornecedor' : x.oper === '1' ? 'saída' : 'entrada'}{x.nome || x.doc ? ` · ${x.nome || x.doc}` : ''}</div></td>
+                <div className="text-muted">{x.modelo === '65' ? 'NFC-e' : 'NF-e'} · {x.espelho || tipo === 'invertidas' ? 'emitida pelo fornecedor' : x.oper === '1' ? 'saída' : 'entrada'}{x.nome || x.doc ? ` · ${x.nome || cnpjBr(x.doc)}` : ''}</div>
+                {!x.nome && x.doc?.length === 14 && <a className="text-navy underline" target="_blank" rel="noreferrer" href={`https://solucoes.receita.fazenda.gov.br/Servicos/cnpjreva/Cnpjreva_Solicitacao.asp?cnpj=${x.doc}`}>ver o nome na Receita</a>}
+                {x.itens?.length > 0 && <Produtos itens={x.itens} />}</td>
               <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{x.vl != null ? br(x.vl) : ''}</td>
               <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{x.icms != null ? br(x.icms) : ''}</td>
               <td className="max-w-[420px] py-1.5 pr-3 text-muted">
                 {x.motivo}
                 {tipo === 'acertadas' && (x.tipo === 'cancelada' ? 'Cancelada na SEFAZ: ficou como cancelada no SPED, sem valores.' : `Estava com ${x.antes}. Ficou com ${x.depois}, como na nota autorizada.`)}
-                {(tipo === 'credito' || tipo === 'proprias') && `ICMS na SEFAZ: ${br(x.icms_sefaz)}. Diferença no SPED: ${br(x.dif_icms)}${tipo === 'proprias' ? `; no valor: ${br(x.dif_vl)}` : ''}.`}
+                {(tipo === 'credito' || tipo === 'proprias' || tipo === 'menor') && ` ICMS na SEFAZ: ${br(x.icms_sefaz)}. Diferença no SPED: ${br(x.dif_icms)}${tipo === 'proprias' ? `; no valor: ${br(x.dif_vl)}` : ''}.`}
                 {x.erro && <div className="mt-0.5 font-semibold text-bad">Não foi lançada: {x.erro.motivo}</div>}
                 {x.erro?.falta_part && cadastro(x)}
               </td>
@@ -579,6 +597,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
     ['credito', `Crédito de ICMS maior que o da nota (${br(q.credito_dif)})`, 'A mesma nota está nos dois lados, com crédito a mais no SPED.'],
     ['proprias', 'Notas próprias ainda diferentes da SEFAZ', 'O programa não mexeu: os itens foram corrigidos na tela, a correção foi desfeita ou a nota não permite.'],
     ['sem_sefaz', 'No SPED e fora das planilhas da SEFAZ', ''],
+    ['menor', `Crédito de ICMS menor que o destacado (${br(q.credito_menor.icms)})`, 'O programa iguala o crédito ao destacado. Estas ficaram de fora, com o motivo.'],
     ['mes_seguinte', `Prováveis notas de ${q.proximo}`, 'Não precisa procurar agora: o programa confere sozinho quando o SPED desse mês for importado ou validado.'],
     ['outro_mes', 'Já lançadas em outro mês', ''],
     ['fora', 'Ficam fora por decisão sua', ''],
@@ -593,7 +612,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
         <div className="font-semibold text-navy">Conferência com a SEFAZ ({q.periodo})</div>
         <span className={`chip ${pendentes ? 'bg-amber-50 text-warn' : 'bg-green-50 text-ok'}`}>{pendentes ? `${pendentes} nota(s) para decidir` : 'nada para decidir'}</span>
       </div>
-      <div className="mb-3 text-xs text-muted">Compara o SPED corrigido com as notas importadas da SEFAZ. As notas emitidas pela empresa são lançadas ou igualadas sozinhas, porque vale a nota autorizada; as dos fornecedores, só com a sua decisão.</div>
+      <div className="mb-3 text-xs text-muted">Compara o SPED corrigido com as notas importadas da SEFAZ. As notas emitidas pela empresa são lançadas ou igualadas sozinhas, porque vale a nota autorizada; as compras que faltam, só com a sua decisão. O crédito das compras segue o ICMS destacado, menos em uso e consumo, ativo e ST.</div>
       <TabelaRolavel>
         <table className="w-full min-w-[760px] text-xs">
           <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Notas</th><th className="text-right">SEFAZ</th><th className="text-right">SPED</th><th className="text-right">Valor SEFAZ</th><th className="text-right">Valor SPED</th><th className="text-right">ICMS SEFAZ</th><th className="text-right">ICMS SPED</th><th className="text-right">Diferença do ICMS</th><th className="pl-3">Situação</th></tr></thead>
@@ -612,7 +631,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
       {(q.emitidas_antes.n > 0 || q.credito_menor.n > 0) && (
         <div className="mt-2 text-xs text-muted">Nas entradas é normal não bater:
           {q.emitidas_antes.n > 0 && ` ${q.emitidas_antes.n} nota(s) lançada(s) aqui foram emitidas em outro mês (ICMS ${br(q.emitidas_antes.icms)}).`}
-          {q.credito_menor.n > 0 && ` Em ${q.credito_menor.n} nota(s) o crédito é menor que o destacado (ICMS ${br(q.credito_menor.icms)}), como em uso e consumo e ST.`}</div>
+          {q.credito_menor.n > 0 && ` Em ${q.credito_menor.n} nota(s) o crédito é menor que o destacado (ICMS ${br(q.credito_menor.icms)}): o motivo de cada uma está na lista.`}</div>
       )}
       <div className="mt-3 space-y-2">{grupos.map(([k, titulo, ajuda]) => (
         <div key={k}>

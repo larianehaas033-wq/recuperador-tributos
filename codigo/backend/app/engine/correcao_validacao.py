@@ -240,8 +240,8 @@ def _com_sugestao(L, c, res: dict) -> dict:
     for x in res["itens"]:
         try:
             x["sugestao"] = sugerir(x, uf_emp, uf_part, dt.isoformat() if dt else None, contribuinte=contrib)
-            if g(c, 3) == "0" and x["sugestao"] and "cst" in x["sugestao"]:
-                x["sugestao"] = icms_da_nota_vale(x, x["sugestao"])
+            if (g(c, 3) == "0" or g(c, 2) == "0") and x["sugestao"] and "cst" in x["sugestao"]:
+                x["sugestao"] = icms_da_nota_vale(x, x["sugestao"], de_terceiro=g(c, 3) == "1")
         except Exception:                                    # sugestão nunca impede abrir a nota
             x["sugestao"] = None
     return res
@@ -250,10 +250,11 @@ def _com_sugestao(L, c, res: dict) -> dict:
 CST_SEM_ICMS_PROPRIO = {"30", "40", "41", "50", "60"}
 
 
-def icms_da_nota_vale(x: dict, sug: dict) -> dict:
+def icms_da_nota_vale(x: dict, sug: dict, de_terceiro: bool = False) -> dict:
     """Nota própria: o ICMS destacado na nota autorizada é o que vale (o Estado cobra o que foi destacado, mesmo que
     a nota tenha saído errada). A sugestão mantém base, alíquota e ICMS do item; só CST e CFOP podem mudar, sem mudar
-    o imposto. O que a regra pediria fica no motivo, como informação."""
+    o imposto. O que a regra pediria fica no motivo, como informação. Na compra (de_terceiro) vale o mesmo: o crédito é o
+    ICMS destacado pelo fornecedor, e a regra só avisa."""
     f = lambda k: round(float(x.get(k) or 0), 2)  # noqa: E731
     bc, al, icms = f("bc"), f("aliq"), f("icms")
     cst = str(x.get("cst") or "").zfill(3)
@@ -272,7 +273,10 @@ def icms_da_nota_vale(x: dict, sug: dict) -> dict:
     pela_regra = ""
     if abs(float(sug.get("aliq") or 0) - al) > 0.005 or abs(float(sug.get("icms") or 0) - icms) > 0.01:
         pela_regra = (f" Pela regra seria {fv(float(sug.get('aliq') or 0))}% (ICMS {fv(float(sug.get('icms') or 0))}), "
-                      f"mas na nota própria vale o ICMS destacado ({fv(icms)}).")
+                      + (f"mas o crédito segue o ICMS destacado pelo fornecedor: o programa não muda ({fv(icms)})."
+                         if de_terceiro else f"mas na nota própria vale o ICMS destacado ({fv(icms)})."))
+    if de_terceiro and icms > 0 and str(sug.get("cfop") or "")[1:] == "403":
+        sug = dict(sug, cfop=x.get("cfop"))            # com crédito destacado, não sugere CFOP de compra com ST
     ok = novo == cst and str(sug.get("cfop") or "") == str(x.get("cfop") or "")
     return dict(sug, cst=novo, aliq=al, bc=bc, icms=icms, ok=ok, motivo=str(sug.get("motivo") or "") + pela_regra)
 
@@ -690,6 +694,9 @@ class Corretor:
         nota = _sem_part(self._ref)
         return [(k.split("#", 1)[1], e) for k, e in self.escolhas.items()
                 if "#" in k and _sem_part(k.split("#", 1)[0]) == nota]
+
+    def nota_sem_part(self) -> str:
+        return _sem_part(self._ref)
 
     def _escolhido(self, prefixo: str, acao: str) -> bool:
         return any(t.startswith(prefixo) and e.get("acao") == acao for t, e in self._escolhas_da_nota())
@@ -1430,9 +1437,16 @@ class Corretor:
                     if regra[0] == "normal" and k_red not in self.escolhas:
                         self._red_sem_reducao(c, c170, r, k_red, regra[1], nd)
                         continue
-                    if g(c, 3) == "0" and k_red not in self.escolhas:
-                        # nota própria: o ICMS destacado na nota autorizada é o que vale (o Estado cobra o que foi
+                    compra = g(c, 3) == "1" and g(c, 2) == "0" and self.sefaz and g(c, 9) in self.sefaz.notas
+                    if (g(c, 3) == "0" or compra) and k_red not in self.escolhas:
+                        # nota própria (ou compra conferida com a SEFAZ): o ICMS destacado na nota autorizada é o que vale (o Estado cobra o que foi
                         # destacado); base cheia = sem redução, então só o CST muda, com desfazer na tela
+                        if compra:
+                            self._red_sem_reducao(c, c170, r, k_red, "O fornecedor destacou o ICMS sobre a base cheia: o "
+                                                  "crédito segue o destacado, então o CST passa para sem redução e o valor não "
+                                                  "muda." + (" É produto da cesta básica de SC, que podia ter base reduzida: só "
+                                                             "aviso." if regra[0] == "cesta" else ""), nd)
+                            continue
                         info = (" Pela regra de SC a base podia ser reduzida (" + regra[1].split(":")[0] + "); o ICMS a "
                                 "maior pode interessar à recuperação.") if regra[0] == "cesta" else ""
                         self._red_sem_reducao(c, c170, r, k_red, "Nota própria com base cheia: o ICMS destacado na nota "
@@ -1898,7 +1912,7 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
                        ("Do mês anterior, provável entrada neste mês", "mes_anterior"), ("Já lançada em outro mês", "outro_mes"),
                        ("Fica fora, decidido na tela", "fora"),
                        ("Lançada pelo programa", "lancadas"), ("Nota de entrada do fornecedor lançada como entrada", "invertidas"),
-                       ("Crédito maior que o da nota", "credito"),
+                       ("Crédito maior que o da nota", "credito"), ("Crédito menor que o da nota", "menor"),
                        ("Nota própria diferente da SEFAZ", "proprias"), ("Situação de cancelamento diferente", "canceladas"),
                        ("No SPED e não na SEFAZ", "sem_sefaz")):
             for x in sf[k]:

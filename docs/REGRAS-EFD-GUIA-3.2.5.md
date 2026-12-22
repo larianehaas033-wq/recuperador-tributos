@@ -66,3 +66,7 @@ fora dos valores válidos.
 - Entrada que falta: só com confirmação, nota a nota, com a data de chegada.
 - Nota de entrada emitida pelo fornecedor (CFOP 1/2/3 do emitente) não é venda da empresa: devolução vai como saída com débito;
   mercadoria recusada fica fora, com a compra. Sempre com confirmação.
+- Crédito das compras (regra da Lariane, 22/12/2026): o ICMS segue o destacado na nota, inclusive em bonificação (1.910) e outras
+  entradas (1.949). O programa iguala sozinho, com desfazer, quando os itens do SPED são os da nota (mesmo número e valor).
+  Ficam sem o crédito: uso e consumo e ativo (x556, x407, x551, x406) e mercadoria com ST. Fornecedor do Simples não é mexido (o
+  crédito vai por ajuste). As sugestões pela regra (cesta básica, 12%) só avisam na compra.

@@ -214,10 +214,67 @@ def test_inutilizada_com_nota_na_sefaz_nao_sai(base):
 def test_credito_maior_que_o_da_nota(base):
     _, rodar = base
     L = [x.replace("|200,00|12,00|24,00|", "|200,00|17,00|34,00|") for x in montar()]
+    q, B, _ = rodar(linhas=L)                                                # vale o destacado: acerta sozinho
+    assert q["credito"] == [] and e110(B)[1] == "36,00" and [x["tipo"] for x in q["acertadas"]] == ["credito"]
+    q, B, _ = rodar({sf.PREFIXO + K_ENT: dict(acao="manter")}, linhas=L)     # desfazer
+    assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00"
+    L = [x.replace("|C170|1|", "|C170|7|") for x in L]                       # itens com outro número: só com confirmação
     q, B, _ = rodar(linhas=L)
     assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00"
-    q, B, _ = rodar({sf.PREFIXO + K_ENT: dict(acao="credito_nota")}, linhas=L)
-    assert q["credito"] == [] and e110(B)[1] == "36,00"
+
+
+def _sem_credito(cst="090", cfop="1102"):
+    """O SPED do cliente deu entrada no item 1 (200,00 a 12%) sem o crédito."""
+    L = []
+    for x in montar():
+        if x.startswith("|C170|1|P1|") and "|1102|" in x:
+            x = x.replace("|000|1102|", f"|{cst}|{cfop}|").replace("|200,00|12,00|24,00|", "|0|0|0|")
+        L.append(x)
+    assert L != montar()
+    return L
+
+
+def test_credito_menor_sobe_para_o_destacado(base):
+    _, rodar = base
+    q, B, r = rodar(linhas=_sem_credito())
+    assert e110(B)[1] == "36,00" and nota(B, K_ENT)[1][9] == "000" and r["depois"]["erros"] == 0
+    assert q["acertadas"][0]["depois"] == "crédito de 36,00" and all(t["bate"] for t in q["totais"])
+    q, B, _ = rodar({sf.PREFIXO + K_ENT: dict(acao="manter")}, linhas=_sem_credito())
+    assert e110(B)[1] == "12,00" and "manter" in q["menor"][0]["motivo"]
+
+
+@pytest.mark.parametrize("cst,cfop,motivo", [("090", "1556", "uso e consumo"), ("060", "1403", "ST")])
+def test_uso_e_consumo_e_st_ficam_sem_credito(base, cst, cfop, motivo):
+    q, B, _ = base[1](linhas=_sem_credito(cst, cfop))
+    assert e110(B)[1] == "12,00" and motivo in q["menor"][0]["motivo"] and q["credito_menor"] == dict(n=1, icms=24.0)
+
+
+def test_bonificacao_lancada_leva_o_icms_destacado(base):
+    xml, rodar = base
+    xml("mista", K_COMPRA, FORN, EMP, "2026-11-12", [
+        it(100, 17.0, cod="I1", desc="ISQUEIRO", ncm="96131000"), it(50, 17.0, "5910", cod="I2", desc="ISQUEIRO BRINDE", ncm="96131000"),
+        dict(it(300, 0.0, "5405", cod="C1", desc="CIGARRO", ncm="24022000"), cst="060", bc=0, icms=0)])
+    q, _, _ = rodar()
+    assert [p["desc"] for p in q["faltando"][0]["itens"]] == ["ISQUEIRO", "ISQUEIRO BRINDE", "CIGARRO"]
+    q, B, r = rodar({sf.PREFIXO + K_COMPRA: dict(acao="lancar", data="2026-11-14")})
+    itens = [(x[10], x[9], x[14]) for x in nota(B, K_COMPRA) if x[0] == "C170"]
+    assert itens == [("1102", "000", "17,00"), ("1910", "000", "8,50"), ("1403", "060", "0")]
+    assert e110(B)[1] == "61,50" and r["depois"]["erros"] == 0 and all(t["bate"] for t in q["totais"])
+
+
+def test_nome_do_fornecedor_pela_raiz_do_cnpj(base):
+    xml, rodar = base
+    filial = FORN[:8] + "000999"
+    xml("filial", chave(filial, "55", 1, 540, 9), filial, EMP, "2026-11-12", [it(50)], com_nome=False)
+    q, _, _ = rodar()
+    assert q["faltando"][0]["nome"] and q["faltando"][0]["doc"] == filial
+
+
+def test_sugestao_na_compra_so_avisa():
+    from app.engine.correcao_validacao import icms_da_nota_vale
+    x = dict(cst="000", cfop="1102", vl_item=100.0, bc=100.0, aliq=12.0, icms=12.0)
+    s = icms_da_nota_vale(x, dict(cst="020", cfop="1403", aliq=12.0, bc=58.33, icms=7.0, motivo="Cesta."), de_terceiro=True)
+    assert (s["cst"], s["cfop"], s["bc"], s["icms"], s["ok"]) == ("000", "1102", 100.0, 12.0, True) and "não muda" in s["motivo"]
 
 
 def test_sem_cadastro_do_participante_pede_os_dados(base):
