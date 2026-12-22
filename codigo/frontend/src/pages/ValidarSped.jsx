@@ -107,17 +107,19 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
     return y
   }))
   const tot = (k) => br(lista.reduce((a, x) => a + n2(x[k]), 0))
-  const aceita = (x) => x.sugestao && x.cst === x.sugestao.cst && n2(x.aliq) === x.sugestao.aliq
-  const comSug = (x) => (x.sugestao ? { ...x, cst: x.sugestao.cst, aliq: br(x.sugestao.aliq), bc: br(x.sugestao.bc), icms: br(x.sugestao.icms) } : x)
+  const temSug = (x) => x.sugestao && x.sugestao.cst
+  const aceita = (x) => temSug(x) && x.cst === x.sugestao.cst && n2(x.aliq) === x.sugestao.aliq && x.cfop === (x.sugestao.cfop || x.cfop)
+    && (x.sugestao.ok || Math.abs(n2(x.bc) - x.sugestao.bc) < 0.05)
+  const comSug = (x) => (temSug(x) && !x.sugestao.ok ? { ...x, cst: x.sugestao.cst, cfop: x.sugestao.cfop || x.cfop, aliq: br(x.sugestao.aliq), bc: br(x.sugestao.bc), icms: br(x.sugestao.icms) } : x)
   const usarSug = (i) => setLista((l) => l.map((x, j) => (j === i ? comSug(x) : x)))
-  const pendSug = lista.filter((x) => x.sugestao && !aceita(x)).length
+  const pendSug = lista.filter((x) => temSug(x) && !aceita(x)).length
   return (
     <div>
       <div className="mb-2 text-xs text-muted">
         {dados.fonte === 'XML'
           ? 'Itens do XML da nota. NF-e própria não leva C170 no SPED: os itens corrigidos servem para refazer o C190 (por CST, CFOP e alíquota), o C100 e o E110.'
           : 'Itens do C170. Ao aplicar, o programa refaz o C190, o C100 e o E110 pelos itens.'}
-        {' '}A coluna "Sugerido pela regra" mostra o CST e a alíquota pela regra de SC (ST, isentos, cesta básica, alíquota interna ou interestadual) com o motivo; nada muda sem você clicar em "usar".
+        {' '}A coluna "Sugerido pela regra" mostra o CST, o CFOP, a alíquota e a base pela regra de SC (ST, isentos, cesta básica, alíquota interna ou interestadual) com o motivo; nada muda sem você clicar em "usar".
         {' '}Base, alíquota e ICMS de cada produto: o ICMS é recalculado ao mudar a base ou a alíquota (pode ajustar à mão).
       </div>
       <TabelaRolavel>
@@ -134,15 +136,16 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.aliq} onChange={(ev) => muda(i, 'aliq', ev.target.value)} /></td>
               <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.icms} onChange={(ev) => muda(i, 'icms', ev.target.value)} /></td>
               <td className="max-w-[300px] pl-2">
-                {x.sugestao ? (
+                {temSug(x) ? (
                   <div title={`${x.sugestao.motivo} ${x.sugestao.conferir || ''}`}>
-                    <span className="num font-semibold">CST {x.sugestao.cst} · {br(x.sugestao.aliq)}%</span>
-                    {aceita(x) ? <span className="ml-1 text-ok">✓</span>
-                      : <button className="ml-1 text-xs font-semibold text-navy underline" onClick={() => usarSug(i)}>usar</button>}
+                    {aceita(x) ? <span className="font-semibold text-ok">✓ pela regra</span> : <>
+                      <span className="num font-semibold">CST {x.sugestao.cst}{x.sugestao.cfop && x.sugestao.cfop !== x.cfop ? ` · CFOP ${x.sugestao.cfop}` : ''} · {br(x.sugestao.aliq)}%{x.sugestao.cst.endsWith('20') ? ` · base ${br(x.sugestao.bc)}` : ''}</span>
+                      <button className="ml-1 text-xs font-semibold text-navy underline" onClick={() => usarSug(i)}>usar</button>
+                    </>}
                     <div className="truncate text-muted">{x.sugestao.motivo}</div>
                     {x.sugestao.conferir && <div className="truncate text-warn">{x.sugestao.conferir}</div>}
                   </div>
-                ) : <span className="text-muted">-</span>}
+                ) : <span className="text-muted">{x.sugestao?.sem_regra || 'sem regra para esta operação'}</span>}
               </td>
             </tr>
           ))}

@@ -74,10 +74,13 @@ def _aliq_interna(base, uf: str, ncm: str, desc: str) -> tuple[float, str]:
     return float(al), fund
 
 
+USO_CONSUMO_ATIVO = ("556", "407", "551", "406")       # entradas para uso, consumo ou ativo (CFOP x556/x407/x551/x406)
+
+
 def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, base=None,
             contribuinte: bool | None = None) -> dict | None:
-    """Sugestão para um item: dict(cst, aliq, bc, icms, motivo, conferir) ou None quando o item já está como a
-    regra pede (ou não há regra para ele)."""
+    """Sugestão para um item: dict(cst, cfop, aliq, bc, icms, motivo, conferir, ok). ok=True quando o item já está
+    como a regra pede (a tela mostra o motivo com um visto). None só sem NCM ou fora de SC (campo 'sem_regra' explica)."""
     base = base or _base()
     uf_emp = (uf_emp or "").upper()
     if uf_emp != "SC":
@@ -87,8 +90,10 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
     cst = str(item.get("cst") or "").zfill(3)
     origem = cst[0] if cst[0] in "012345678" else "0"
     cfop = str(item.get("cfop") or "")
-    if not ncm or not cfop or cfop[0] not in "1235567":
+    if not cfop or cfop[0] not in "1235567":
         return None
+    if not ncm:
+        return dict(sem_regra="Produto sem NCM no cadastro (0200): o programa não tem como aplicar a regra.")
     entrada = cfop[0] in "123"
     interna = cfop[0] in "15"
     conferir = []
@@ -96,30 +101,43 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         interna = uf_part == uf_emp                       # o CFOP está com a UF trocada: vale a UF do participante
         conferir.append(f"CFOP {cfop} não combina com o participante de {uf_part}: a sugestão usa a operação "
                         f"{'interna' if interna else 'interestadual'}.")
+    uso = entrada and cfop[1:] in USO_CONSUMO_ATIVO
+    if entrada:
+        contribuinte = not uso                            # o destinatário é a própria empresa
     valor = round(float(item.get("vl_item") or 0) - float(item.get("vl_desc") or 0), 2)
+    st = base.na_st(uf_emp, ncm, data_iso, desc)
+
+    # CFOP pela regra: mercadoria com ST compra em x403 e vende em 5.405; sem ST, x102 e 5.102
+    cfop_novo = cfop
+    if st and interna and cfop[1:] == "102":
+        cfop_novo = cfop[0] + ("403" if entrada else "405")
+    elif not st and interna and cfop[1:] in ("403", "405"):
+        cfop_novo = cfop[0] + "102"
 
     def fim(cst2, aliq, bc, motivo):
         novo = origem + cst2
-        if entrada and cst2 == "00":
-            return None                                   # na entrada, o destaque é o da nota do fornecedor
-        atual = (cst[-2:], round(float(item.get("aliq") or 0), 2))
-        if atual == (cst2, round(aliq, 2)) and not any(x.startswith("Possível benefício") for x in conferir):
-            return None
         if cst[-2:] == "40" and cst2 != "40":
             conferir.append(f"O item está como isento, mas o NCM {ncm} não é de hortifrutícola em estado natural: "
                             "confira o NCM do cadastro antes de tributar.")
+        if cfop_novo != cfop:
+            motivo += f" CFOP {cfop_novo} ({'mercadoria com ST' if st else 'mercadoria sem ST'})."
         bc = round(bc, 2)
-        return dict(cst=novo, aliq=round(aliq, 2), bc=bc, icms=round(bc * aliq / 100, 2), motivo=motivo,
-                    conferir=" ".join(conferir))
+        bc_item = item.get("bc")
+        base_ok = bc_item is None or abs(float(bc_item or 0) - bc) <= max(0.05, 0.03 * max(bc, valor))
+        ok = (cst[-2:] == cst2 and abs(float(item.get("aliq") or 0) - aliq) < 0.005 and cfop_novo == cfop and base_ok)
+        return dict(cst=novo, cfop=cfop_novo, aliq=round(aliq, 2), bc=bc, icms=round(bc * aliq / 100, 2),
+                    motivo=motivo, conferir=" ".join(conferir), ok=ok)
 
     if cfop[0] == "7":
         return fim("41", 0.0, 0.0, "Exportação: não incidência (CST 41).")
-    st = base.na_st(uf_emp, ncm, data_iso, desc)
-    if entrada and cst[-2:] in ("10", "30", "60", "70"):
-        return None                     # entrada com ST: o CST segue a nota do fornecedor (10 quando ele reteve)
-    if st and interna:
-        return fim("60", 0.0, 0.0, f"Produto com ST em SC ({st.get('segmento', '')}, CEST {st.get('cest', '')}): "
-                                     "ICMS já retido, sem destaque próprio (CST 60). " + st.get("fundamento", ""))
+    if st and (interna or entrada):
+        if entrada and cst[-2:] in ("10", "30", "70"):
+            return fim(cst[-2:], float(item.get("aliq") or 0), float(item.get("bc") or 0),
+                       f"Produto com ST em SC ({st.get('segmento', '')}): na entrada vale o CST da nota do fornecedor "
+                       f"({cst[-2:]}, com o ICMS-ST retido por ele).")
+        if interna:
+            return fim("60", 0.0, 0.0, f"Produto com ST em SC ({st.get('segmento', '')}, CEST {st.get('cest', '')}): "
+                                         "ICMS já retido, sem destaque próprio (CST 60). " + st.get("fundamento", ""))
     if ncm.startswith(HORTIFRUTI) and not ncm.startswith(FORA_HORTIFRUTI):
         oq = "ovos" if ncm.startswith("0407") else "maçã/pera" if ncm.startswith("0808") else "hortifrutícola/fruta fresca"
         disp = "II" if oq == "ovos" else "LXXVI" if oq == "maçã/pera" else "I"
@@ -130,11 +148,13 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
     for b in beneficios(ncm, data_iso)[:2]:
         conferir.append(f"Possível benefício: {b['tipo'].lower()} ({b['dispositivo']}, cBenef {b['cbenef']})"
                         + (f", com condição: {', '.join(b['condicoes'])}" if b["condicoes"] else "") + ".")
-    if entrada:
-        return None
-    if st and not interna:
+    if st and not interna and not entrada:
         conferir.append(f"Produto com ST em SC ({st.get('segmento', '')}): na venda para outro estado, a ST depende "
                         "de acordo com a UF de destino (se houver, CST 10 com o ICMS-ST retido).")
+    quem = "compra de fornecedor de SC" if entrada else "venda"
+    if uso:
+        conferir.append("Entrada para uso, consumo ou ativo: o fornecedor de SC cobra 17% (art. 26, § 5º, II); "
+                        "uso e consumo não dá crédito; ativo, pelo CIAP.")
     if interna:
         cesta = cesta_sc(base, ncm, desc, uf_emp)
         if cesta:
@@ -143,6 +163,9 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
             al, _ = _aliq_interna(base, uf_emp, ncm, desc)
             if contribuinte and (data_iso or "9999") >= "2020-03-01":
                 al = 12.0                                  # base reduzida sobre a alíquota de 12% (mesma carga de 7%)
+            if entrada:
+                conferir.append("Na entrada, a nota do fornecedor manda: se ele destacou sem a redução, usar a "
+                                "sugestão baixa o crédito para 7% do valor; confira com a contadora antes.")
             return fim("20", al, valor * float(cesta["carga"]) / al,
                        f"Cesta básica de SC ({cesta['item']}): base reduzida para carga de {cesta['carga']:g}% "
                        f"({cesta['fundamento']}; cBenef SC820030).")
@@ -156,9 +179,10 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         al, fund = _aliq_interna(base, uf_emp, ncm, desc)
         modal = float((base.icms_modal.get(uf_emp) or {}).get("aliquota", 17.0))
         if al == modal and contribuinte and (data_iso or "9999") >= "2020-03-01" and not ncm.startswith(FORA_12_CONTRIB):
-            conferir.append("Fica 17% se o destinatário comprou para uso, consumo ou ativo, ou se o produto está no "
-                            "§ 5º do art. 26 (têxteis, telhas, energia, combustíveis).")
-            return fim("00", 12.0, valor, "Tributado: 12% na venda para contribuinte de SC (Lei 10.297/1996, art. 19, "
+            if not entrada:
+                conferir.append("Fica 17% se o destinatário comprou para uso, consumo ou ativo, ou se o produto está no "
+                                "§ 5º do art. 26 (têxteis, telhas, energia, combustíveis).")
+            return fim("00", 12.0, valor, f"Tributado: 12% na {quem} para contribuinte de SC (Lei 10.297/1996, art. 19, "
                                          "III, n; RICMS/SC-01, art. 26, III, n, desde 01/03/2020).")
         if al == modal and contribuinte is None:
             conferir.append("Destinatário contribuinte de SC (com IE) que compra para revenda ou industrialização: 12%.")
@@ -166,6 +190,8 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         return fim("00", al, valor, f"Tributado: alíquota interna de {al:g}% ({motivo}).")
     if origem in ORIGEM_4:
         al, why = 4.0, "produto importado (Resolução do Senado 13/2012)"
+    elif entrada:
+        al, why = 12.0, f"de {uf_part or 'outra UF'} para SC (Sul e Sudeste recebem a 12% de qualquer estado)"
     elif (uf_part or "") in UF_12:
         al, why = 12.0, f"de SC para {uf_part}"
     elif uf_part:

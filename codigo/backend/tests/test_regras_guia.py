@@ -146,7 +146,7 @@ def test_sugestao_por_item():
     from app.engine.sugestao_icms import sugerir
     item = dict(ncm="07020000", descricao="TOMATE KG", cst="000", cfop="5102", vl_item=10, aliq=17)
     assert sugerir(item, "SC", "SC", "2026-11-10")["cst"] == "040"
-    assert sugerir(dict(item, cst="040", aliq=0), "SC", "SC", "2026-11-10") is None
+    assert sugerir(dict(item, cst="040", aliq=0), "SC", "SC", "2026-11-10")["ok"]
     refri = dict(ncm="22021000", descricao="REFRIGERANTE 2L", cst="000", cfop="5102", vl_item=10, aliq=17)
     assert sugerir(refri, "SC", "SC", "2026-11-10")["cst"] == "060"
     outro = dict(ncm="84713012", descricao="NOTEBOOK", cst="000", cfop="6102", vl_item=100, aliq=17)
@@ -164,7 +164,7 @@ def test_aliquota_de_12_para_contribuinte_de_sc():
     from app.engine.sugestao_icms import sugerir
     item = dict(ncm="16024900", descricao="PRESUNTO", cst="000", cfop="5102", vl_item=100, aliq=17)
     assert sugerir(item, "SC", "SC", "2026-11-10", contribuinte=True)["aliq"] == 12.0
-    assert sugerir(item, "SC", "SC", "2026-11-10", contribuinte=False) is None          # consumidor: 17% está certo
+    assert sugerir(item, "SC", "SC", "2026-11-10", contribuinte=False)["ok"]         # consumidor: 17% está certo
     cosm = dict(ncm="33051000", descricao="SHAMPOO", cst="000", cfop="5102", vl_item=100, aliq=12)
     assert sugerir(cosm, "SC", "SC", "2026-11-10", contribuinte=True)["aliq"] == 25.0   # 25% não cai para 12%
 
@@ -213,3 +213,16 @@ def test_reclassificacao_com_icms_destacado_e_zerada(tmp_path):
     assert (c190[1], c190[5], c190[6]) == ("090", "0", "0")
     assert any(p["codigo"] == "RECLASS_ICMS" for p in r["pendentes"])
     assert next(x for x in B if x[0] == "E110")[1] in ("0", "0,00")       # débito sai da apuração
+
+
+def test_sugestao_na_entrada_de_frango():
+    from app.engine.sugestao_icms import sugerir
+    coxa = dict(ncm="02071400", descricao="COXA SOBRE COXA", cst="020", cfop="1102", vl_item=1411.86, aliq=12, bc=1416.32)
+    s = sugerir(coxa, "SC", "SC", "2026-11-10")
+    assert s["cst"] == "020" and s["aliq"] == 12.0 and abs(s["icms"] - 98.83) < 0.02 and not s["ok"]   # cesta: 7%
+    hamb = dict(ncm="16023220", descricao="HAMB 90G", cst="000", cfop="1102", vl_item=71.28, aliq=12, bc=71.5)
+    assert sugerir(hamb, "SC", "SC", "2026-11-10")["ok"]                    # 12% entre contribuintes: certo
+    refri = dict(ncm="22021000", descricao="REFRIGERANTE COLA", cst="010", cfop="1102", vl_item=10, aliq=0)
+    s = sugerir(refri, "SC", "SC", "2026-11-10")
+    assert s["cfop"] == "1403" and s["cst"] == "010"
+    assert sugerir(dict(hamb, ncm=""), "SC", "SC", "2026-11-10")["sem_regra"]
