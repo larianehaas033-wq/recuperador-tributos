@@ -962,35 +962,61 @@ function CreditoSt({ q, escolhas, setEscolhas, aplicar, rodando }) {
 }
 
 // Validar SPED: pré-validação da EFD ICMS/IPI pelas regras do Guia Prático e correção automática
+// O trabalho em andamento também volta depois de recarregar a página (F5 ou atualização do programa), nesta aba do navegador
+const TRABALHO = 'validar-sped'
+function trabalhoSalvo() {
+  try { return JSON.parse(sessionStorage.getItem(TRABALHO)) } catch { return null }
+}
+
 export default function ValidarSped() {
   const input = useRef(null)
-  const [arquivo, setArquivo] = useState(null)
+  const [arquivo, setArquivo] = useState(null)     // { nome, file }; sem file = é o já validado
+  const [lote, setLote] = useState(null)           // { id, nome } do arquivo validado, que fica no servidor
   const [job, setJob] = useState(null)
   const [res, setRes] = useState(null)
   const [erro, setErro] = useState(null)
   const [escolhas, setEscolhas] = useState({})
+  const [rodando, setRodando] = useState(false)
 
-  const aplicar = async () => {
-    setErro(null)
+  const rodar = async (pedir, nome, { depois, enviado } = {}) => {
+    setErro(null); setRodando(true)
     try {
-      const { job: j } = await api.post(`/api/validar-sped/${res.lote}/escolhas`, { escolhas, corrigir: true })
+      const { job: j } = await pedir()
       const r = await aguardar(j, setJob)
-      setRes(r)
-      setEscolhas(r.escolhas || {})
-    } catch (e) { setErro(e.message) } finally { setJob(null) }
+      setRes(r); setLote({ id: r.lote, nome }); setEscolhas(depois || r.escolhas || {}); setArquivo((a) => (a?.file && a.file !== enviado ? a : { nome }))
+    } catch (e) { setErro(e.message) } finally { setJob(null); setRodando(false) }
   }
+  const revalidar = (l, esc, depois) => rodar(() => api.post(`/api/validar-sped/${l.id}/escolhas`, { escolhas: esc, corrigir: true }), l.nome, { depois })
+  const aplicar = () => revalidar(lote, escolhas)
 
-  const validar = async () => {
-    setErro(null); setRes(null); setEscolhas({})
+  const validar = () => {
+    if (!arquivo.file) return aplicar()
+    setRes(null); setLote(null); setEscolhas({})
     const fd = new FormData()
-    fd.append('arquivo', arquivo)
-    try {
-      const { job: j } = await api.upload('/api/validar-sped?corrigir=true', fd)
-      const r = await aguardar(j, setJob)
-      setRes(r)
-      setEscolhas(r.escolhas || {})
-    } catch (e) { setErro(e.message) } finally { setJob(null) }
+    fd.append('arquivo', arquivo.file)
+    return rodar(() => api.upload('/api/validar-sped?corrigir=true', fd), arquivo.nome, { enviado: arquivo.file })
   }
+
+  const excluir = () => {
+    const pendentes = res && JSON.stringify(escolhas) !== JSON.stringify(res.escolhas || {})
+    if (pendentes && !window.confirm('Há decisões que você ainda não aplicou. Excluir o arquivo da tela mesmo assim?')) return
+    setArquivo(null); setLote(null); setRes(null); setErro(null); setEscolhas({})
+  }
+
+  const voltando = useRef(null)
+  React.useEffect(() => {
+    if (voltando.current) return
+    voltando.current = trabalhoSalvo() || {}
+    const { lote: l, aplicadas, escolhas: esc } = voltando.current
+    if (!l) return
+    setArquivo({ nome: l.nome }); setLote(l); setEscolhas(esc)
+    revalidar(l, aplicadas, esc)                   // as decisões ainda não aplicadas voltam só marcadas
+  }, [])
+  React.useEffect(() => {
+    if (lote && res) sessionStorage.setItem(TRABALHO, JSON.stringify({ lote, aplicadas: res.escolhas || {}, escolhas }))
+    else if (!lote) sessionStorage.removeItem(TRABALHO)
+  }, [lote, res, escolhas])
+  const validado = lote && arquivo && !arquivo.file
 
   return (
     <>
@@ -1000,11 +1026,13 @@ export default function ValidarSped() {
       <div className="card mb-6 p-5">
         <div className="mb-3 text-sm text-muted">Escolha a EFD ICMS/IPI (.txt). O arquivo escolhido não muda: sai uma cópia corrigida e o relatório em Excel.</div>
         <div className="flex flex-wrap items-center gap-3">
-          <button className="btn-ghost" onClick={() => input.current.click()}><Icon name="arquivo" />Escolher arquivo</button>
-          <input ref={input} type="file" accept=".txt" className="hidden" onChange={(e) => setArquivo(e.target.files[0] || null)} />
-          {arquivo && <span className="text-sm">{arquivo.name}</span>}
-          <button className="btn-gold ml-auto" disabled={!arquivo || !!job} onClick={validar}><Icon name="play" />Validar e corrigir</button>
+          <button className="btn-ghost" disabled={rodando} onClick={() => input.current.click()}><Icon name="arquivo" />Escolher arquivo</button>
+          <input ref={input} type="file" accept=".txt" className="hidden" onChange={(e) => { const f = e.target.files[0]; if (f) setArquivo({ nome: f.name, file: f }); e.target.value = '' }} />
+          {arquivo && <span className="text-sm">{arquivo.nome}</span>}
+          {arquivo && <button className="text-xs font-semibold text-bad underline disabled:opacity-50" disabled={rodando} onClick={excluir}>Excluir arquivo</button>}
+          <button className="btn-gold ml-auto" disabled={!arquivo || rodando} onClick={validar}><Icon name="play" />{validado ? 'Validar de novo' : 'Validar e corrigir'}</button>
         </div>
+        {validado && res && <div className="mt-2 text-xs text-muted">O arquivo fica aqui até você excluir, mesmo trocando de aba. Se importar planilha ou XML depois, clique em "Validar de novo": suas decisões continuam.</div>}
         {job && <div className="mt-4"><Progresso job={job} /></div>}
         {erro && <div className="mt-3"><Aviso tipo="erro">{erro}</Aviso></div>}
       </div>
@@ -1029,12 +1057,12 @@ export default function ValidarSped() {
               (só nas notas que não mudaram). Eles aparecem marcados no quadro "Ajustar pela tela"; para desfazer, troque a escolha e aplique de novo.</Aviso>
           )}
           <QuadroApuracao a={res.apuracao} />
-          <IcmsDoMes q={res.sefaz} efeitos={res.sefaz?.efeitos} lote={res.lote} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <IcmsDoMes q={res.sefaz} efeitos={res.sefaz?.efeitos} lote={res.lote} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <AvaliacaoItens a={res.sefaz?.avaliacao} />
-          <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
-          <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
-          <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
-          <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
+          <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
+          <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
+          <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <Informacoes conferidos={res.conferidos} />
           <div className="card overflow-hidden">
             <div className="px-5 py-3 font-semibold text-navy">Erros do arquivo recebido, por tipo</div>

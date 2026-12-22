@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { aguardar, api, dataHora } from './api'
 import { Icon } from './ui'
 import Painel from './pages/Painel'
@@ -48,9 +48,16 @@ export default function App() {
 }
 
 function Principal({ sessao }) {
-  const sair = async () => { await api.post('/api/auth/logout'); window.location.reload() }
+  const sair = async () => { await api.post('/api/auth/logout'); sessionStorage.clear(); window.location.reload() }
   const [rota, setRota] = useState(lerRota())
   const [status, setStatus] = useState(null)
+  // o Validar SPED fica montado depois de aberto: o arquivo, o resultado e as decisões continuam lá ao trocar de aba
+  const noValidar = rota.view === 'validar'
+  const [validarAberto, setValidarAberto] = useState(noValidar)
+  if (noValidar && !validarAberto) setValidarAberto(true)
+  const tela = useRef(null)
+  const rolagem = useRef(0)
+  useLayoutEffect(() => { tela.current.scrollTop = noValidar ? rolagem.current : 0 }, [noValidar, rota.view])
   // o status é renovado a cada minuto: se o perfil mudar (virou administrador), a tela acompanha sem sair e entrar
   const usuario = sessao.usuario && status?.usuario?.id ? status.usuario : sessao.usuario
   const admin = !usuario || usuario.admin
@@ -154,7 +161,7 @@ function Principal({ sessao }) {
   else if (rota.view === 'ncm') pagina = <ConsultaNcm remoto={remoto} admin={admin} />
   else if (rota.view === 'empresa') pagina = <Empresa id={rota.id} ir={ir} />
   else if (rota.view === 'comparar') pagina = <Comparar />
-  else if (rota.view === 'validar') pagina = <ValidarSped />
+  else if (noValidar) pagina = null
   else if (rota.view === 'cruzamento') pagina = <Cruzamento id={rota.id} ir={ir} />
   else if (rota.view === 'analise') pagina = <Analise id={rota.id} ir={ir} status={status} />
   else if (rota.view === 'base') pagina = <BaseLegal status={status} onAtualizar={atualizar} atualizando={atualizando} recarregar={carregarStatus} />
@@ -233,8 +240,9 @@ function Principal({ sessao }) {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-auto">
-        <div className="mx-auto max-w-[1280px] px-8 py-8">{pagina}</div>
+      <main ref={tela} className="min-w-0 flex-1 overflow-auto" onScroll={(e) => { if (noValidar) rolagem.current = e.currentTarget.scrollTop }}>
+        {validarAberto && <div className={noValidar ? 'mx-auto max-w-[1280px] px-8 py-8' : 'hidden'}><ValidarSped /></div>}
+        {!noValidar && <div className="mx-auto max-w-[1280px] px-8 py-8">{pagina}</div>}
       </main>
     </div>
   )
