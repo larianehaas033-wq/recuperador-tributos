@@ -382,6 +382,7 @@ class Corretor:
         self._participantes()
         self._notas()
         self._compactar()
+        self._reclass_pares()
         self._cadastros_faltando()
         self._cadastros_repetidos()
         self._cadastros_sem_uso()
@@ -1158,6 +1159,52 @@ class Corretor:
                 motivo="Só informação: nota de reclassificação (CFOP 1.926/5.926) emitida com ICMS destacado. O SPED "
                        "segue a nota autorizada, porque o Estado cobra o que foi destacado. Oriente o cliente a "
                        "emitir as próximas reclassificações sem destaque, para não pagar duas vezes."))
+
+    def _reclass_pares(self):
+        """Reclassificação (ex.: peça inteira em cortes) sai em duas notas próprias: a saída 5.926 e a entrada 1.926,
+        com o mesmo valor. Confere se cada ponta tem a outra no arquivo e se o ICMS das duas é igual. Nada muda no
+        SPED (vale a nota autorizada): fica só a informação, para o escritório conferir e orientar o cliente."""
+        lados = {"1": [], "0": []}                 # IND_OPER 1 = saída 5.926; 0 = entrada 1.926
+        for i100, filhos in documentos(self.L):
+            c = self.L[i100]
+            if g(c, 3) != "0" or g(c, 6) in CANC:
+                continue
+            cf = "5926" if g(c, 2) == "1" else "1926"
+            r926 = [self.L[j] for j in filhos if self.L[j][0] == "C190" and g(self.L[j], 3) == cf]
+            if r926:
+                lados[g(c, 2)].append(dict(nd=g(c, 8), dt=data(g(c, 10)), ref=ref_nota(c),
+                                           valor=round(sum(num(g(r, 5)) for r in r926), 2),
+                                           icms=round(sum(num(g(r, 7)) for r in r926), 2)))
+        if not lados["1"] and not lados["0"]:
+            return
+        livres = list(lados["0"])
+        for s in lados["1"]:
+            iguais = [e for e in livres if abs(e["valor"] - s["valor"]) <= TOL]
+            if not iguais:
+                continue
+            e = min(iguais, key=lambda e: abs((e["dt"] - s["dt"]).days) if e["dt"] and s["dt"] else 999)
+            livres.remove(e)
+            s["par"] = e["par"] = True
+            if abs(e["icms"] - s["icms"]) > TOL:
+                self.conferidos.append(dict(
+                    codigo="RECLASS_PAR_ICMS", registro="C190", campo="VL_ICMS", nota=f"{s['nd']} / {e['nd']}",
+                    ref=f"{s['ref']}#RECLASS_PAR_ICMS", valor=f"ICMS 5.926 {fv(s['icms'])} x 1.926 {fv(e['icms'])}",
+                    motivo="Só informação: as duas notas da reclassificação têm o mesmo valor, mas ICMS diferente. O "
+                           "SPED segue as notas autorizadas, então o débito da saída e o crédito da entrada não se "
+                           "anulam. Oriente o cliente a emitir as duas iguais (o certo é sem destaque)."))
+        tot = {k: fv(sum(x["valor"] for x in v)) for k, v in lados.items()}
+        for k, outro in (("1", "1.926 (entrada)"), ("0", "5.926 (saída)")):
+            for x in lados[k]:
+                if x.get("par"):
+                    continue
+                cf = "5.926" if k == "1" else "1.926"
+                self.conferidos.append(dict(
+                    codigo="RECLASS_SEM_PAR", registro="C100", campo="CFOP", nota=x["nd"],
+                    ref=f"{x['ref']}#RECLASS_SEM_PAR", valor=f"{cf} {fv(x['valor'])}",
+                    motivo=f"Só informação: nota de reclassificação {cf} sem a nota {outro} de mesmo valor neste "
+                           f"arquivo (total do mês: 5.926 {tot['1']}, 1.926 {tot['0']}). Confira se a outra nota foi "
+                           "emitida, se ficou para o mês seguinte ou se saiu com valor diferente. Se só uma das "
+                           "pontas tiver ICMS destacado, o imposto não se anula."))
 
     def _aliq_zero(self, c, c170, r190, nd):
         """CST 00/10/20/70 com alíquota e ICMS zerados (advertência do PVA). O imposto não muda; muda o CST:

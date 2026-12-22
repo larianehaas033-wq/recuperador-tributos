@@ -271,3 +271,29 @@ def test_ajustes_da_tela_voltam_na_nova_validacao_do_mesmo_mes(tmp_path):
     assert escolhas_lembradas(campos(mudada), {})[1] == 0
     guardar_escolhas(campos(L), {})                                    # ajuste tirado da tela sai da memória
     assert escolhas_lembradas(campos(L), {})[1] == 0
+
+
+def _reclass(sai="1000,00", ent="1000,00", icms_sai="0", dt_ent="20112026"):
+    extra = [f"|C100|1|0||55|00|1|201||20112026|20112026|{sai}|0|0|0|{sai}|9|0|0|0|0|{icms_sai}|0|0|0|0|0|0|0|",
+             f"|C190|090|5926|0|{sai}|0|{icms_sai}|0|0|0|0||",
+             f"|C100|0|0||55|00|1|202||{dt_ent}|{dt_ent}|{ent}|0|0|0|{ent}|9|0|0|0|0|0|0|0|0|0|0|0|0|",
+             f"|C190|090|1926|0|{ent}|0|0|0|0|0|0||"]
+    return montar(extra)
+
+
+def test_reclassificacao_com_as_duas_pontas_iguais_nao_avisa(tmp_path):
+    r, _ = rodar(tmp_path, _reclass())
+    assert not any(p["codigo"].startswith("RECLASS_") for p in r["conferidos"])
+
+
+def test_reclassificacao_sem_a_outra_ponta_vira_informacao(tmp_path):
+    r, _ = rodar(tmp_path, _reclass(ent="980,00"))
+    sem = [p for p in r["conferidos"] if p["codigo"] == "RECLASS_SEM_PAR"]
+    assert {p["nota"] for p in sem} == {"201", "202"}
+    assert "980,00" in sem[0]["motivo"] and not any(p["codigo"].startswith("RECLASS") for p in r["pendentes"])
+
+
+def test_reclassificacao_com_icms_so_numa_ponta_avisa(tmp_path):
+    r, _ = rodar(tmp_path, _reclass(icms_sai="120,00"))
+    p = next(p for p in r["conferidos"] if p["codigo"] == "RECLASS_PAR_ICMS")
+    assert p["nota"] == "201 / 202" and "não se anulam" in p["motivo"]
