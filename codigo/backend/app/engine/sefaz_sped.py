@@ -207,7 +207,7 @@ class Sefaz:
             f"SELECT * FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND periodo IN ({marc}) AND modelo IN "
             "('55','65') AND (cnpj_estab IS NULL OR cnpj_estab=?)", (self.emp, *meses, self.cnpj)) if x["chave"]}
         for x in notas.values():
-            x.update(vl=x["vl_doc"] or 0.0, bc=0.0, icms=0.0, st=0.0, n_itens=0, espelho=x["ind_emit"] == "1")
+            x.update(vl=x["vl_doc"] or 0.0, bc=0.0, icms=0.0, st=0.0, cred_st=0.0, n_itens=0, espelho=x["ind_emit"] == "1")
         for r in self.con.execute(
                 "SELECT nota_id, cst_icms, substr(cfop,1,1) dig, count(*) n, sum(vl_bc_icms) bc, sum(vl_icms) icms, "
                 "sum(vl_cred_sn) sn, "
@@ -219,6 +219,8 @@ class Sefaz:
             x["n_itens"] += r["n"]
             x["bc"] += r["bc"] or 0.0
             x["icms"] += (r["sn"] if x["ind_emit"] == "1" and len(r["cst_icms"] or "") == 4 else r["icms"]) or 0.0
+            if len(r["cst_icms"] or "") == 3 and r["cst_icms"][1:] in ("10", "30", "60", "70"):
+                x["cred_st"] += r["icms"] or 0.0           # ICMS próprio do fornecedor em mercadoria com ST
             if cz._st_da_operacao(r["cst_icms"]):
                 x["st"] += r["st"] or 0.0
             x["espelho"] = x["espelho"] and r["dig"] in ("1", "2", "3")
@@ -891,13 +893,40 @@ class Sefaz:
                         for x in q})
         listas = dict(credito=sorted(credito, key=lambda z: -z["dif_icms"]), proprias=proprias, canceladas=canceladas,
                       sem_sefaz=sem, invertidas=invertidas, menor=menor, lancadas=lancadas, acertadas=self.acertadas, **grupos)
-        return dict(pendentes=pend, resolvidas=sozinhas, efeitos=[dict(motivo=m, n=e["n"], debito=round(e["debito"], 2), credito=round(e["credito"], 2))
+        cred_st = round(sum(x["cred_st"] for x in self.notas.values() if x["periodo"] == self.per and not x["cancelada"]
+                            and x["oper"] == "0" and x["ind_emit"] == "1"), 2)
+        return dict(cred_st=cred_st, pendentes=pend, resolvidas=sozinhas, efeitos=[dict(motivo=m, n=e["n"], debito=round(e["debito"], 2), credito=round(e["credito"], 2))
                                             for m, e in self.efeitos.items()], periodo=_mes(self.per), mes_ini=f"{self.per}-01", mes_fim=self.fim, proximo=_mes(_soma_mes(self.per, 1)),
                     totais=totais, credito_menor=dict(n=len(menor), icms=round(-sum(z["dif_icms"] for z in menor), 2)),
                     emitidas_antes=dict(n=outros["n"], vl=round(outros["vl"], 2), icms=round(outros["icms"], 2)),
                     somas={k: soma_g(q) for k, q in grupos.items()}, contagem={k: len(q) for k, q in listas.items()},
                     credito_dif=round(sum(z["dif_icms"] for z in credito), 2),
                     **{k: q[:LIMITE] for k, q in listas.items()})
+
+
+def esperado(q: dict | None, icms: dict | None) -> dict | None:
+    """ICMS que a SEFAZ deve esperar no mês (débitos menos créditos das notas importadas, pela data de emissão) x o ICMS a
+    recolher do SPED corrigido. É estimativa do programa: a SEFAZ não informa esse total nas planilhas. Regra da Lariane
+    (22/12/2026): o SPED não pode ficar abaixo do esperado."""
+    if not q or q.get("sem_notas") or not icms:
+        return None
+    falta = [f"{t['modelo']} de {'saída' if t['oper'] == '1' else 'entrada'}" for t in q["totais"] if t["sped"]["n"] and not t["tem_sefaz"]]
+    if falta or {t["oper"] for t in q["totais"] if t["tem_sefaz"]} != {"0", "1"}:
+        return dict(incompleto=falta or ["entradas ou saídas"])
+    deb, cred = (round(sum(t["sefaz"]["icms"] for t in q["totais"] if t["oper"] == o), 2) for o in ("1", "0"))
+    esp = round(deb - cred, 2)
+    sped = round(icms["a_recolher"] - icms["saldo_credor_transportar"], 2)
+    partes = [dict(oper=t["oper"], modelo=t["modelo"], texto=c["texto"], notas=c["notas"],
+                   valor=round(c["icms"] if t["oper"] == "1" else -c["icms"], 2))
+              for t in q["totais"] if not t["bate"] for c in t["conta"] if abs(c["icms"]) > TOL]
+    resto = round(sped - esp - sum(x["valor"] for x in partes), 2)
+    if abs(resto) > TOL_DOC:
+        partes.append(dict(oper="", modelo="", notas=0, valor=resto,
+                           texto="ajustes, saldo credor e documentos que não estão nas planilhas (energia, frete)"))
+    sem_st = round(esp + q["cred_st"], 2)
+    return dict(debitos=deb, creditos=cred, esperado=esp, cred_st=q["cred_st"], esperado_sem_st=sem_st, sped=sped,
+                dif=round(sped - esp, 2), dif_sem_st=round(sped - sem_st, 2), partes=partes,
+                situacao="abaixo" if sped - esp < -TOL_DOC else "abaixo_st" if sped - sem_st < -TOL_DOC else "ok")
 
 
 def abrir(L, con, emp: int | None, escolhas: dict | None) -> Sefaz | None:

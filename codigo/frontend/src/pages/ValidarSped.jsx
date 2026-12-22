@@ -205,6 +205,32 @@ function QuadroApuracao({ a }) {
   )
 }
 
+// ICMS que a SEFAZ deve esperar no mês x o do SPED corrigido, com o motivo da diferença por grupo de notas
+function EsperadoSefaz({ e, periodo }) {
+  if (!e) return null
+  if (e.incompleto) return <Aviso>Para comparar o ICMS a recolher com o esperado pela SEFAZ, importe também as planilhas de {periodo}: {e.incompleto.join(', ')}.</Aviso>
+  const mais = (v) => `${v > 0 ? '+' : ''}${br(v)}`
+  const l = (rot, v, forte, sinal) => <tr className={`border-t border-line ${forte ? 'font-semibold' : 'text-muted'}`}><td className="py-1">{rot}</td><td className="num text-right">{sinal ? mais(v) : br(v)}</td></tr>
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-1 font-semibold text-navy">ICMS a recolher: SPED x esperado pela SEFAZ</div>
+      <div className="mb-2 text-xs text-muted">Estimativa do programa: débitos menos créditos destacados nas notas importadas de {periodo}, pela data de emissão. As planilhas não trazem o total que a SEFAZ calcula; se tiver esse relatório, vale o dele.</div>
+      {e.situacao === 'abaixo' && <div className="mb-2"><Aviso tipo="erro">O ICMS do SPED está {br(-e.dif)} abaixo do esperado pela SEFAZ. Veja o motivo abaixo antes de transmitir.</Aviso></div>}
+      {e.situacao === 'abaixo_st' && <div className="mb-2"><Aviso>O SPED não está abaixo do esperado se a SEFAZ aceitar todos os créditos. Sem o crédito das compras com ST, o esperado sobe para {br(e.esperado_sem_st)} e o SPED fica {br(-e.dif_sem_st)} abaixo.</Aviso></div>}
+      {e.situacao === 'ok' && <div className="mb-2"><Aviso tipo="ok">O ICMS do SPED não está abaixo do esperado pela SEFAZ{e.cred_st > 0 ? ', mesmo sem o crédito das compras com ST' : ''}.</Aviso></div>}
+      <table className="w-full max-w-[760px] text-sm"><tbody>
+        {l('Débitos das notas de saída', e.debitos)}
+        {l('Créditos destacados nas compras', -e.creditos)}
+        {l('Esperado pela SEFAZ', e.esperado, true)}
+        {e.partes.map((p, i) => <Fragment key={i}>{l(`${p.oper ? `${p.modelo}, ${p.oper === '1' ? 'saídas' : 'entradas'}: ` : ''}${p.notas ? `${p.notas} ` : ''}${p.texto}`, p.valor, false, true)}</Fragment>)}
+        {l('ICMS a recolher no SPED corrigido', e.sped, true)}
+        {l('SPED menos esperado', e.dif, true, true)}
+        {e.cred_st > 0 && l('Esperado sem o crédito das compras com ST', e.esperado_sem_st)}
+      </tbody></table>
+    </div>
+  )
+}
+
 // O que o programa não corrigiu sozinho e tem correção possível: a correção é escolhida aqui, item a item
 const soInfo = (p) => String(p.motivo || '').startsWith('Só informação')
 
@@ -808,6 +834,7 @@ export default function ValidarSped() {
               (só nas notas que não mudaram). Eles aparecem marcados no quadro "Ajustar pela tela"; para desfazer, troque a escolha e aplique de novo.</Aviso>
           )}
           <QuadroApuracao a={res.apuracao} />
+          <EsperadoSefaz e={res.sefaz?.esperado} periodo={res.sefaz?.periodo} />
           <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />

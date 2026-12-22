@@ -72,6 +72,8 @@ fora dos valores válidos.
 - Uso e consumo com crédito (autorizado pela Lariane, 22/12/2026): item que já veio em x556/x407 e não foi vendido perde o
   crédito sozinho, embalagem incluída (RICMS/SC, art. 82, I); o que aparece em vendas volta para revenda (x102/x403) com o
   crédito da nota. Os dois têm desfazer. Sem saber o que foi vendido, continua como lista para confirmar.
+- ICMS a recolher (regra da Lariane, 22/12/2026): o SPED não pode ficar abaixo do que a SEFAZ espera no mês. O programa estima o
+  esperado (débitos menos créditos das notas importadas, pela emissão), também sem o crédito de ST, e alerta com o motivo.
 - Compra com ST retido (CST x10, x30, x60, x70) e crédito: RICMS/SC, art. 34, II, veda, salvo art. 23-A do Anexo 3 (texto não
   conferido: o site da SEF não abriu). O programa mostra o total e só tira com um "sim" na tela, guardado por empresa.
 - Crédito das compras (regra da Lariane, 22/12/2026): o ICMS segue o destacado na nota, inclusive em bonificação (1.910) e outras

@@ -1864,11 +1864,14 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         if k not in vistos:
             vistos.add(k)
             pend.append(p)
+    quadro, apur1 = sefaz.quadro(c.L) if sefaz else None, resumo_apuracao(c.L)
+    if quadro:
+        quadro["esperado"] = sefaz_sped.esperado(quadro, apur1["icms"])
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
-                apuracao=dict(antes=apur0, depois=resumo_apuracao(c.L)),
+                apuracao=dict(antes=apur0, depois=apur1),
                 st_credito=dict(ref=ST_CREDITO, acao=c.st_acao, itens=len(c.st_itens), notas=len({k[:2] for k in c.st_itens}),
                                 icms=round(sum(v for _, v in c.st_itens.values()), 2)),
-                automaticos=c.automaticos, sefaz=sefaz.quadro(c.L) if sefaz else None, sefaz_notas=sefaz,
+                automaticos=c.automaticos, sefaz=quadro, sefaz_notas=sefaz,
                 comparacao=comparar(antes, depois), linhas=(L0, c.L))
 
 

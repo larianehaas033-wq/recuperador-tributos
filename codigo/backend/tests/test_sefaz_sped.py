@@ -351,3 +351,21 @@ def test_sem_cadastro_do_participante_pede_os_dados(base):
     assert conferir_escolhas({ref: bom}) is None
     _, B, r = rodar({ref: bom})
     assert nota(B, K_FALTA) is not None and r["depois"]["erros"] == 0
+
+
+def test_icms_esperado_pela_sefaz_x_sped():
+    """O alerta compara os dois lados e separa o crédito das compras com ST."""
+    def q(icms_ent=40.0, tem=True):
+        t = lambda o, a, b, conta: dict(oper=o, modelo="NF-e", sefaz=dict(icms=a), sped=dict(icms=b, n=1), tem_sefaz=tem or o == "1",  # noqa: E731
+                                        bate=not conta, conta=conta)
+        c = [dict(texto="prováveis notas do mês seguinte", notas=1, icms=icms_ent - 40.0)] if icms_ent != 40.0 else []
+        return dict(cred_st=5.0, totais=[t("1", 100.0, 100.0, []), t("0", 40.0, icms_ent, c)])
+    a = lambda v: dict(a_recolher=v, saldo_credor_transportar=0.0)  # noqa: E731
+    e = sf.esperado(q(30.0), a(70.0))
+    assert (e["esperado"], e["esperado_sem_st"], e["dif"], e["situacao"]) == (60.0, 65.0, 10.0, "ok")
+    assert [p["valor"] for p in e["partes"]] == [10.0]
+    assert sf.esperado(q(), a(60.0))["situacao"] == "abaixo_st"
+    e = sf.esperado(q(42.0), a(55.0))
+    assert e["situacao"] == "abaixo" and [p["valor"] for p in e["partes"]] == [-2.0, -3.0]
+    assert sf.esperado(q(tem=False), a(60.0))["incompleto"] == ["NF-e de entrada"]
+    assert sf.esperado(None, a(1.0)) is None
