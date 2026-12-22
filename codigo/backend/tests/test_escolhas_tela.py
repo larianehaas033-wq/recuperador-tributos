@@ -24,6 +24,10 @@ def entrada_020():
             for ln in montar()]
 
 
+def campos_txt(B):
+    return ["|" + "|".join(x) + "|" for x in B]
+
+
 def pend(r, codigo):
     return next(p for p in r["pendentes"] if p["codigo"] == codigo)
 
@@ -65,11 +69,11 @@ def test_saida_propria_so_troca_o_cst_e_pede_cce(tmp_path):
     auto = next(a for a in r["automaticos"] if a["codigo"] == "C190_RED_AUTO")
     assert "ICMS destacado" in auto["motivo"]
     assert next(x for x in B if x[0] == "E110")[1] == next(x for x in campos(L) if x[0] == "E110")[1]
-    cce = pend(r, "CST_CCE")
-    assert "CC-e" in cce["motivo"] and cce["acoes"] == ["resolvido"]
-    r, _ = rodar(tmp_path, L, {cce["ref"]: {"acao": "resolvido"}})
-    assert not any(x["codigo"] == "CST_CCE" for x in r["pendentes"])
-    assert any(x["codigo"] == "CST_CCE" for x in r["conferidos"])
+    assert not any(x["codigo"] == "CST_CCE" for x in r["pendentes"])         # CC-e é orientação, não pendência
+    cce = next(x for x in r["conferidos"] if x["codigo"] == "CST_CCE")
+    assert cce["motivo"].startswith("Só informação") and "CC-e" in cce["motivo"]
+    r2, B2 = rodar(tmp_path, [ln for ln in campos_txt(B)])                     # revalidar a cópia: nada volta
+    assert not r2["pendentes"] or not any(x["codigo"] in ("CST_CCE", "C190_RED_BC") for x in r2["pendentes"])
     r, B = rodar(tmp_path, L, {auto["ref"]: {"acao": "desfazer"}})              # desfeito: volta para a tela
     assert pend(r, "C190_RED_BC")["acoes"] == ["cst_sem_reducao"]
     assert any(x[0] == "C190" and x[1] == "020" for x in B)

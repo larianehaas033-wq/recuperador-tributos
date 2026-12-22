@@ -659,6 +659,17 @@ class Corretor:
     def _escolhido(self, prefixo: str, acao: str) -> bool:
         return any(t.startswith(prefixo) and e.get("acao") == acao for t, e in self._escolhas_da_nota())
 
+    def _info_cce(self, nd, cst, novo, cfop):
+        """CST trocado no SPED de nota própria: não é erro do SPED, é orientação (a nota autorizada pede CC-e).
+        Vai para o quadro "Para conferir e orientar o cliente" e não volta como pendência a cada validação."""
+        ref = self._ref + f"#CST_CCE|{cst}|{cfop}"
+        if any(x.get("ref") == ref for x in self.conferidos):
+            return
+        self.conferidos.append(dict(
+            codigo="CST_CCE", registro="C190", campo="CST_ICMS", nota=nd, valor=f"{cst} -> {novo}", ref=ref,
+            motivo="Só informação: nota própria com o CST trocado no SPED (o imposto não muda). A nota autorizada "
+                   "continua com o CST antigo: se ainda não foi feita, oriente o cliente a emitir CC-e trocando o CST."))
+
     def _pendente(self, p: dict):
         """Pendência que só se resolve fora do SPED (CC-e, nota complementar): se o usuário marcou na tela que já
         resolveu, sai da lista e vai para "Conferido na tela"."""
@@ -697,11 +708,7 @@ class Corretor:
                 self.mudou("C100_MANUAL", c190[0], f"CST_ICMS (CFOP {cfop})", cst,
                            f"{novo}: sem redução da base (escolhido na tela)", nd)
                 if emit == "0":
-                    self._pendente(dict(
-                        codigo="CST_CCE", registro="C190", campo="CST_ICMS", nota=nd, valor=f"{cst} -> {novo}",
-                        ref=self._ref + f"#CST_CCE|{cst}|{cfop}", acoes=["resolvido"], fora_do_sped="CC-e",
-                        motivo="Nota própria: o SPED ficou com o CST novo, mas a nota autorizada continua com o "
-                               "antigo. Emita CC-e trocando o CST (o imposto não muda)."))
+                    self._info_cce(nd, cst, novo, cfop)
             elif e.get("acao") == "base_reduzida" and oper == "0":
                 b = _valor(e.get("base"))
                 opr = sum(num(g(r, 5)) for r in c190)
@@ -1220,11 +1227,7 @@ class Corretor:
         self.mudou(codigo, r190, f"CST_ICMS (CFOP {cfop})", cst, f"{novo}: {motivo}", nd)
         self.automaticos.append(dict(codigo=codigo, ref=k, nota=nd, valor=f"{cst} -> {novo}", cfop=cfop, motivo=motivo))
         if g(c, 3) == "0":
-            self._pendente(dict(
-                codigo="CST_CCE", registro="C190", campo="CST_ICMS", nota=nd, valor=f"{cst} -> {novo}",
-                ref=self._ref + f"#CST_CCE|{cst}|{cfop}", acoes=["resolvido"], fora_do_sped="CC-e",
-                motivo="Nota própria: o SPED ficou com o CST novo, mas a nota autorizada continua com o "
-                       "antigo. Emita CC-e trocando o CST (o imposto não muda)."))
+            self._info_cce(nd, cst, novo, cfop)
 
     def _reclass_com_icms(self, c, c170, r190, nd):
         """Reclassificação (CFOP 1.926/5.926) com ICMS destacado: o SPED segue a nota autorizada (o Estado cobra o
