@@ -1,13 +1,13 @@
 {
-  "versao": "2.1.18",
+  "versao": "2.1.19",
   "publicado_em": "2026-12-22",
-  "pacote": "atualizacoes/sistema-2.1.18.zip",
-  "sha256": "e988b7bb9c3390989ab6eb967520861e6014b8343a9df65900a8c925250a4a41",
+  "pacote": "atualizacoes/sistema-2.1.19.zip",
+  "sha256": "8ce05c70fb65e050fdc378a8f5f639cdabdba340cfed41c65c0dcb7a3da588c5",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.21.3",
   "notas": [
-    "Nota própria: vale o ICMS destacado na nota autorizada; a sugestão por item muda só CST e CFOP",
-    "Nota própria com CST 20 e base cheia: o CST vira 00 sozinho (com desfazer); alíquota interestadual errada vira informação",
-    "Reclassificação (5.926/1.926) com ICMS destacado: o SPED mantém o destaque, com orientação para as próximas notas"
+    "Validar SPED: sugestão de compras de uso e consumo, com lista curta pelo fornecedor e confirmação item a item (CFOP 1.556, sem crédito de ICMS)",
+    "Validar SPED: confere se as duas notas da reclassificação (5.926 e 1.926) existem e batem; quadro Para conferir e orientar o cliente",
+    "Código de receita do E116: sugere 144910014 (ICMS com vencimento até o dia 10) e avisa classe encerrada; ajuste tirado da tela não volta mais sozinho"
   ]
 }
