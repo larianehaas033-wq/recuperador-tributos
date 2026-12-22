@@ -474,3 +474,24 @@ def test_uso_e_consumo_aprende_com_os_meses_anteriores():
         assert {k[-2:]: (v["acao"], v.get("porque")) for k, v in e.items()} == {"P1": ("revenda", "historico"), "P2": ("uso_consumo", None)}
     finally:
         uc._arquivo(EMP).unlink()
+
+
+def test_icms_do_mes_em_ordem_com_nome_de_outro_mes_e_itens(base, tmp_path):
+    """Notas por data e número, com o nome do SPED de outro mês e a referência para abrir os itens."""
+    xml, rodar = base
+    outro = "11444777000161"
+    xml("fim", K_FIM, FORN, EMP, "2026-11-29", [it(70)])
+    k = chave(outro, "55", 1, 9, 7)
+    xml("cedo", k, outro, EMP, "2026-11-28", [it(500)], com_nome=False)
+    xml("cedo2", chave(outro, "55", 1, 8, 7), outro, EMP, "2026-11-29", [it(20)], com_nome=False)
+    notas = lambda q: next(g["notas"] for g in q["icms_mes"]["creditos"]["grupos"] if g["motivo"] == "mes_seguinte")  # noqa: E731
+    v = notas(rodar()[0])
+    assert [x["numero"] for x in v] == ["9", "8", "520"] and v[0]["nome"] == "" and v[0]["doc"] == outro
+    importar([gravar(tmp_path, [x.replace("99888777000100", outro).replace("FORNECEDOR TESTE", "ATACADO TESTE").replace(
+        K_ENT, chave(outro, "55", 1, 5, 7)).replace(K_SAI, chave(EMP, "55", 1, 90, 8)) for x in montar(ini="01102026", fim="31102026")],
+        "outubro.txt")])
+    v = notas(rodar()[0])
+    assert v[0]["nome"] == "ATACADO TESTE" and v[0]["ref"] == sf.PREFIXO + k and v[0]["ref_nota"] == ""
+    with db.tx() as con:
+        d = sf.itens_da_sefaz(con, con.execute("SELECT id FROM empresas").fetchone()["id"], k)
+    assert [(x["ncm"], x["cfop"], x["cst"], x["bc"], x["aliq"], x["icms"]) for x in d["itens"]] == [("10063021", "5102", "000", 500, 12, 60)]

@@ -201,6 +201,9 @@ class Sefaz:
         self.decididas: dict[str, tuple] = {}  # nota de entrada do fornecedor -> (decisão do programa, motivo)
         self.adiadas = {k for k, e in memoria(self.cnpj, ant)["escolhas"].items() if e.get("acao") == "mes_seguinte"}
         _guardar_participantes(con, [r for r in L if r[0] == "0150"])
+        if any(not self._nome(x["cnpj_part"] or "") for x in self.notas.values() if x["modelo"] == "55" and x["ind_emit"] == "1"):
+            _participantes_dos_importados(con, emp)      # a planilha não traz o nome: procura nos SPED de outros meses
+            self.nomes.clear()
         from .avaliacao_itens import Avaliacao
         self.avaliacao = Avaliacao(self)
 
@@ -984,14 +987,17 @@ class Sefaz:
 
         deb = devol = aceito = 0.0
         devolucoes, lancadas, grupos = [], set(), defaultdict(list)
-        doc = {g(r, 2): g(r, 3) for r in L if r[0] == "0150"}
+        from .correcao_validacao import ref_nota
+        doc = {g(r, 2): (g(r, 3), g(r, 5) or g(r, 6)) for r in L if r[0] == "0150"}
         for i, filhos in documentos(L):
             c = L[i]
             if g(c, 6) in CANC or g(c, 5) not in ("55", "65"):
                 continue
             d = [c, *(L[j] for j in filhos)]
             v, ch, x = self._totais(d)["icms"], g(c, 9), self.notas.get(g(c, 9))
-            nota = dict(numero=g(c, 8), nome=doc.get(g(c, 4), ""), data=(x or {}).get("data") or "", icms=round(v, 2))
+            nome, cnpj = doc.get(g(c, 4), ("", ""))
+            nota = dict(numero=cz._num(g(c, 8)), nome=nome, doc=cnpj, data=(x or {}).get("data") or "", icms=round(v, 2),
+                        ref=PREFIXO + ch, ref_nota=ref_nota(c))
             if g(c, 2) == "1":
                 if g(c, 3) == "0":
                     deb += v
@@ -1014,16 +1020,28 @@ class Sefaz:
         for ch, x in entradas.items():
             if ch not in lancadas and abs(x["icms"]) > TOL:
                 k, nome = situ.get(ch, ("outras", self._nome(x["cnpj_part"] or "")))
-                grupos[k].append(dict(numero=cz._num(x["numero"]), nome=nome, data=x["data"], icms=round(-x["icms"], 2)))
+                grupos[k].append(dict(numero=cz._num(x["numero"]), nome=nome, doc=x["cnpj_part"] or "", data=x["data"],
+                                      icms=round(-x["icms"], 2), ref=PREFIXO + ch, ref_nota=""))
+        ordem = lambda z: (z["data"] or "", z["numero"].zfill(9))  # noqa: E731 (data e, no mesmo dia, número)
+        devolucoes.sort(key=ordem)
         destacado = round(sum(x["icms"] for x in entradas.values()), 2)
         creditos = dict(destacado=destacado, aceito=aceito, grupos=[
             dict(motivo=m, texto=t, n=len(grupos[m]), icms=round(sum(z["icms"] for z in grupos[m]), 2),
-                 notas=sorted(grupos[m], key=lambda z: -abs(z["icms"]))) for m, t in self.MOTIVOS_CREDITO if grupos.get(m)])
+                 notas=sorted(grupos[m], key=ordem)) for m, t in self.MOTIVOS_CREDITO if grupos.get(m)])
         dif = round(deb - esp, 2) + 0.0
         return dict(tipos=tipos, esperado=esp, debitos=deb, dif=dif, situacao="bate" if not dif else
                     "abaixo" if dif < 0 else "acima", devolucoes=dict(icms=devol, n=len(devolucoes), notas=devolucoes),
                     outros_debitos=round(icms["debitos"] - deb - devol, 2) + 0.0, creditos=creditos if entradas else None,
                     outros_creditos=round(icms["creditos"] - aceito, 2) + 0.0, guia=icms)
+
+
+def itens_da_sefaz(con, emp: int, chave: str) -> dict:
+    """Itens de uma nota da SEFAZ, para a tela mostrar a nota que não está no SPED."""
+    from .correcao_validacao import item_do_xml
+    itens = [dict(item_do_xml(r), icms=round(Sefaz._destacado(r), 2)) for r in con.execute(
+        "SELECT * FROM itens_nota WHERE empresa_id=? AND origem='XML' AND chave=? ORDER BY CAST(num_item AS INTEGER)",
+        (emp, chave))]
+    return dict(itens=itens, motivo="" if itens else "A nota não tem itens na planilha nem no XML importado.")
 
 
 def abrir(L, con, emp: int | None, escolhas: dict | None) -> Sefaz | None:

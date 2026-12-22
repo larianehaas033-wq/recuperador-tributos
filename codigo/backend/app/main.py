@@ -1048,6 +1048,24 @@ def validar_sped_nota(lote: str, ref: str):
         return cv.itens_da_nota(L, ref, con, emp["id"] if emp else None)
 
 
+@app.get("/api/validar-sped/{lote}/nota-sefaz")
+def validar_sped_nota_sefaz(lote: str, chave: str):
+    """Itens da nota da SEFAZ (planilha do DF-e ou XML) que não está no arquivo validado."""
+    import re as _re
+    from .engine import sefaz_sped
+    from .engine.validador_sped import campos, g, ler
+    destino = config.DATA_DIR / "uploads" / lote
+    if not _re.fullmatch(r"val-[0-9a-f]{8}", lote) or not destino.is_dir():
+        raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
+    arqs = [p for p in destino.iterdir() if p.is_file()]
+    if len(arqs) != 1:
+        raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
+    cnpj = g(campos(ler(arqs[0])[0][:1])[0], 7)
+    with db.tx() as con:
+        emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (cnpj,)).fetchone()
+        return sefaz_sped.itens_da_sefaz(con, emp["id"], chave) if emp else dict(itens=[], motivo="Empresa não cadastrada.")
+
+
 _re_nome = __import__("re").compile(r"((_validado|_validacao)(\s*\(\d+\))?)+$")
 
 

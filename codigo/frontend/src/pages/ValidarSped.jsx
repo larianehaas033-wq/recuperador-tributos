@@ -206,8 +206,67 @@ function QuadroApuracao({ a }) {
 }
 
 // ICMS do mês na ordem em que a contadora trabalha: esperado (saídas), débitos do SPED, créditos das entradas e guia
-function IcmsDoMes({ e, periodo, efeitos = [] }) {
+const TIPOS_DECISAO = ['faltando', 'mes_anterior', 'invertidas', 'canceladas', 'proprias', 'fora', 'mes_seguinte', 'outro_mes', 'lancadas', 'acertadas', 'credito', 'menor', 'sem_sefaz']
+const ORDENS = { data: 'data e número', nome: 'fornecedor', valor: 'valor do ICMS' }
+const ordenar = (notas, por) => [...notas].sort((a, b) => (
+  por === 'valor' ? Math.abs(b.icms) - Math.abs(a.icms) : por === 'nome' ? (a.nome || a.doc || '').localeCompare(b.nome || b.doc || '', 'pt-BR') : 0)
+  || (a.data || '').localeCompare(b.data || '') || Number(a.numero) - Number(b.numero))
+
+// Itens da nota que está na SEFAZ e não no SPED
+function ItensSefaz({ lote, chave }) {
+  const [dados, setDados] = useState(null)
+  React.useEffect(() => {
+    api.get(`/api/validar-sped/${lote}/nota-sefaz?chave=${chave}`).then(setDados).catch((e) => setDados({ itens: [], motivo: e.message }))
+  }, [lote, chave])
+  if (!dados) return <div className="text-xs text-muted">Abrindo a nota...</div>
+  if (!dados.itens.length) return <div className="text-xs text-muted">{dados.motivo}</div>
+  return (
+    <TabelaRolavel>
+      <table className="w-full min-w-[760px] text-xs">
+        <thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Produto</th><th>NCM</th><th>CFOP</th><th>CST</th><th className="text-right">Valor</th><th className="text-right">Base</th><th className="text-right">Alíq. %</th><th className="text-right">ICMS</th></tr></thead>
+        <tbody>{dados.itens.map((x, i) => (
+          <tr key={i} className="border-t border-line">
+            <td className="num py-1">{x.num}</td><td className="pr-2">{x.descricao || x.cod}</td><td className="num">{x.ncm}</td><td className="num">{x.cfop}</td><td className="num">{x.cst}</td>
+            <td className="num text-right">{br(x.vl_item - x.vl_desc)}</td><td className="num text-right">{br(x.bc)}</td><td className="num text-right">{br(x.aliq)}</td><td className="num text-right">{br(x.icms)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </TabelaRolavel>
+  )
+}
+
+// Nota aberta dentro do quadro: a decisão e os itens
+function NotaAberta({ n, lote, q, dec, escolhas, setEscolhas, marcar }) {
+  const tipo = TIPOS_DECISAO.find((t) => (q[t] || []).some((x) => x.ref === n.ref))
+  const x = tipo && q[tipo].find((z) => z.ref === n.ref)
+  const chave = n.ref.replace('SEFAZ#', '')
+  const kItens = `${n.ref_nota}#ITENS`
+  const d = { ...dec, escolher: (...a) => { marcar(); dec.escolher(...a) }, muda: (m) => { marcar(); dec.muda(m) } }
+  const temDecisao = x && dec.opcoes(tipo, x)
+  const editavel = n.ref_nota && tipo !== 'lancadas' && tipo !== 'invertidas'
+  return (
+    <div className="space-y-2 rounded-lg bg-navy-50 px-3 py-2 text-xs text-ink">
+      {x?.motivo && <div className="text-muted">{x.motivo}</div>}
+      {temDecisao && <div className="flex flex-wrap items-center gap-2"><b>O que fazer com a nota:</b><div><DecisaoNota q={q} dec={d} tipo={tipo} x={x} escolhas={escolhas} /></div></div>}
+      {x?.erro && <div className="font-semibold text-bad">Não foi lançada: {x.erro.motivo}</div>}
+      {x?.erro?.falta_part && d.cadastro(x)}
+      {editavel ? <>
+        <div className="text-muted">Os valores abaixo são os do arquivo recebido, antes do que o programa corrigiu.</div>
+        <ItensDaNota lote={lote} refNota={n.ref_nota} salvo={escolhas[kItens]}
+          usar={(lista) => { marcar(); setEscolhas((y) => { const z = { ...y }; if (lista) z[kItens] = { acao: 'itens', itens: lista }; else delete z[kItens]; return z }) }} />
+        {escolhas[kItens] && <div className="font-semibold text-ok">Itens ajustados.</div>}
+      </> : <ItensSefaz lote={lote} chave={chave} />}
+    </div>
+  )
+}
+
+function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, rodando }) {
+  const e = q?.icms_mes, periodo = q?.periodo
   const [aberto, setAberto] = useState({})
+  const [nota, setNota] = useState('')
+  const [por, setPor] = useState('data')
+  const [mudou, setMudou] = useState(false)
+  React.useEffect(() => setMudou(false), [q])
   if (!e) return null
   if (e.incompleto) return <Aviso>Para mostrar o ICMS esperado pela SEFAZ, importe também as planilhas de saída de {periodo}: {e.incompleto.join(', ')}.</Aviso>
   const mais = (v) => `${v > 0 ? '+' : ''}${br(v)}`
@@ -218,15 +277,29 @@ function IcmsDoMes({ e, periodo, efeitos = [] }) {
     </tr>
   )
   const abrir = (k) => <button className="text-xs font-semibold text-navy underline" onClick={() => setAberto((x) => ({ ...x, [k]: !x[k] }))}>{aberto[k] ? 'esconder' : 'ver as notas'}</button>
-  const lista = (k, notas) => aberto[k] && notas.map((n, i) => linha(`${k}${i}`, `${n.numero} · ${dia(n.data)} · ${n.nome || 'sem nome na planilha'}`, mais(n.icms), { sub: true }))
+  const dec = decisoesSefaz(q, escolhas, setEscolhas)
+  const lista = (k, notas) => aberto[k] && ordenar(notas, por).map((n) => {
+    const id = `${k}|${n.ref}|${n.ref_nota}`, sel = nota === id
+    return (
+      <Fragment key={id}>
+        {linha(id, <button className="text-left hover:text-navy" onClick={() => setNota(sel ? '' : id)}>{sel ? '▾' : '▸'} {n.numero} · {dia(n.data)} · {n.nome || (n.doc ? `CNPJ/CPF ${cnpjBr(n.doc)}` : 'participante não informado')}</button>, mais(n.icms),
+          { sub: true, extra: <button className="font-semibold text-navy underline" onClick={() => setNota(sel ? '' : id)}>{sel ? 'fechar' : 'ver itens e ajustar'}</button> })}
+        {sel && <tr><td colSpan={3} className="pb-2 pl-5"><NotaAberta n={n} lote={lote} q={q} dec={dec} escolhas={escolhas} setEscolhas={setEscolhas} marcar={() => setMudou(true)} /></td></tr>}
+      </Fragment>
+    )
+  })
   const etapa = (n, t) => <tr key={`e${n}`}><td colSpan={3} className="pb-1 pt-4 text-sm font-semibold text-navy">{n}. {t}</td></tr>
   const c = e.creditos, g = e.guia
   const igualado = efeitos.filter((x) => x.motivo.includes('igualado à nota'))
   return (
     <div className="rounded-xl border border-line bg-white p-4">
-      <div className="mb-1 font-semibold text-navy">ICMS do mês ({periodo})</div>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <div className="mr-auto font-semibold text-navy">ICMS do mês ({periodo})</div>
+        <label className="text-xs text-muted">Notas em ordem de <select className="input ml-1 !w-40 !py-1 text-xs" value={por} onChange={(ev) => setPor(ev.target.value)}>
+          {Object.entries(ORDENS).map(([k, rot]) => <option key={k} value={k}>{rot}</option>)}</select></label>
+      </div>
       {e.situacao !== 'bate' && <div className="mt-2"><Aviso tipo="erro">As saídas não batem: os débitos do SPED estão {br(Math.abs(e.dif))} {e.situacao} do esperado pela SEFAZ. Resolva na Conferência com a SEFAZ antes de transmitir.</Aviso></div>}
-      <table className="w-full max-w-[860px] text-sm"><tbody>
+      <table className="w-full max-w-[980px] table-fixed text-sm"><colgroup><col /><col className="w-28" /><col className="w-52" /></colgroup><tbody>
         {etapa(1, 'Esperado pela SEFAZ: ICMS das saídas')}
         {e.tipos.map((t) => <Fragment key={t.modelo}>
           {linha(t.modelo, `${t.modelo} (${t.n.toLocaleString('pt-BR')} notas)`, br(t.icms))}
@@ -257,6 +330,12 @@ function IcmsDoMes({ e, periodo, efeitos = [] }) {
         {g.deducoes > 0 && linha('gx', 'Menos: deduções', br(-g.deducoes))}
         {g.saldo_credor_transportar > 0 ? linha('gt', 'Saldo credor para o mês seguinte', br(g.saldo_credor_transportar), { forte: true }) : linha('gr', 'ICMS a recolher', br(g.a_recolher), { forte: true })}
       </tbody></table>
+      {mudou && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
+          <div className="text-xs text-muted">O quadro só muda depois de aplicar. Dá para ajustar várias notas antes.</div>
+          <button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -612,14 +691,8 @@ function Produtos({ itens }) {
   )
 }
 
-function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
-  const [abertos, setAbertos] = useState({ faltando: true, invertidas: true, mes_anterior: true, canceladas: true, proprias: true })
-  const [resolvidas, setResolvidas] = useState(false)
-  const [copiado, setCopiado] = useState(false)
-  if (!q) return null
-  if (q.sem_notas) {
-    return <Aviso>Para o programa conferir este SPED com a SEFAZ, importe as planilhas do DF-e ou os XMLs de {q.periodo} em Importar arquivos e valide de novo.</Aviso>
-  }
+// Decisões das notas da SEFAZ: as mesmas no quadro "ICMS do mês" e na "Conferência com a SEFAZ"
+function decisoesSefaz(q, escolhas, setEscolhas) {
   const muda = (mudancas) => setEscolhas((x) => {
     const y = { ...x }
     Object.entries(mudancas).forEach(([ref, e]) => { if (e && e.acao) y[ref] = e; else delete y[ref] })
@@ -672,12 +745,38 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
       </div>
     )
   }
+  return { muda, opcoes, valor, escolher, cadastro }
+}
+
+function DecisaoNota({ q, dec, tipo, x, escolhas }) {
+  const ops = dec.opcoes(tipo, x), e = escolhas[x.ref] || {}
+  return <>
+    {ops && <select className="input text-xs" value={dec.valor(tipo, x)} onChange={(ev) => dec.escolher(tipo, x, ev.target.value)}>
+      {ops.map(([v, rot]) => <option key={v} value={v}>{rot}</option>)}
+    </select>}
+    {e.acao === 'lancar' && x.oper === '0' && (
+      <label className="mt-1 block text-muted">Chegou em
+        <input type="date" className="input num ml-1 !w-36 !py-1 text-xs" min={x.data > q.mes_ini ? x.data : q.mes_ini} max={q.mes_fim} value={e.data || ''}
+          onChange={(ev) => dec.muda({ [x.ref]: { ...e, data: ev.target.value } })} />
+      </label>
+    )}
+  </>
+}
+
+function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
+  const [abertos, setAbertos] = useState({ faltando: true, invertidas: true, mes_anterior: true, canceladas: true, proprias: true })
+  const [resolvidas, setResolvidas] = useState(false)
+  const [copiado, setCopiado] = useState(false)
+  if (!q) return null
+  if (q.sem_notas) {
+    return <Aviso>Para o programa conferir este SPED com a SEFAZ, importe as planilhas do DF-e ou os XMLs de {q.periodo} em Importar arquivos e valide de novo.</Aviso>
+  }
+  const dec = decisoesSefaz(q, escolhas, setEscolhas)
   const tabela = (tipo, lista) => (
     <TabelaRolavel>
       <table className="w-full min-w-[900px] text-xs">
         <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th className="pr-3 text-right">Valor</th><th className="pr-3 text-right">ICMS</th><th>Situação</th><th>Decisão</th></tr></thead>
         <tbody>{lista.map((x) => {
-          const ops = opcoes(tipo, x), e = escolhas[x.ref] || {}
           return (
             <tr key={x.ref} className="border-t border-line align-top">
               <td className="px-3 py-1.5"><div className="num font-semibold">{x.numero}{x.data ? ` · ${dataBr(x.data)}` : ''}</div>
@@ -691,18 +790,10 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
                 {tipo === 'acertadas' && (x.tipo === 'cancelada' ? 'Cancelada na SEFAZ: ficou como cancelada no SPED, sem valores.' : x.tipo === 'dobro' ? `Lançada em dobro: a mesma chave já está no SPED assinado de ${x.depois}. Saiu deste mês (estava com ${x.antes}).` : x.tipo === 'tirada' ? 'O fornecedor cancelou a nota na SEFAZ: saiu do SPED, sem crédito.' : `Estava com ${x.antes}. Ficou com ${x.depois}, como na nota autorizada.`)}
                 {(tipo === 'credito' || tipo === 'proprias' || tipo === 'menor') && ` ICMS na SEFAZ: ${br(x.icms_sefaz)}. Diferença no SPED: ${br(x.dif_icms)}${tipo === 'proprias' ? `; no valor: ${br(x.dif_vl)}` : ''}.`}
                 {x.erro && <div className="mt-0.5 font-semibold text-bad">Não foi lançada: {x.erro.motivo}</div>}
-                {x.erro?.falta_part && cadastro(x)}
+                {x.erro?.falta_part && dec.cadastro(x)}
               </td>
               <td className="py-1.5 pr-3">
-                {ops && <select className="input text-xs" value={valor(tipo, x)} onChange={(ev) => escolher(tipo, x, ev.target.value)}>
-                  {ops.map(([v, rot]) => <option key={v} value={v}>{rot}</option>)}
-                </select>}
-                {e.acao === 'lancar' && x.oper === '0' && (
-                  <label className="mt-1 block text-muted">Chegou em
-                    <input type="date" className="input num ml-1 !w-36 !py-1 text-xs" min={x.data > q.mes_ini ? x.data : q.mes_ini} max={q.mes_fim} value={e.data || ''}
-                      onChange={(ev) => muda({ [x.ref]: { ...e, data: ev.target.value } })} />
-                  </label>
-                )}
+                <DecisaoNota q={q} dec={dec} tipo={tipo} x={x} escolhas={escolhas} />
               </td>
             </tr>
           )
@@ -913,7 +1004,7 @@ export default function ValidarSped() {
               (só nas notas que não mudaram). Eles aparecem marcados no quadro "Ajustar pela tela"; para desfazer, troque a escolha e aplique de novo.</Aviso>
           )}
           <QuadroApuracao a={res.apuracao} />
-          <IcmsDoMes e={res.sefaz?.icms_mes} efeitos={res.sefaz?.efeitos} periodo={res.sefaz?.periodo} />
+          <IcmsDoMes q={res.sefaz} efeitos={res.sefaz?.efeitos} lote={res.lote} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <AvaliacaoItens a={res.sefaz?.avaliacao} />
           <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
