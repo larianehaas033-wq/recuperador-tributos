@@ -179,11 +179,9 @@ def test_nota_de_entrada_do_fornecedor_nao_e_venda(base, com_ref):
     xml, rodar = base
     xml("dev", K_DEV, FORN, EMP, "2026-11-08", [dict(it(200, cfop="1202"), qtd=2), it(100, cfop="1202", cod="P2")], tp="0",
         ref=K_ENT if com_ref else "")
-    q, B, _ = rodar()
-    f = q["faltando"][0]
-    assert f["espelho"] and not f["auto"] and f["compra"]["numero"] == "500" and "não é venda" in f["motivo"] and nota(B, K_DEV) is None
     ref = sf.PREFIXO + K_DEV
-    q, B, r = rodar({ref: dict(acao="lancar")})                             # devolução: saída com débito
+    q, B, r = rodar()                                                       # a compra está no SPED: saída com débito, sozinho
+    assert q["pendentes"] == 0 and q["resolvidas"] == 1 and "nota 500" in q["invertidas" if q["invertidas"] else "lancadas"][0]["motivo"]
     assert nota(B, K_DEV)[0][1:3] == ["1", "1"] and nota(B, K_DEV)[1][10] == "5202" and e110(B)[0] == "121,00"
     assert r["depois"]["erros"] == 0 and all(t["bate"] for t in q["totais"])
     _, B, _ = rodar({ref: dict(acao="tirar"), sf.PREFIXO + K_ENT: dict(acao="tirar")})   # recusada: nenhuma das duas
@@ -196,8 +194,9 @@ def test_nota_de_entrada_do_fornecedor_lancada_como_entrada(base):
     extra = [f"|C100|0|1|F1|55|00|1|530|{K_DEV}|08112026|09112026|100,00|1|0|0|100,00|9|0|0|0|100,00|12,00|0|0|0|0|0|0|0|",
              "|C170|1|P1||1|UN|100,00|0|0|000|1949||100,00|12,00|12,00|0|0|0|0|||0|0|0||0|0|0|0|0||0|0|0|0|0||0|",
              "|C190|000|1949|12,00|100,00|100,00|12,00|0|0|0|0||"]
-    q, B, _ = rodar(linhas=montar(extra=extra))
+    q, B, _ = rodar(linhas=montar(extra=extra))                              # sem saber da compra: uma pergunta só
     assert [x["numero"] for x in q["invertidas"]] == ["530"] and e110(B)[:2] == ("85,00", "48,00")
+    assert q["pendentes"] == 1 and "foi lançada com crédito?" in q["invertidas"][0]["motivo"]
     q, B, r = rodar({sf.PREFIXO + K_DEV: dict(acao="virar_saida")}, linhas=montar(extra=extra))
     assert e110(B)[:2] == ("97,00", "36,00") and nota(B, K_DEV)[1][10] == "5949" and r["depois"]["erros"] == 0
     assert all(t["bate"] for t in q["totais"])
@@ -218,9 +217,12 @@ def test_credito_maior_que_o_da_nota(base):
     assert q["credito"] == [] and e110(B)[1] == "36,00" and [x["tipo"] for x in q["acertadas"]] == ["credito"]
     q, B, _ = rodar({sf.PREFIXO + K_ENT: dict(acao="manter")}, linhas=L)     # desfazer
     assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00"
-    L = [x.replace("|C170|1|", "|C170|7|") for x in L]                       # itens com outro número: só com confirmação
-    q, B, _ = rodar(linhas=L)
-    assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00"
+    outro = [x.replace("|C170|1|", "|C170|7|") for x in L]                   # itens renumerados: acha pelo valor
+    assert e110(rodar(linhas=outro)[1])[1] == "36,00"
+    outro = [x.replace("|200,00|0|0|000|1102|", "|190,00|0|0|000|1102|") for x in L]    # itens diferentes: só avisa
+    assert outro != L
+    q, B, _ = rodar(linhas=outro)
+    assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00" and q["pendentes"] == 0
 
 
 def _sem_credito(cst="090", cfop="1102"):
@@ -260,6 +262,66 @@ def test_bonificacao_lancada_leva_o_icms_destacado(base):
     itens = [(x[10], x[9], x[14]) for x in nota(B, K_COMPRA) if x[0] == "C170"]
     assert itens == [("1102", "000", "17,00"), ("1910", "000", "8,50"), ("1403", "060", "0")]
     assert e110(B)[1] == "61,50" and r["depois"]["erros"] == 0 and all(t["bate"] for t in q["totais"])
+
+
+def test_compra_desfeita_que_nao_foi_lancada_fica_fora(base):
+    """A nota cita a compra, deste mês e fora do SPED: as duas ficam fora, sem perguntar; dá para mudar."""
+    xml, rodar = base
+    xml("dev", K_DEV, FORN, EMP, "2026-11-08", [it(70, cfop="1202")], tp="0", ref=K_COMPRA)
+    q, B, _ = rodar()
+    assert nota(B, K_DEV) is None and [x["numero"] for x in q["fora"]] == ["530"] and q["pendentes"] == 0 and q["resolvidas"] == 1
+    t = next(t for t in q["totais"] if t["oper"] == "1")
+    assert t["explicada"] and [(c["motivo"], c["notas"], c["icms"]) for c in t["conta"]] == [("fora", 1, -8.4)]
+    _, B, _ = rodar({sf.PREFIXO + K_DEV: dict(acao="lancar")})
+    assert nota(B, K_DEV)[0][1] == "1"
+
+
+def test_compra_desfeita_do_mes_anterior(base):
+    """Sem o SPED de outubro: pergunta uma vez se a compra teve crédito. Com ele, decide sozinho."""
+    xml, rodar = base
+    k_out = chave(FORN, "55", 1, 480, 2).replace("422611", "422610", 1)
+    xml("dev", K_DEV, FORN, EMP, "2026-11-08", [it(100, cfop="1202")], tp="0")
+    q, B, _ = rodar()
+    assert q["pendentes"] == 1 and "10/2026" in q["faltando"][0]["motivo"] and nota(B, K_DEV) is None
+    with db.tx() as con:
+        emp = con.execute("SELECT id FROM empresas").fetchone()["id"]
+        con.execute("INSERT INTO arquivos_sped (empresa_id,tipo,nome,caminho,hash,finalidade,periodo_ini) VALUES "
+                    "(?,'EFD_ICMS_IPI','out','','out','original','2026-10-01')", (emp,))
+        a = con.execute("SELECT max(id) FROM arquivos_sped").fetchone()[0]
+        con.execute("INSERT INTO notas_fiscais (empresa_id,arquivo_id,origem,chave,modelo,numero,data,periodo,ind_oper,ind_emit,"
+                    "cnpj_part,vl_doc,vl_icms,cnpj_estab) VALUES (?,?,'SPED_ICMS',?,'55','480','2026-10-30','2026-10','0','1',?,100,12,?)",
+                    (emp, a, k_out, FORN, EMP))
+    q, B, _ = rodar()
+    assert nota(B, K_DEV)[0][1] == "1" and e110(B)[0] == "97,00" and q["pendentes"] == 0
+    assert q["efeitos"] == [dict(motivo="Devolução ao fornecedor lançada como saída", n=1, debito=12.0, credito=0.0)]
+
+
+def test_fornecedor_do_simples_pela_planilha(base):
+    """CSOSN sem permissão de crédito zera; com permissão e sem o valor na planilha, só avisa."""
+    _, rodar = base
+
+    class C:
+        uso = {}
+        nota_sem_part = staticmethod(lambda: "")
+        _escolhas_da_nota = staticmethod(lambda: [])
+        mudou = staticmethod(lambda *a: None)
+    for csosn, cred, avisos in (("0102", "12,00", 0), ("0101", "36,00", 1)):
+        rodar()
+        with db.tx() as con:
+            con.execute("UPDATE itens_nota SET cst_icms=?, vl_icms=0, vl_bc_icms=0 WHERE origem='XML' AND chave=? AND num_item='1'",
+                        (csosn, K_ENT))
+            emp = con.execute("SELECT id FROM empresas").fetchone()["id"]
+            S = sf.Sefaz(montar_campos(), con, emp, {})
+            L = montar_campos()
+            i = next(n for n, r in enumerate(L) if r[0] == "C100" and r[8] == K_ENT)
+            d = L[i:i + 3]
+            S.acertar(C, d, "500")
+            assert sf.fv(S._soma_c170(d)) == cred
+            assert len([x for x in S.itens(K_ENT) if S._incompleto(x)]) == avisos
+
+
+def montar_campos():
+    return [x.split("|")[1:-1] for x in montar()]
 
 
 def test_nome_do_fornecedor_pela_raiz_do_cnpj(base):

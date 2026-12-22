@@ -1,7 +1,7 @@
 """Triagem de compras que podem ser de uso e consumo (CFOP 1.556/2.556 e 1.407/2.407) na tela do Validar SPED.
 
-O mesmo produto pode ir para a prateleira ou para o uso da loja, e só o cliente sabe. O programa não troca nada
-sozinho: mostra uma lista curta de suspeitos, com o motivo, e a pessoa confirma item a item. Para a lista ser curta,
+O que já veio em uso e consumo com crédito de ICMS o programa acerta sozinho, com desfazer (ver automaticas). O resto, que
+veio como revenda, ele não troca: o mesmo produto pode ir para a prateleira ou para o uso da loja, e só o cliente sabe. Mostra uma lista curta de suspeitos, com o motivo, e a pessoa confirma item a item. Para a lista ser curta,
 o sinal principal é o FORNECEDOR:
   1. fornecedor marcado na tela como "de uso e consumo", ou que na prática é (pelo menos 3 itens em uso e consumo e
      metade ou mais do que o cliente comprou dele e não vendeu);
@@ -39,6 +39,9 @@ TIPICOS = (
     ("escritório", ("3215", "4802", "4810", "4820", "8305", "8443", "8472", "9608", "9609")),
     ("EPI", ("3926", "4015", "6116", "6210", "6506")),
 )
+
+
+ALIMENTO = tuple(f"{n:02d}" for n in range(2, 25))      # capítulos 02 a 24 da NCM: alimentos, bebidas e fumo
 
 
 # ------------------------------------------------------------------ memória
@@ -138,6 +141,20 @@ def _do_banco(con, emp, de: str, ate: str, ja: set) -> dict:
     return out
 
 
+def _vendidos_sefaz(con, emp, de: str, ate: str) -> set:
+    """Produtos das notas de venda da própria empresa importadas da SEFAZ (o código é o do cadastro dela): valem mesmo
+    quando o SPED enviado é a cópia corrigida, que já não traz os itens das vendas."""
+    if con is None or emp is None:
+        return set()
+    try:
+        return {x[0] for x in con.execute(
+            "SELECT DISTINCT i.cod_item FROM itens_nota i JOIN notas_fiscais n ON n.id=i.nota_id WHERE i.empresa_id=? AND "
+            "i.origem='XML' AND n.ind_emit='0' AND n.ind_oper='1' AND coalesce(n.cancelada,0)=0 AND i.periodo>=? AND "
+            "i.periodo<=? AND substr(i.cfop,2,1) IN ('1','4') AND substr(i.cfop,2) NOT IN ('151','152')", (emp, de, ate)) if x[0]}
+    except Exception:
+        return set()
+
+
 # ------------------------------------------------------------------ análise
 def _tipico(ncm: str) -> str:
     return next((nome for nome, pre in TIPICOS if ncm and ncm.startswith(pre)), "")
@@ -162,6 +179,34 @@ def chave_escolha(ref_nota: str, cod: str) -> str:
     return f"{ref_nota}#UC|{cod}"
 
 
+def _vendidos(L_in, mem: dict, con, emp, mes: str) -> set:
+    """Produtos vendidos no mês e nos anteriores: arquivo recebido, memória, SPED importados e notas da SEFAZ."""
+    de = _menos_meses(mes, MESES_HISTORICO)
+    hist = {m: v for m, v in mem["meses"].items() if de <= m <= mes}
+    hist.update(_do_banco(con, emp, de, mes, set(hist)))
+    return set(_retrato(L_in, L_in)["vendidos"]).union(*(v["vendidos"] for v in hist.values())) | _vendidos_sefaz(
+        con, emp, de, mes)
+
+
+def automaticas(L_in, escolhas: dict, con=None, empresa_id: int | None = None) -> None:
+    """Compra que já veio em uso e consumo (x556/x407) com crédito de ICMS: o programa decide sozinho e põe a decisão em
+    escolhas (auto=True), para a tela mostrar e desfazer ("manter"). Não vendido: fica sem o crédito. Vendido: é revenda
+    lançada em uso e consumo por engano, volta para o CFOP de compra com o crédito da nota. Sem saber o que foi vendido,
+    não decide: a lista da tela continua pedindo a confirmação."""
+    from .correcao_validacao import ref_nota
+    if not L_in or L_in[0][0] != "0000" or not mes_do_arquivo(L_in):
+        return
+    itens = [(c, r) for c, r in _itens(L_in, "0") if g(r, 11)[1:] in USO and num(g(r, 15)) > 0]
+    vendidos = _vendidos(L_in, carregar(g(L_in[0], 7)), con, empresa_id, mes_do_arquivo(L_in)) if itens else set()
+    if not vendidos:
+        return
+    part = _participantes(L_in)
+    for c, r in itens:
+        k, doc = chave_escolha(ref_nota(c), g(r, 3)), part.get(g(c, 4), ("", ""))[0]
+        if doc and (k not in escolhas or escolhas[k].get("auto")):
+            escolhas[k] = dict(acao="revenda" if g(r, 3) in vendidos else "uso_consumo", doc=doc, auto=True)
+
+
 def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = None) -> dict | None:
     """Atualiza a memória com o mês e as decisões e devolve o quadro da tela."""
     from .correcao_validacao import ref_nota
@@ -181,7 +226,8 @@ def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = Non
             else:
                 mem["fornecedores"][doc] = dict(acao="uso" if e.get("acao") == "fornecedor_uso" else "nao",
                                                 nome=nomes.get(doc, ""))
-    atuais = {f"{e.get('doc')}|{k.split('#UC|', 1)[1]}": e["acao"] for k, e in escolhas.items() if "#UC|" in k}
+    atuais = {f"{e.get('doc')}|{k.split('#UC|', 1)[1]}": e["acao"] for k, e in escolhas.items()
+              if "#UC|" in k and not e.get("auto") and e.get("acao") != "manter"}
     mem["decisoes"] = {k: v for k, v in mem["decisoes"].items() if v.get("mes") != mes or k in atuais}
     for k, acao in atuais.items():
         if mem["decisoes"].get(k, {}).get("mes", "") <= mes:       # refazer um mês antigo não apaga decisão mais nova
@@ -196,7 +242,7 @@ def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = Non
     de = _menos_meses(mes, MESES_HISTORICO)
     hist = {m: v for m, v in mem["meses"].items() if de <= m <= mes}
     hist.update(_do_banco(con, empresa_id, de, mes, set(hist)))
-    vendidos = set().union(*(v["vendidos"] for v in hist.values()))
+    vendidos = set().union(*(v["vendidos"] for v in hist.values())) | _vendidos_sefaz(con, empresa_id, de, mes)
     uso_f, rev_f, uso_p, rev_p = (defaultdict(set) for _ in range(4))
     for m, v in hist.items():
         for tipo, por_f, por_p in (("uso", uso_f, uso_p), ("revenda", rev_f, rev_p)):
@@ -222,6 +268,8 @@ def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = Non
             " Sem venda nos meses que o programa tem." if vendidos else "")
         if forn == "uso":
             return 4, "Fornecedor marcado por você como de uso e consumo." + extra
+        if ncm.startswith(ALIMENTO):               # comida, bebida e fumo são mercadoria: só com o fornecedor marcado
+            return 0, ""
         u, r = uso_p[cod] - {(mes, doc, nota)}, rev_p[cod] - {(mes, doc, nota)}
         if u and len(u) >= len(r):
             return 3, f"O mesmo produto já foi lançado como uso e consumo em {len(u)} nota(s)." + extra
@@ -247,8 +295,13 @@ def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = Non
         e = escolhas.get(ref) or {}
         antes = (e.get("antes") or {}).get(g(r, 2))
         cst, aliq, icms = g(r, 10), num(g(r, 14)), num(g(r, 15))
-        if e.get("acao") in ("uso_consumo", "revenda") and e.get("doc") == doc:
+        if e.get("acao") in ("uso_consumo", "revenda", "manter") and e.get("doc") == doc:
             tipo, forca, motivo = "decidido", 0, ""
+            if e.get("auto"):
+                motivo = ("Estava em uso e consumo, mas aparece em vendas: passou para revenda, com o crédito da nota."
+                          if e["acao"] == "revenda" else "Uso e consumo não dá crédito de ICMS (RICMS/SC, art. 82, I): o "
+                          "programa tirou." + (" É alimento ou bebida sem venda: se for para revenda ou ingrediente, mude aqui."
+                                               if ncm.startswith(ALIMENTO) else ""))
             if e["acao"] == "uso_consumo" and antes:
                 cst, aliq, icms = antes[1], num(antes[3]), num(antes[4])
         elif suf in USO:
@@ -268,7 +321,7 @@ def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = Non
         dif, dif_tipo = _diferenca(uf, cfop, cst, aliq, valor, ncm, desc)
         k = (tipo, doc, cod, e.get("acao", "") if tipo == "decidido" else "")
         x = grupos.setdefault(k, dict(tipo=tipo, doc=doc, fornecedor=nome, cod=cod, descricao=desc, ncm=ncm, forca=forca,
-                                      motivo=motivo, acao=k[3], refs=[], notas=[], cfop=[], valor=0.0, icms=0.0,
+                                      motivo=motivo, acao=k[3], refs=[], notas=[], cfop=[], valor=0.0, icms=0.0, auto=bool(e.get("auto")),
                                       diferenca=0.0, diferenca_tipo=dif_tipo, vendido=cod in vendidos))
         for lista, v in (("refs", ref), ("notas", g(c, 8)), ("cfop", cfop)):
             if v not in x[lista]:
@@ -284,6 +337,10 @@ def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = Non
     return dict(
         suspeitos=susp[:LIMITE_LISTA], escondidos=max(0, len(susp) - LIMITE_LISTA),
         credito=[x for x in todos if x["tipo"] == "credito"], decididos=[x for x in todos if x["tipo"] == "decidido"],
+        automaticos=dict(uso=sum(len(x["refs"]) for x in conf if x["auto"]),
+                         credito=round(sum(x["icms"] for x in conf if x["auto"]), 2),
+                         revenda=sum(len(x["refs"]) for x in todos if x["auto"] and x["acao"] == "revenda"),
+                         credito_revenda=round(sum(x["icms"] for x in todos if x["auto"] and x["acao"] == "revenda"), 2)),
         fora_vendidos=len(fora_vendidos), tem_vendas=bool(vendidos), meses=len(hist),
         fornecedores=sorted((dict(doc=d, nome=nomes.get(d) or nome_f.get(d) or d, acao=marcados.get(d, ""))
                              for d in (compram | set(marcados)) - {""}), key=lambda x: x["nome"]),
@@ -298,5 +355,5 @@ def conferir(ref: str, e: dict) -> str | None:
     if ref.startswith("UCF#"):
         ok = acao in ("fornecedor_uso", "fornecedor_nao", "fornecedor_limpar") and re.fullmatch(r"[0-9A-Z]{11,14}", ref[4:])
     else:
-        ok = acao in ("uso_consumo", "revenda") and e.get("doc") and len(ref.split("#")[0].split("|")) == 6
+        ok = acao in ("uso_consumo", "revenda", "manter") and e.get("doc") and len(ref.split("#")[0].split("|")) == 6
     return None if ok else "Uso e consumo: escolha desconhecida."

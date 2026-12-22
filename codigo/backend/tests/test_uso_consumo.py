@@ -40,7 +40,7 @@ def arquivo(itens, cfops=("1556", "1556", "1556", "1102", "1102"), extra=()):
 
 
 def rodar(tmp_path, L, escolhas=None):
-    escolhas = escolhas or {}
+    escolhas = {} if escolhas is None else escolhas
     r = validar_e_corrigir(gravar(tmp_path, L), tmp_path / "c.txt", None, None, escolhas)
     return r, campos(ler(tmp_path / "c.txt")[0]), uc.analisar(*r["linhas"], escolhas)
 
@@ -147,3 +147,46 @@ def test_ajuste_tirado_na_tela_nao_volta(tmp_path, monkeypatch):
     o = main._validar_sped(lote, "efd.txt", True, {}, nada, da_tela=True)    # tirado na tela: não volta
     assert not o["escolhas"] and not o["uso_consumo"]["decididos"]
     assert main._validar_sped(lote, "efd.txt", True, {}, nada)["escolhas_lembradas"] == 0
+
+
+def _venda(itens):
+    k, n = chave("74111222000118", "65", 1, 9, 5), len(itens)
+    icms = f"{n * 1.7:.2f}".replace(".", ",")
+    return [f"|C100|1|0||65|00|1|9|{k}|10112026|10112026|{n}0,00|0|0|0|{n}0,00|9|0|0|0|{n}0,00|{icms}|0|0|0|0|0|0|0|"] + [
+        f"|C170|{j}|{c}||1|UN|10,00|0|0|000|5102||10,00|17,00|1,70|0|0|0|0|||0|0|0||0|0|0|0|0||0|0|0|0|0||0|"
+        for j, c in enumerate(itens, 1)] + [f"|C190|000|5102|17,00|{n}0,00|{n}0,00|{icms}|0|0|0|0||"]
+
+
+def test_uso_com_credito_e_resolvido_sozinho(tmp_path):
+    """Sabendo o que foi vendido: o que não vendeu fica sem crédito; o vendido volta para revenda; os dois desfazem."""
+    L, e = arquivo(["E1", "E2", "E3", "E4"], extra=_venda(["P1", "E3"])), {}
+    r, B, q = rodar(tmp_path, L, e)
+    it = {x[2]: (x[10], x[9], x[14]) for x in B if x[0] == "C170" and x[2].startswith("E")}
+    assert it["E1"] == it["E2"] == ("1556", "090", "0") and it["E3"] == ("1102", "000", "1,20") and it["E4"][0] == "1102"
+    assert q["automaticos"] == dict(uso=2, credito=2.4, revenda=1, credito_revenda=1.2) and q["credito"] == []
+    assert credito(B) == "38,40" and r["depois"]["erros"] == 0 and r["comparacao"]["erros_novos"] == 0
+    assert not uc.carregar(campos(L[:1])[0][6])["decisoes"]                  # decisão do programa não vira hábito
+    # na cópia corrigida, a resposta da pessoa vence e devolve o crédito
+    copia = ["|" + "|".join(x) + "|" for x in B]
+    volta = {k: dict(v, acao="manter", auto=False) for k, v in e.items() if k.endswith("|E1")}
+    assert conferir_escolhas(volta) is None
+    r, B, _ = rodar(tmp_path, copia, volta)
+    assert next(x for x in B if x[0] == "C170" and x[2] == "E1")[9:15] == ["000", "1556", "", "10,00", "12,00", "1,20"]
+    r, B, _ = rodar(tmp_path, L, {k: dict(v, auto=False) for k, v in volta.items()})
+    assert next(x for x in B if x[0] == "C170" and x[2] == "E1")[14] == "1,20"
+
+
+def test_credito_de_compra_com_st_so_sai_com_o_sim(tmp_path):
+    L = [ln.replace("|0|0|000|1403|", "|0|0|010|1403|") for ln in arquivo(["E1", "E2"], ("1403", "1102"))]
+    r, B, _ = rodar(tmp_path, L)
+    antes = credito(B)
+    assert (r["st_credito"]["itens"], r["st_credito"]["icms"], r["st_credito"]["acao"]) == (1, 1.2, "")
+    assert conferir_escolhas({"STC#": {"acao": "x"}}) and conferir_escolhas({"STC#": {"acao": "tirar"}}) is None
+    r, B, _ = rodar(tmp_path, L, {"STC#": {"acao": "tirar"}})
+    x = next(x for x in B if x[0] == "C170" and x[2] == "E1")
+    assert (x[9], x[12], x[14]) == ("060", "0", "0") and r["depois"]["erros"] == 0
+    assert round(uc.num(antes) - uc.num(credito(B)), 2) == 1.2
+    r, B, _ = rodar(tmp_path, L)                                             # vale para as próximas validações
+    assert r["st_credito"]["acao"] == "tirar" and credito(B) != antes
+    r, B, _ = rodar(tmp_path, L, {"STC#": {"acao": "manter"}})
+    assert credito(B) == antes

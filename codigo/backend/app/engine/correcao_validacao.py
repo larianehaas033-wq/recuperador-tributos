@@ -191,7 +191,7 @@ def escolhas_lembradas(L, escolhas: dict) -> tuple[dict, int]:
         if dt != ass[0] or vl is None or abs(vl - ass[1]) > max(0.05, 0.01 * abs(ass[1])):
             continue
         out[k] = {x: v for x, v in e.items() if x != "_nota"}
-        n += 1
+        n += not e.get("auto")                 # o que o programa decidiu sozinho não é ajuste da pessoa
     return out, n
 
 
@@ -305,6 +305,9 @@ def _valor(v) -> float | None:
 ACOES_TELA = {"desfazer", "cod_rec", "chave", "cancelada", "inutilizada", "cst_sem_reducao", "base_reduzida", "manter_cfop", "resolvido"}
 
 
+ST_CREDITO = "STC#"                       # decisão da tela sobre o crédito das compras com ST; vale para os próximos meses
+
+
 def conferir_escolhas(escolhas: dict) -> str | None:
     """Confere as escolhas da tela antes de rodar: devolve a mensagem do primeiro problema (None = tudo certo)."""
     for ref, e in escolhas.items():
@@ -314,6 +317,10 @@ def conferir_escolhas(escolhas: dict) -> str | None:
             prob = conferir(ref, e)
             if prob:
                 return prob
+            continue
+        if ref == ST_CREDITO:
+            if acao not in ("tirar", "manter"):
+                return "Crédito de ICMS com ST: escolha desconhecida."
             continue
         if ref.startswith("UCF#") or "#UC|" in ref:
             from .uso_consumo import conferir
@@ -391,11 +398,13 @@ class Corretor:
         self.L = L
         self.sefaz = sefaz                       # notas da SEFAZ do mesmo mês (ver sefaz_sped.py)
         self.con, self.emp = con, empresa_id
-        self.escolhas = escolhas or {}          # correções escolhidas na tela, por nota (ver ref_nota)
+        self.escolhas = {} if escolhas is None else escolhas    # correções escolhidas na tela, por nota (ver ref_nota)
         self.uso = defaultdict(list)             # uso e consumo decidido na tela: nota -> [(produto, escolha)]
         for k, e in self.escolhas.items():
             if "#UC|" in k:
                 self.uso[_sem_part(k.split("#", 1)[0])].append((k.split("#UC|", 1)[1], e))
+        self.st_acao = ""                        # "tirar" = compra com ST retido fica sem crédito (ver _credito_st)
+        self.st_itens: dict = {}
         self.aplicadas: set[str] = set()
         self.conferidos: list[dict] = []
         self.automaticos: list[dict] = []        # correções que o programa aplicou pela regra (a tela permite desfazer)
@@ -982,6 +991,7 @@ class Corretor:
         self._escolhas_red(d, oper, emit, nd)
         self._itens(d, oper, nd)
         self._uso_consumo(d, oper, emit, nd)
+        self._credito_st(d, oper, emit, nd)
         self._cfop_uf(d, oper, nd)
         return self._filhos_do_modelo(self._resumo(d, nd), nd)
 
@@ -1077,6 +1087,8 @@ class Corretor:
                     continue
                 cfop, cst = g(r, 11), g(r, 10).zfill(3)
                 suf, n = cfop[1:], g(r, 2)
+                if e.get("auto") and suf not in USO:
+                    continue                               # o programa só decide o que já veio em uso e consumo
                 valores = [cfop, g(r, 10), g(r, 13), g(r, 14), g(r, 15)]
                 if e.get("acao") == "uso_consumo" and (suf in REVENDA or suf in USO and num(g(r, 15)) > 0):
                     st_retido = cst[1:] in ("10", "30", "60", "70")
@@ -1084,11 +1096,16 @@ class Corretor:
                         cst = cst[0] + ("60" if st_retido and num(g(r, 18)) <= 0 else "90")
                     novos = [cfop[0] + ("407" if suf in COM_ST else "556"), cst, "0", "0", "0"]
                     e.setdefault("antes", {})[n] = valores
+                elif e.get("acao") == "manter" and suf in USO and (e.get("antes") or {}).get(n):
+                    novos = list(e["antes"][n])            # desfeito na tela: volta ao que estava no arquivo
+                    if novos == valores:
+                        continue
                 elif e.get("acao") == "revenda" and suf in USO:
                     antes = (e.get("antes") or {}).get(n)
                     novos = list(antes or valores)
                     if novos[0][1:] in USO:
-                        novos[0] = novos[0][0] + ("403" if novos[0][1:] == "407" else "102")
+                        st = novos[0][1:] == "407" or novos[1][-2:] in ("10", "30", "60", "70")
+                        novos[0] = novos[0][0] + ("403" if st else "102")
                 else:
                     continue
                 for campo, v in zip((11, 10, 13, 14, 15), novos):
@@ -1096,8 +1113,29 @@ class Corretor:
                 self.mudou("USO_CONSUMO", r, f"item {n} ({cod})",
                            "CFOP {} CST {} BC {} {}% ICMS {}".format(*valores),
                            "CFOP {} CST {} BC {} {}% ICMS {}".format(*novos) + (
-                               " (uso e consumo, confirmado na tela)" if e["acao"] == "uso_consumo"
-                               else " (revenda, escolhido na tela)"), nd)
+                               " (uso e consumo não dá crédito)" if e.get("auto") and e["acao"] == "uso_consumo"
+                               else " (aparece em vendas: revenda)" if e.get("auto")
+                               else " (uso e consumo, confirmado na tela)" if e["acao"] == "uso_consumo"
+                               else " (desfeito na tela)" if e["acao"] == "manter" else " (revenda, escolhido na tela)"), nd)
+
+    def _credito_st(self, d, oper, emit, nd):
+        """Compra com o ICMS já retido por ST (CST x10, x30, x60, x70) que está com crédito do ICMS próprio do fornecedor.
+        RICMS/SC-01, art. 34, II: não dá crédito, porque a revenda sai sem débito. Muda bastante o imposto do mês, então o
+        programa só tira depois de um "sim" na tela, que vale para todas as notas e para os próximos meses."""
+        if oper != "0" or emit != "1":
+            return
+        for r in d:
+            if r[0] != "C170" or g(r, 10)[-2:] not in ("10", "30", "60", "70") or num(g(r, 15)) <= 0:
+                continue
+            self.st_itens[self.nota_sem_part(), g(d[0], 4), g(r, 2)] = (nd, num(g(r, 15)))
+            if self.st_acao != "tirar":
+                continue
+            antes = f"CST {g(r, 10)} BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
+            _s(r, 10, (g(r, 10)[:1] or "0") + ("60" if num(g(r, 18)) <= 0 else "90"))
+            for n in (13, 14, 15):
+                _s(r, n, "0")
+            self.mudou("ST_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
+                       f"CST {g(r, 10)} sem crédito (ICMS retido por ST; confirmado na tela)", nd)
 
     def _cfop_uf(self, d, oper, nd):
         """CFOP trocado de UF: 5.xxx/1.xxx com participante de outra UF, ou 6.xxx/2.xxx com participante da mesma UF.
@@ -1762,6 +1800,17 @@ class Corretor:
         self.L[:] = novo
 
 
+def _st_lembrado(cnpj: str, escolhas: dict) -> str:
+    """A decisão da empresa sobre o crédito das compras com ST: a da tela, ou a guardada de uma validação anterior."""
+    from .uso_consumo import carregar, gravar
+    mem = carregar(cnpj)
+    acao = (escolhas.get(ST_CREDITO) or {}).get("acao")
+    if acao and acao != mem.get("st_credito"):
+        mem["st_credito"] = acao
+        gravar(cnpj, mem)
+    return acao or mem.get("st_credito") or ""
+
+
 def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None = None,
                        escolhas: dict | None = None, com_sefaz: bool = False) -> dict:
     """Valida, corrige o que tem correção pela regra, grava o arquivo corrigido e valida de novo. com_sefaz: cruza também
@@ -1772,11 +1821,15 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     antes = Validador([list(r) for r in L], brutas).executar()
     apur0 = resumo_apuracao(L)
     L0 = [list(r) for r in L]                  # o Corretor muda L no lugar
+    escolhas = {} if escolhas is None else escolhas
+    from .uso_consumo import automaticas
+    automaticas(L0, escolhas, con, empresa_id)
     sefaz = None
     if com_sefaz:
         from . import sefaz_sped
         sefaz = sefaz_sped.abrir(L, con, empresa_id, escolhas)
     c = Corretor(L, con, empresa_id, escolhas, sefaz)
+    c.st_acao = _st_lembrado(g(L[0], 7) if L else "", escolhas)
     for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
         n = len(c.log)
         c.executar()
@@ -1813,6 +1866,8 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
             pend.append(p)
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 apuracao=dict(antes=apur0, depois=resumo_apuracao(c.L)),
+                st_credito=dict(ref=ST_CREDITO, acao=c.st_acao, itens=len(c.st_itens), notas=len({k[:2] for k in c.st_itens}),
+                                icms=round(sum(v for _, v in c.st_itens.values()), 2)),
                 automaticos=c.automaticos, sefaz=sefaz.quadro(c.L) if sefaz else None, sefaz_notas=sefaz,
                 comparacao=comparar(antes, depois), linhas=(L0, c.L))
 
@@ -1926,7 +1981,7 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
         aba(w, ["Situação", "Fornecedor", "Produto", "Notas", "CFOP", "Valor", "ICMS da nota", "Diferença estimada",
                 "Motivo"], [30, 34, 42, 18, 10, 13, 13, 16, 80])
         rot = {"suspeito": "Suspeito: confirmar", "credito": "Uso e consumo com crédito",
-               "uso_consumo": "Confirmado: uso e consumo", "revenda": "Decidido: revenda"}
+               "uso_consumo": "Confirmado: uso e consumo", "revenda": "Decidido: revenda", "manter": "Mantido como estava"}
         for x in uc["credito"] + uc["suspeitos"] + uc["decididos"]:
             w.append([rot[x["acao"] or x["tipo"]], x["fornecedor"], f"{x['cod']} · {x['descricao']}", ", ".join(x["notas"]),
                       ", ".join(x["cfop"]), x["valor"], x["icms"], x["diferenca"], x["motivo"]])
@@ -1947,7 +2002,7 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
                 conferidos=r.get("conferidos", [])[:300], apuracao=r.get("apuracao"),
                 automaticos=r.get("automaticos", [])[:300], uso_consumo=r.get("uso_consumo"),
-                sefaz=r.get("sefaz"),
+                sefaz=r.get("sefaz"), st_credito=r.get("st_credito"),
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

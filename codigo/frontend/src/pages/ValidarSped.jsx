@@ -234,7 +234,7 @@ function Informacoes({ conferidos = [] }) {
 
 function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], escolhas, setEscolhas, aplicar, rodando }) {
   const [aberta, setAberta] = useState(null)
-  const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#') && !k.startsWith('SEFAZ#'))
+  const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#') && !k.startsWith('SEFAZ#') && !k.startsWith('STC#'))
   const itens = pendentes.filter((p) => (p.ref && p.acoes) || p.ref_nota)
   if (!itens.length && !automaticos.length && !minhas.length) return null
   const muda = (ref, e) => setEscolhas((x) => {
@@ -378,7 +378,7 @@ function UsoConsumo({ q, escolhas, setEscolhas, aplicar, rodando }) {
   if (!q) return null
   const decidir = (linhas, acao) => setEscolhas((x) => {
     const y = { ...x }
-    linhas.forEach((l) => l.refs.forEach((ref) => { if (acao) y[ref] = { ...y[ref], acao, doc: l.doc }; else delete y[ref] }))
+    linhas.forEach((l) => l.refs.forEach((ref) => { if (acao) y[ref] = { ...y[ref], acao, doc: l.doc, auto: false }; else delete y[ref] }))
     return y
   })
   const marcar = (doc, acao) => setEscolhas((x) => {
@@ -404,9 +404,10 @@ function UsoConsumo({ q, escolhas, setEscolhas, aplicar, rodando }) {
           {l.diferenca > 0 && <div className="text-warn">{l.diferenca_tipo === 'DIFAL' ? 'Compra de outro estado: DIFAL estimado' : 'Comprado a 12%, que não vale para uso e consumo: diferença estimada'} em {br(l.diferenca)}.</div>}</td>
         <td className="py-1.5 pr-3">
           <select className="input text-xs" value={acao} onChange={(ev) => decidir([l], ev.target.value)}>
-            <option value="">{l.tipo === 'decidido' ? 'Desfazer a decisão' : 'Ainda não sei'}</option>
+            {!l.auto && <option value="">{l.tipo === 'decidido' ? 'Desfazer a decisão' : 'Ainda não sei'}</option>}
             <option value="uso_consumo">{l.tipo === 'credito' ? 'É uso e consumo: tirar o crédito' : 'É uso e consumo'}</option>
             <option value="revenda">É revenda</option>
+            {(l.auto || acao === 'manter') && <option value="manter">Desfazer: deixar como estava, com o crédito</option>}
           </select>
           {l.tipo === 'suspeito' && !escolhas[`UCF#${l.doc}`] && (
             <button className="mt-1 text-left text-xs font-semibold text-navy underline" onClick={() => marcar(l.doc, 'fornecedor_nao')}>Não sugerir mais deste fornecedor</button>
@@ -432,6 +433,14 @@ function UsoConsumo({ q, escolhas, setEscolhas, aplicar, rodando }) {
         "É revenda" tira o produto da lista também nos próximos meses.
         {!q.tem_vendas && <span className="text-warn"> O arquivo não traz os itens das vendas, então o programa não sabe o que foi vendido e só sugere embalagem, limpeza, escritório e EPI.</span>}
       </div>
+      {(q.automaticos.uso > 0 || q.automaticos.revenda > 0) && (
+        <div className="mb-3 rounded-lg bg-navy-50 px-3 py-2 text-xs">
+          <div className="font-semibold text-navy">O programa acertou sozinho o que já veio em uso e consumo com crédito de ICMS</div>
+          {q.automaticos.uso > 0 && <div className="text-muted">{q.automaticos.uso} item(ns) sem venda: crédito tirado, <span className="num">{br(q.automaticos.credito)}</span> (RICMS/SC, art. 82, I).</div>}
+          {q.automaticos.revenda > 0 && <div className="text-muted">{q.automaticos.revenda} item(ns) que aparecem em vendas: passaram para revenda e mantiveram o crédito, <span className="num">{br(q.automaticos.credito_revenda)}</span>.</div>}
+          <button className="font-semibold text-navy underline" onClick={() => setVerDecididos(!verDecididos)}>{verDecididos ? 'Esconder' : 'Ver ou desfazer'}</button>
+        </div>
+      )}
       {q.suspeitos.length > 0 ? tabela(q.suspeitos) : <div className="text-xs text-muted">Nenhum suspeito neste mês. Se conhece um fornecedor de uso e consumo, marque abaixo.</div>}
       {q.escondidos > 0 && <div className="mt-1 text-xs text-muted">Mais {q.escondidos} com sinal mais fraco aparecem depois que você decidir estes.</div>}
       {q.credito.length > 0 && (
@@ -500,7 +509,9 @@ function Produtos({ itens }) {
 }
 
 function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
-  const [abertos, setAbertos] = useState({ faltando: true, invertidas: true, mes_anterior: true })
+  const [abertos, setAbertos] = useState({ faltando: true, invertidas: true, mes_anterior: true, canceladas: true, proprias: true })
+  const [resolvidas, setResolvidas] = useState(false)
+  const [copiado, setCopiado] = useState(false)
   if (!q) return null
   if (q.sem_notas) {
     return <Aviso>Para o programa conferir este SPED com a SEFAZ, importe as planilhas do DF-e ou os XMLs de {q.periodo} em Importar arquivos e valide de novo.</Aviso>
@@ -511,10 +522,16 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
     return y
   })
   const opcoes = (tipo, x) => {
-    if (tipo === 'fora' && escolhas[x.ref]?.acao !== 'nao_lancar') return [['tirar', 'Deixar fora do SPED'], ['', 'Rever: voltar para a lista']]
-    if (tipo === 'invertidas') return [['', 'Ainda não sei'], ['virar_saida', 'Foi devolvida ou trocada: passar para saída (débito)'], ['recusada', x.compra?.vl != null ? `Foi recusada: tirar esta e a nota ${x.compra.numero}` : 'Foi recusada: tirar do SPED']]
-    if (x.espelho) {
-      return [['', 'Ainda não sei'], ['lancar', 'Foi devolvida ou trocada: lançar como saída (débito)'], ['nao_lancar', 'Deixar fora do SPED'],
+    if (tipo === 'fora') return x.sozinha
+      ? [['', 'Deixar fora, como o programa decidiu'], ['lancar', x.espelho ? 'Lançar como saída (débito)' : 'Lançar neste mês']]
+      : [[x.acao, 'Deixar fora do SPED'], ['', 'Rever: voltar para a lista']]
+    if (tipo === 'invertidas') {
+      const recusada = x.compra?.vl != null ? [['recusada', `Foi recusada: tirar esta e a nota ${x.compra.numero}`]] : []
+      if (x.sozinha) return [['', 'Passou para saída (decidido pelo programa)'], ['manter', 'Desfazer: deixar como entrada'], ...recusada]
+      return [['', 'Ainda não sei'], ['virar_saida', 'Sim, a compra teve crédito: passar para saída (débito)'], ...(recusada.length ? recusada : [['tirar', 'Não foi lançada: tirar esta do SPED']]), ['manter', 'Deixar como entrada']]
+    }
+    if (x.espelho && tipo !== 'lancadas') {
+      return [['', 'Ainda não sei'], ['lancar', 'Sim, a compra teve crédito: lançar como saída (débito)'], ['nao_lancar', 'Não foi lançada: deixar fora'],
         ...(x.compra?.vl != null ? [['recusada', `Foi recusada: tirar também a nota ${x.compra.numero}`]] : [])]
     }
     if (tipo === 'lancadas') return [['', 'Manter'], ['nao_lancar', 'Desfazer: tirar do SPED'], ['mes_seguinte', `É de ${q.proximo}: tirar deste SPED`]]
@@ -567,7 +584,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
               <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{x.icms != null ? br(x.icms) : ''}</td>
               <td className="max-w-[420px] py-1.5 pr-3 text-muted">
                 {x.motivo}
-                {tipo === 'acertadas' && (x.tipo === 'cancelada' ? 'Cancelada na SEFAZ: ficou como cancelada no SPED, sem valores.' : `Estava com ${x.antes}. Ficou com ${x.depois}, como na nota autorizada.`)}
+                {tipo === 'acertadas' && (x.tipo === 'cancelada' ? 'Cancelada na SEFAZ: ficou como cancelada no SPED, sem valores.' : x.tipo === 'tirada' ? 'O fornecedor cancelou a nota na SEFAZ: saiu do SPED, sem crédito.' : `Estava com ${x.antes}. Ficou com ${x.depois}, como na nota autorizada.`)}
                 {(tipo === 'credito' || tipo === 'proprias' || tipo === 'menor') && ` ICMS na SEFAZ: ${br(x.icms_sefaz)}. Diferença no SPED: ${br(x.dif_icms)}${tipo === 'proprias' ? `; no valor: ${br(x.dif_vl)}` : ''}.`}
                 {x.erro && <div className="mt-0.5 font-semibold text-bad">Não foi lançada: {x.erro.motivo}</div>}
                 {x.erro?.falta_part && cadastro(x)}
@@ -589,64 +606,135 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
       </table>
     </TabelaRolavel>
   )
-  const grupos = [
-    ['faltando', 'Falta decidir: na SEFAZ e fora do SPED', 'Confirme nota a nota. Entrada só vai neste mês se a mercadoria chegou nele.'],
-    ['invertidas', 'Nota de entrada do fornecedor lançada como entrada', 'O fornecedor emitiu para desfazer uma venda. Como entrada, ela dá crédito em dobro.'],
-    ['mes_anterior', 'Emitidas no mês anterior, prováveis entradas deste mês', ''],
-    ['canceladas', 'Situação de cancelamento diferente da SEFAZ', ''],
-    ['credito', `Crédito de ICMS maior que o da nota (${br(q.credito_dif)})`, 'A mesma nota está nos dois lados, com crédito a mais no SPED.'],
-    ['proprias', 'Notas próprias ainda diferentes da SEFAZ', 'O programa não mexeu: os itens foram corrigidos na tela, a correção foi desfeita ou a nota não permite.'],
-    ['sem_sefaz', 'No SPED e fora das planilhas da SEFAZ', ''],
-    ['menor', `Crédito de ICMS menor que o destacado (${br(q.credito_menor.icms)})`, 'O programa iguala o crédito ao destacado. Estas ficaram de fora, com o motivo.'],
-    ['mes_seguinte', `Prováveis notas de ${q.proximo}`, 'Não precisa procurar agora: o programa confere sozinho quando o SPED desse mês for importado ou validado.'],
-    ['outro_mes', 'Já lançadas em outro mês', ''],
-    ['fora', 'Ficam fora por decisão sua', ''],
-    ['lancadas', 'Lançadas pelo programa neste SPED', ''],
-    ['acertadas', 'Igualadas à nota autorizada pelo programa', ''],
-  ].filter(([k]) => q[k].length)
+  const depende = (x) => !x.acao && !x.sozinha
+  const nDecidir = [
+    ['faltando', 'Na SEFAZ e fora do SPED', 'Entrada só vai neste mês se a mercadoria chegou nele.', q.faltando],
+    ['mes_anterior', 'Emitidas no mês anterior, prováveis entradas deste mês', '', q.mes_anterior],
+    ['invertidas', 'Nota do fornecedor que desfaz uma venda, lançada como entrada', '', q.invertidas.filter(depende)],
+    ['canceladas', 'Situação de cancelamento diferente da SEFAZ', '', q.canceladas.filter(depende)],
+    ['proprias', 'Notas próprias ainda diferentes da SEFAZ', 'O programa não mexeu: os itens foram corrigidos na tela ou a nota não permite.', q.proprias.filter(depende)],
+  ].filter((k) => k[3].length)
+  const nResolvidas = [
+    ['acertadas', 'Igualadas à nota autorizada', '', q.acertadas],
+    ['invertidas_ok', 'Notas do fornecedor que desfazem uma compra', '', q.invertidas.filter((x) => !depende(x))],
+    ['lancadas', 'Lançadas neste SPED', '', q.lancadas],
+    ['fora', 'Ficam fora do SPED', '', q.fora],
+    ['mes_seguinte', `Prováveis notas de ${q.proximo}`, 'Não precisa procurar agora: o programa confere sozinho quando o SPED desse mês for importado ou validado.', q.mes_seguinte],
+    ['outro_mes', 'Já lançadas em outro mês', '', q.outro_mes],
+    ['menor', 'Crédito de ICMS menor que o destacado', 'O programa iguala o crédito ao destacado. Estas ficaram de fora, com o motivo.', q.menor],
+    ['canceladas_ok', 'Cancelamento, já decididas', '', q.canceladas.filter((x) => !depende(x))],
+    ['proprias_ok', 'Notas próprias mantidas como no SPED', '', q.proprias.filter((x) => !depende(x))],
+    ['sem_sefaz', 'No SPED e fora das planilhas da SEFAZ', '', q.sem_sefaz],
+  ].filter((k) => k[3].length)
+  const grupo = ([k, titulo, ajuda, lista]) => {
+    const tipo = k.replace('_ok', ''), total = k === tipo && !['invertidas', 'canceladas', 'proprias'].includes(k) ? q.contagem[k] : lista.length
+    return (
+      <div key={k}>
+        <button className="text-left text-sm font-semibold text-navy" onClick={() => setAbertos({ ...abertos, [k]: !abertos[k] })}>
+          {abertos[k] ? '▾' : '▸'} {titulo} ({total})</button>
+        {abertos[k] && <div className="mt-1">
+          {ajuda && <div className="mb-1 text-xs text-muted">{ajuda}</div>}
+          {tabela(tipo, lista)}
+          {total > lista.length && <div className="mt-1 text-xs text-muted">Mostrando {lista.length}; a lista continua depois que estas forem resolvidas.</div>}
+        </div>}
+      </div>
+    )
+  }
+  const doCliente = [...q.faltando, ...q.mes_anterior].filter((x) => x.oper === '0' && x.emit === '1' && !x.espelho && !x.acao)
+  const mensagem = `Olá! Estamos fechando o ICMS de ${q.periodo} e ${doCliente.length === 1 ? 'esta nota de compra não está lançada' : 'estas notas de compra não estão lançadas'}. A mercadoria chegou? Em que dia?\n\n${doCliente.map((x) => (
+    `- Nota ${x.numero}, de ${dataBr(x.data)}, ${x.nome || `CNPJ ${cnpjBr(x.doc)}`}, R$ ${br(x.vl)}${x.itens?.length ? ` (${x.itens.slice(0, 3).map((p) => p.desc).join(', ')}${x.itens.length > 3 ? ' e outros' : ''})` : ''}`)).join('\n')}\n\nSe não reconhecer ou se tiver devolvido alguma, avise também.`
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(mensagem) } catch {
+      const t = document.createElement('textarea')
+      t.value = mensagem; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove()
+    }
+    setCopiado(true); setTimeout(() => setCopiado(false), 2500)
+  }
+  const sinal = (v) => `${v > 0 ? '+' : ''}${br(v)}`
   const celula = (v, chave) => <td className="num py-1 text-right">{chave === 'n' ? v.n : br(v[chave])}</td>
-  const pendentes = q.contagem.faltando + q.contagem.invertidas + q.contagem.mes_anterior + q.contagem.canceladas + q.contagem.credito + q.contagem.proprias
   return (
     <div className="rounded-xl border border-line bg-white p-4">
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <div className="font-semibold text-navy">Conferência com a SEFAZ ({q.periodo})</div>
-        <span className={`chip ${pendentes ? 'bg-amber-50 text-warn' : 'bg-green-50 text-ok'}`}>{pendentes ? `${pendentes} nota(s) para decidir` : 'nada para decidir'}</span>
+        <span className="chip bg-green-50 text-ok">{q.resolvidas} resolvida(s) sozinha(s)</span>
+        <span className={`chip ${q.pendentes ? 'bg-amber-50 text-warn' : 'bg-green-50 text-ok'}`}>{q.pendentes ? `${q.pendentes} depende(m) de você` : 'nada depende de você'}</span>
       </div>
-      <div className="mb-3 text-xs text-muted">Compara o SPED corrigido com as notas importadas da SEFAZ. As notas emitidas pela empresa são lançadas ou igualadas sozinhas, porque vale a nota autorizada; as compras que faltam, só com a sua decisão. O crédito das compras segue o ICMS destacado, menos em uso e consumo, ativo e ST.</div>
+      <div className="mb-3 text-xs text-muted">Compara o SPED corrigido com as notas importadas da SEFAZ. As notas emitidas pela empresa são lançadas ou igualadas sozinhas, porque vale a nota autorizada; as compras que faltam dependem de a mercadoria ter chegado. O crédito das compras segue o ICMS destacado, menos em uso e consumo, ativo e ST.</div>
       <TabelaRolavel>
         <table className="w-full min-w-[760px] text-xs">
           <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Notas</th><th className="text-right">SEFAZ</th><th className="text-right">SPED</th><th className="text-right">Valor SEFAZ</th><th className="text-right">Valor SPED</th><th className="text-right">ICMS SEFAZ</th><th className="text-right">ICMS SPED</th><th className="text-right">Diferença do ICMS</th><th className="pl-3">Situação</th></tr></thead>
-          <tbody>{q.totais.map((t) => (
-            <tr key={t.oper + t.modelo} className="border-t border-line">
+          <tbody>{q.totais.map((t) => (<Fragment key={t.oper + t.modelo}>
+            <tr className="border-t border-line">
               <td className="px-3 py-1 font-semibold">{t.modelo} · {t.oper === '1' ? 'saídas' : 'entradas'}</td>
               {celula(t.sefaz, 'n')}{celula(t.sped, 'n')}{celula(t.sefaz, 'vl')}{celula(t.sped, 'vl')}{celula(t.sefaz, 'icms')}{celula(t.sped, 'icms')}{celula(t.dif, 'icms')}
               <td className="pl-3">{!t.tem_sefaz ? <span className="text-muted">sem notas da SEFAZ</span>
                 : t.bate ? <span className="chip bg-green-50 text-ok">Bate</span>
                   : t.explicada ? <span className="chip bg-green-50 text-ok">Diferença explicada</span>
-                    : <span className="chip bg-amber-50 text-warn">{t.oper === '1' ? 'Não bate' : 'Veja abaixo'}</span>}</td>
+                    : <span className="chip bg-amber-50 text-warn">Veja a conta</span>}</td>
             </tr>
-          ))}</tbody>
+            {!t.bate && t.tem_sefaz && t.conta.map((c) => (
+              <tr key={c.motivo} className="text-muted">
+                <td className="px-3 pb-1 pl-6" colSpan={3}>{c.notas} {c.texto}</td><td />
+                <td className="num pb-1 text-right">{sinal(c.vl)}</td><td /><td />
+                <td className="num pb-1 text-right">{sinal(c.icms)}</td><td className="pb-1 pl-3">{c.ok ? 'explicado' : ''}</td>
+              </tr>
+            ))}
+          </Fragment>))}</tbody>
         </table>
       </TabelaRolavel>
-      {(q.emitidas_antes.n > 0 || q.credito_menor.n > 0) && (
-        <div className="mt-2 text-xs text-muted">Nas entradas é normal não bater:
-          {q.emitidas_antes.n > 0 && ` ${q.emitidas_antes.n} nota(s) lançada(s) aqui foram emitidas em outro mês (ICMS ${br(q.emitidas_antes.icms)}).`}
-          {q.credito_menor.n > 0 && ` Em ${q.credito_menor.n} nota(s) o crédito é menor que o destacado (ICMS ${br(q.credito_menor.icms)}): o motivo de cada uma está na lista.`}</div>
-      )}
-      <div className="mt-3 space-y-2">{grupos.map(([k, titulo, ajuda]) => (
-        <div key={k}>
-          <button className="text-left text-sm font-semibold text-navy" onClick={() => setAbertos({ ...abertos, [k]: !abertos[k] })}>
-            {abertos[k] ? '▾' : '▸'} {titulo} ({q.contagem[k]})</button>
-          {abertos[k] && <div className="mt-1">
-            {ajuda && <div className="mb-1 text-xs text-muted">{ajuda}</div>}
-            {tabela(k, q[k])}
-            {q.contagem[k] > q[k].length && <div className="mt-1 text-xs text-muted">Mostrando {q[k].length}; a lista continua depois que estas forem resolvidas.</div>}
-          </div>}
+      {q.efeitos.length > 0 && (
+        <div className="mt-3 rounded-lg bg-navy-50 px-3 py-2 text-xs">
+          <div className="font-semibold text-navy">O que este quadro mudou no ICMS a recolher: {sinal(q.efeitos.reduce((s, e) => s + e.debito - e.credito, 0))}</div>
+          {q.efeitos.map((e) => <div key={e.motivo} className="text-muted">{e.motivo} ({e.n} nota(s)): <span className="num">{sinal(e.debito - e.credito)}</span></div>)}
         </div>
-      ))}</div>
+      )}
+      {nDecidir.length > 0 && <div className="mt-4 border-t border-line pt-3">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <div className="font-semibold text-navy">Depende de você</div>
+          {doCliente.length > 0 && <button className="btn-ghost ml-auto" onClick={copiar}>{copiado ? 'Mensagem copiada' : 'Copiar mensagem para o cliente'}</button>}
+        </div>
+        <div className="space-y-2">{nDecidir.map(grupo)}</div>
+      </div>}
+      {q.credito.length > 0 && (
+        <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs">
+          <div>Aviso: em {q.contagem.credito} nota(s) o crédito do SPED passa do ICMS da nota em <span className="num font-semibold">{br(q.credito_dif)}</span>, e a planilha não basta para o programa baixar sozinho. Nada mudou nelas.</div>
+          {grupo(['credito', 'Ver as notas', '', q.credito])}
+        </div>
+      )}
+      {nResolvidas.length > 0 && <div className="mt-3 border-t border-line pt-3">
+        <button className="text-left font-semibold text-navy" onClick={() => setResolvidas(!resolvidas)}>{resolvidas ? '▾' : '▸'} Já resolvidas e para consulta</button>
+        <div className="text-xs text-muted">Não precisa conferir uma a uma. Cada decisão do programa pode ser desfeita aqui.</div>
+        {resolvidas && <div className="mt-2 space-y-2">{nResolvidas.map(grupo)}</div>}
+      </div>}
       <div className="mt-3 flex items-center gap-3">
         <span className="text-xs text-muted">As decisões ficam guardadas para este CNPJ e mês e não desfazem os outros ajustes.</span>
         <button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
+      </div>
+    </div>
+  )
+}
+
+// Compras com ST retido que vieram com crédito: uma decisão só, para todas as notas
+function CreditoSt({ q, escolhas, setEscolhas, aplicar, rodando }) {
+  if (!q || (!q.itens && !q.acao)) return null
+  const acao = escolhas[q.ref]?.acao || q.acao
+  const mudou = acao !== q.acao
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-1 font-semibold text-navy">Crédito de ICMS em compras com ST{q.itens > 0 ? `: ${br(q.icms)}` : ''}</div>
+      <div className="mb-2 text-xs text-muted">
+        {q.itens > 0
+          ? `${q.itens} item(ns) de ${q.notas} nota(s) têm o ICMS já retido por ST (CST 10, 30, 60 ou 70) e vieram com crédito. ${q.acao === 'tirar' ? 'O crédito foi tirado.' : 'Nada mudou ainda: tirar aumenta o ICMS a recolher nesse valor.'}`
+          : 'Nenhuma compra com ST está com crédito neste arquivo.'} O RICMS/SC, art. 34, II, não dá crédito nessas compras, salvo as exceções do art. 23-A do Anexo 3.
+        A resposta vale para todas as notas e para os próximos meses desta empresa.
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <select className="input !w-96 text-xs" value={acao} onChange={(ev) => setEscolhas((x) => ({ ...x, [q.ref]: { acao: ev.target.value } }))}>
+          {!acao && <option value="">Ainda não decidi</option>}
+          <option value="tirar">Tirar o crédito de todas</option>
+          <option value="manter">Deixar o crédito como veio</option>
+        </select>
+        <button className="btn-gold ml-auto" disabled={rodando || !mudou} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
       </div>
     </div>
   )
@@ -721,6 +809,7 @@ export default function ValidarSped() {
           )}
           <QuadroApuracao a={res.apuracao} />
           <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <Informacoes conferidos={res.conferidos} />

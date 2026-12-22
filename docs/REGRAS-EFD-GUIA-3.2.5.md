@@ -66,6 +66,14 @@ fora dos valores válidos.
 - Entrada que falta: só com confirmação, nota a nota, com a data de chegada.
 - Nota de entrada emitida pelo fornecedor (CFOP 1/2/3 do emitente) não é venda da empresa: devolução vai como saída com débito;
   mercadoria recusada fica fora, com a compra. Sempre com confirmação.
+- Item da compra x item da SEFAZ: casa pelo número com o valor da mercadoria, sozinho ou somado a IPI, ST e outras despesas
+  (muitos sistemas escrituram assim). CST 00/20/51, alíquota e base seguem a nota; IPI que ficou fora do valor entra no item e
+  no total só quando é exatamente o que falta para fechar.
+- Uso e consumo com crédito (autorizado pela Lariane, 22/12/2026): item que já veio em x556/x407 e não foi vendido perde o
+  crédito sozinho, embalagem incluída (RICMS/SC, art. 82, I); o que aparece em vendas volta para revenda (x102/x403) com o
+  crédito da nota. Os dois têm desfazer. Sem saber o que foi vendido, continua como lista para confirmar.
+- Compra com ST retido (CST x10, x30, x60, x70) e crédito: RICMS/SC, art. 34, II, veda, salvo art. 23-A do Anexo 3 (texto não
+  conferido: o site da SEF não abriu). O programa mostra o total e só tira com um "sim" na tela, guardado por empresa.
 - Crédito das compras (regra da Lariane, 22/12/2026): o ICMS segue o destacado na nota, inclusive em bonificação (1.910) e outras
   entradas (1.949). O programa iguala sozinho, com desfazer, quando os itens do SPED são os da nota (mesmo número e valor).
   Ficam sem o crédito: uso e consumo e ativo (x556, x407, x551, x406) e mercadoria com ST. Fornecedor do Simples não é mexido (o
