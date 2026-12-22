@@ -11,6 +11,15 @@ const ST = {
   ERRO: ['Erro', 'bg-red-50 text-bad'],
 }
 
+// Notas já importadas antes são ignoradas pela chave: deixa isso claro na situação, para não parecer que entrou em dobro
+function comRepetidas(r) {
+  if (r.status !== 'IMPORTADO' || r.lidas == null || !r.repetidas) return r
+  if (!r.importadas) {
+    return { ...r, status: 'JA_IMPORTADO', motivo: r.motivo || `As ${r.repetidas} notas já estavam no programa: nada entrou em dobro.` }
+  }
+  return { ...r, motivo: r.motivo || `${r.repetidas} notas repetidas foram ignoradas (já estavam no programa); só as ${r.importadas} novas entraram.` }
+}
+
 export default function Importar({ ir, remoto }) {
   const [job, setJob] = useState(null)
   const [res, setRes] = useState(null)
@@ -101,7 +110,7 @@ export default function Importar({ ir, remoto }) {
                 <th className="th">Competência</th><th className="th">Registros</th><th className="th">Situação</th>
               </tr></thead>
               <tbody>
-                {res.map((r, i) => (
+                {res.map((r0, i) => { const r = comRepetidas(r0); return (
                   <tr key={i}>
                     <td className="td font-medium">{r.arquivo}</td>
                     <td className="td">{TIPO[r.tipo] || '—'}</td>
@@ -114,7 +123,7 @@ export default function Importar({ ir, remoto }) {
                       {r.avisos?.map((a, j) => <div key={j} className="mt-1 text-xs text-warn">{a}</div>)}
                     </td>
                   </tr>
-                ))}
+                ) })}
               </tbody>
             </table>
           </div>
