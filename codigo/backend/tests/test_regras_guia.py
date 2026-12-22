@@ -226,3 +226,13 @@ def test_sugestao_na_entrada_de_frango():
     s = sugerir(refri, "SC", "SC", "2026-11-10")
     assert s["cfop"] == "1403" and s["cst"] == "010"
     assert sugerir(dict(hamb, ncm=""), "SC", "SC", "2026-11-10")["sem_regra"]
+
+
+def test_itens_da_nfe_propria_ficam_guardados_para_a_copia_corrigida(tmp_path):
+    rodar(tmp_path, com_item_na_saida())                                    # tira o C170 da NF-e própria
+    B = campos(ler(tmp_path / "c.txt")[0])
+    assert not any(x[0] == "C170" and x[10] == "5102" for x in B)
+    c100 = next(x for x in B if x[0] == "C100" and x[1] == "1")
+    it = itens_da_nota(B, ref_nota(c100))                                    # validação da cópia corrigida
+    assert it["fonte"] == "SPED_ORIGINAL" and it["itens"][0]["ncm"] == "10063021"
+    assert it["itens"][0]["sugestao"]

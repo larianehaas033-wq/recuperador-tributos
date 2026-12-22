@@ -116,7 +116,9 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
   return (
     <div>
       <div className="mb-2 text-xs text-muted">
-        {dados.fonte === 'XML'
+        {dados.fonte === 'SPED_ORIGINAL'
+          ? 'Itens do C170 do SPED original, guardados pelo programa quando tirou o C170 da NF-e própria (o PVA não aceita C170 nela). Servem para refazer o C190, o C100 e o E110. '
+          : dados.fonte === 'XML'
           ? 'Itens do XML da nota. NF-e própria não leva C170 no SPED: os itens corrigidos servem para refazer o C190 (por CST, CFOP e alíquota), o C100 e o E110.'
           : 'Itens do C170. Ao aplicar, o programa refaz o C190, o C100 e o E110 pelos itens.'}
         {' '}A coluna "Sugerido pela regra" mostra o CST, o CFOP, a alíquota e a base pela regra de SC (ST, isentos, cesta básica, alíquota interna ou interestadual) com o motivo; nada muda sem você clicar em "usar".

@@ -95,14 +95,17 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
             num=g(r, 2), cod=g(r, 3), descricao=desc.get(g(r, 3), ""), cfop=g(r, 11), cst=g(r, 10),
             vl_item=num(g(r, 7)), vl_desc=num(g(r, 8)), bc=num(g(r, 13)), aliq=num(g(r, 14)), icms=num(g(r, 15)),
             bcst=num(g(r, 16)), st=num(g(r, 18)), ipi=num(g(r, 24)), outros=0.0) for r in c170]))
-    if not con or empresa_id is None or not g(c, 9):
-        return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
-    try:
-        rs = con.execute("SELECT * FROM itens_nota WHERE empresa_id=? AND origem='XML' AND chave=? ORDER BY "
-                         "CAST(num_item AS INTEGER)", (empresa_id, g(c, 9))).fetchall()
-    except Exception:
-        rs = []
+    rs = []
+    if con and empresa_id is not None and g(c, 9):
+        try:
+            rs = con.execute("SELECT * FROM itens_nota WHERE empresa_id=? AND origem='XML' AND chave=? ORDER BY "
+                             "CAST(num_item AS INTEGER)", (empresa_id, g(c, 9))).fetchall()
+        except Exception:
+            rs = []
     if not rs:
+        guardados = itens_guardados(g(L[0], 7)).get(g(c, 9))
+        if guardados:
+            return _com_sugestao(L, c, dict(fonte="SPED_ORIGINAL", nota=g(c, 8), itens=[dict(x) for x in guardados]))
         return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
     return _com_sugestao(L, c, dict(fonte="XML", nota=g(c, 8), itens=[dict(
         ncm=x["ncm"] or "", num=x["num_item"], cod=x["cod_item"], descricao=x["descricao"] or "", cfop=x["cfop"] or "",
@@ -110,6 +113,36 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
         bc=x["vl_bc_icms"] or 0.0, aliq=x["aliq_icms"] or 0.0, icms=x["vl_icms"] or 0.0, bcst=x["vl_bc_icms_st"] or 0.0,
         st=x["vl_icms_st"] or 0.0, ipi=x["vl_ipi"] or 0.0,
         outros=(x["vl_frete"] or 0.0) + (x["vl_seg"] or 0.0) + (x["vl_outro"] or 0.0)) for x in rs]))
+
+
+def _arq_guardados(cnpj: str) -> Path:
+    from .. import config
+    return config.DATA_DIR / "itens_nfe_propria" / f"{re.sub(r'[^0-9A-Za-z]', '', cnpj or 'sem_cnpj')}.json"
+
+
+def itens_guardados(cnpj: str) -> dict:
+    """Itens (C170) das NF-e próprias que o programa tirou do SPED (Guia Prático, C100, Exceção 2), guardados por
+    chave na primeira validação: a cópia corrigida já não tem o C170, mas a tela e as regras ainda precisam do NCM."""
+    import json
+    try:
+        p = _arq_guardados(cnpj)
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except Exception:
+        return {}
+
+
+def guardar_itens(cnpj: str, novos: dict):
+    import json
+    if not novos:
+        return
+    try:
+        p = _arq_guardados(cnpj)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tudo = itens_guardados(cnpj)
+        tudo.update(novos)
+        p.write_text(json.dumps(tudo, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def uf_participante(L: list[list[str]], cod_part: str) -> str:
@@ -208,6 +241,8 @@ class Corretor:
         self.aplicadas: set[str] = set()
         self.conferidos: list[dict] = []
         self.automaticos: list[dict] = []        # correções que o programa aplicou pela regra (a tela permite desfazer)
+        self.guardados = itens_guardados(g(L[0], 7)) if L else {}
+        self.itens_tirados: dict = {}             # chave -> itens do C170 tirado da NF-e própria (guardados no fim)
         self.tela_ok: set[tuple] = set()       # (código, nota) que o usuário decidiu manter: não volta como pendência        # pendências que o usuário marcou na tela como já resolvidas fora do SPED
         self._ref = ""
         self.log: list[dict] = []
@@ -762,6 +797,15 @@ class Corretor:
             return d
         # NF-e própria: o C170 só vai junto com C176/C177/C180/C181 (Exceção 2); sem eles, sai com os filhos
         sem_itens = g(d[0], 3) == "0" and mod == "55" and g(d[0], 6) not in CANC and not nfe_propria_com_itens(d[1:])
+        if sem_itens and g(d[0], 9):
+            ncm = self._ncm_0200()
+            itens = [dict(num=g(r, 2), cod=g(r, 3), descricao=ncm.get(g(r, 3), ("", ""))[1], ncm=ncm.get(g(r, 3), ("", ""))[0],
+                          cfop=g(r, 11), cst=g(r, 10), vl_item=num(g(r, 7)), vl_desc=num(g(r, 8)), bc=num(g(r, 13)),
+                          aliq=num(g(r, 14)), icms=num(g(r, 15)), bcst=num(g(r, 16)), st=num(g(r, 18)),
+                          ipi=num(g(r, 24)), outros=0.0) for r in d[1:] if r[0] == "C170"]
+            if itens:
+                self.itens_tirados[g(d[0], 9)] = itens
+                self.guardados[g(d[0], 9)] = itens
         fora, caidos, novo = Counter(), set(), [d[0]]
         for r in d[1:]:
             reg = r[0]
@@ -945,6 +989,9 @@ class Corretor:
                 itens = [(x[0] or "", x[1] or "") for x in rs if str(x[2] or "")[-2:] == cst[-2:]]
             except Exception:
                 itens = []
+        if not c170 and not itens and self.guardados.get(g(c, 9)):
+            itens = [(x.get("ncm") or "", x.get("descricao") or "") for x in self.guardados[g(c, 9)]
+                     if x.get("cfop") == cfop and str(x.get("cst") or "")[-2:] == cst[-2:]]
         self._ultima_classe = None
         if not itens or any(not n for n, _ in itens):
             return ("", "O programa não achou o NCM dos produtos desta nota (importe o XML para ele conferir sozinho).")
@@ -1419,6 +1466,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         if len(c.log) == n:
             break
     depois = validar_linhas(c.L)
+    guardar_itens(g(L[0], 7) if L else "", c.itens_tirados)
     saida.parent.mkdir(parents=True, exist_ok=True)
     gravar_sped(saida, ["|" + "|".join(r) + "|" for r in c.L], nl)
     log = [m for m in c.log if not (m["codigo"] == "CONTAGEM" and m["antes"] == "recontado" and m["depois"] == "ok")
