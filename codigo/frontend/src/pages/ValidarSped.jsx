@@ -497,9 +497,9 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   })
   const opcoes = (tipo, x) => {
     if (tipo === 'fora' && escolhas[x.ref]?.acao !== 'nao_lancar') return [['tirar', 'Deixar fora do SPED'], ['', 'Rever: voltar para a lista']]
-    if (tipo === 'invertidas') return [['', 'Ainda não sei'], ['virar_saida', 'Foi devolvida: passar para saída (débito)'], ['recusada', x.compra?.vl != null ? `Foi recusada: tirar esta e a nota ${x.compra.numero}` : 'Foi recusada: tirar do SPED']]
+    if (tipo === 'invertidas') return [['', 'Ainda não sei'], ['virar_saida', 'Foi devolvida ou trocada: passar para saída (débito)'], ['recusada', x.compra?.vl != null ? `Foi recusada: tirar esta e a nota ${x.compra.numero}` : 'Foi recusada: tirar do SPED']]
     if (x.espelho) {
-      return [['', 'Ainda não sei'], ['lancar', 'Foi devolvida: lançar como saída (débito)'], ['nao_lancar', 'Deixar fora do SPED'],
+      return [['', 'Ainda não sei'], ['lancar', 'Foi devolvida ou trocada: lançar como saída (débito)'], ['nao_lancar', 'Deixar fora do SPED'],
         ...(x.compra?.vl != null ? [['recusada', `Foi recusada: tirar também a nota ${x.compra.numero}`]] : [])]
     }
     if (tipo === 'lancadas') return [['', 'Manter'], ['nao_lancar', 'Desfazer: tirar do SPED'], ['mes_seguinte', `É de ${q.proximo}: tirar deste SPED`]]
