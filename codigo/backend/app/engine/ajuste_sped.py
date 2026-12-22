@@ -67,7 +67,8 @@ CODIGOS_ICMS = {"CREDITO_MAIOR", "CREDITO_MENOR", "DEBITO_MENOR", "DEBITO_MAIOR"
 CODIGOS_CABECALHO = {"DATA_DIVERGENTE", "NUMERO_DIVERGENTE", "PARTICIPANTE_DIVERGENTE", "VALOR_NOTA_DIVERGENTE"}
 CFOP_CODIGOS = {"CFOP_ST", "CFOP_SEM_ST", "CFOP_DEVOLUCAO", "CFOP_ORIGEM", "CFOP_DIVERGENTE"}
 # uso e consumo e ativo: sem crédito no C170. Bonificação e outras entradas (x910, x949) levam o ICMS destacado na nota
-SEM_CREDITO_SUF = {"556", "407", "551", "406"}
+COMODATO_SUF = {"908", "909"}  # bem emprestado: não é compra, a propriedade não passa e não há crédito
+SEM_CREDITO_SUF = {"556", "407", "551", "406"} | COMODATO_SUF
 
 
 DESCR_CFOP = {  # Tabela de CFOP (Convênio s/n.º 1970), entradas mais comuns
@@ -80,10 +81,17 @@ DESCR_CFOP = {  # Tabela de CFOP (Convênio s/n.º 1970), entradas mais comuns
     "201": "Devolucao de venda de producao do estabelecimento", "202": "Devolucao de venda de mercadoria adquirida",
     "410": "Devolucao de venda de producao do estabelecimento em operacao com ST",
     "411": "Devolucao de venda de mercadoria adquirida em operacao com ST",
+    "908": "Entrada de bem por conta de contrato de comodato",
+    "909": "Retorno de bem remetido por conta de contrato de comodato",
     "910": "Entrada de bonificacao, doacao ou brinde", "949": "Outra entrada de mercadoria nao especificada",
     "652": "Compra de combustivel ou lubrificante para comercializacao",
     "653": "Compra de combustivel ou lubrificante por consumidor ou usuario final",
 }
+
+
+def cst_comodato(cst: str) -> str:
+    """CST do comodato na entrada: o da nota, se já é sem imposto; o tributado vira 90, porque não há crédito."""
+    return cst if cst[-2:] in ("40", "41", "50", "60", "61", "90") else (cst[:1] or "0") + "90"
 
 
 def opcoes_padrao() -> list[str]:
@@ -750,7 +758,7 @@ class Corretor:
         un = (d["unidade"] or "UN").upper()[:6]
         if cod not in self.cod_0200 and cod not in self.novos_0200:
             cf = cfop_entrada(d["cfop"], None, cz._tem_st(d["cst_icms"])) if entrada and not propria else d["cfop"]
-            tipo = {"556": "07", "407": "07", "551": "08", "406": "08"}.get(cf[1:], "00")
+            tipo = {"556": "07", "407": "07", "551": "08", "406": "08", "908": "99", "909": "99"}.get(cf[1:], "00")
             tam = self.tam.get("0200", 15)
             self.novos_0200[cod] = novo("0200", [cod, (d["descricao"] or "")[:200], "", "", un, tipo, d["ncm"] or "",
                                                  "", (d["ncm"] or "")[:2], "", "", ""], tam)
@@ -776,6 +784,8 @@ class Corretor:
             cfop = cfop_entrada(d["cfop"], cfop_hab, st)
             cst = cst_entrada(d["cst_icms"], None)
             sem_cred = st or cfop[1:] in SEM_CREDITO_SUF
+            if cfop[1:] in COMODATO_SUF:
+                cst = cst_comodato(cst)
             simples = (x.get("crt_emit") or "") in ("1", "2", "4")
             icms = 0.0 if sem_cred else ((d.get("vl_cred_sn") or 0) if simples else (d["vl_icms"] or 0))
             bc = 0.0 if not icms else ((d["vl_item"] - (d["vl_desc"] or 0)) if simples else d["vl_bc_icms"])

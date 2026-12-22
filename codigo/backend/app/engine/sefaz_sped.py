@@ -276,7 +276,8 @@ class Sefaz:
 
     def produtos(self, chave: str) -> list[dict]:
         """Produtos da nota para a tela reconhecer a mercadoria."""
-        return [dict(desc=i["descricao"] or i["cod_item"] or "", cfop=i["cfop"] or "", vl=round(i["vl_item"] or 0.0, 2),
+        return [dict(desc=i["descricao"] or i["cod_item"] or "", cfop=i["cfop"] or "", ncm=i["ncm"] or "",
+                     vl=round(i["vl_item"] or 0.0, 2),
                      icms=round(self._destacado(i), 2))
                 for i in self.itens(chave)]
 
@@ -300,6 +301,10 @@ class Sefaz:
                                                    (x["serie"] or "").lstrip("0"), (x["numero"] or "").lstrip("0")) in numeros:
                 continue
             f = self._situar(x, chaves, L)
+            if f and f["grupo"] in ("faltando", "mes_anterior", "mes_seguinte") and ch not in self.esc and (y := self._desfeita_por(x)):
+                f = dict(grupo="fora", auto=False, sozinha=True, motivo=f"A nota {cz._num(y['numero'])}, de {_br(y['data'])}, do "
+                         "próprio fornecedor, desfaz esta venda, e ela não foi lançada: as duas ficam fora e o ICMS não muda. Não "
+                         "precisa perguntar ao cliente.")
             if f and f["grupo"] != "outro_mes" and (self.esc.get(ch) or {}).get("acao") in ("nao_lancar", "tirar"):
                 f = dict(f, grupo="fora", auto=False)
             if f:
@@ -309,6 +314,21 @@ class Sefaz:
                                 data=x["data"], dt_sai=x.get("dt_sai") or "", oper=x["oper"], emit=x["ind_emit"], doc=doc,
                                 nome=self._nome(doc), vl=round(x["vl"], 2), icms=round(x["icms"], 2), acao=e.get("acao", ""), **f))
         return sorted(out, key=lambda z: (z["oper"] != "1", z["data"] or "", z["numero"].zfill(9)))
+
+    def _desfeita_por(self, x: dict) -> dict | None:
+        """A nota de entrada do próprio fornecedor que desfaz esta compra não lançada, quando ela também fica fora."""
+        if x["oper"] != "0" or x["ind_emit"] != "1":
+            return None
+        for y in self.notas.values():
+            if not y["espelho"] or y["cancelada"] or y["cnpj_part"] != x["cnpj_part"] or y["data"] < x["data"]:
+                continue
+            ref = y.get("chave_ref") or ""
+            if ref != x["chave"] if ref else abs(y["vl"] - x["vl"]) > TOL_DOC or abs(y["icms"] - x["icms"]) > TOL_DOC:
+                continue
+            acao = (self.esc.get(y["chave"]) or {}).get("acao")
+            if acao in ("nao_lancar", "tirar") or not acao and self.decidir_espelho(y)[0] == "fora":
+                return y
+        return None
 
     def compra_original(self, x: dict, L) -> dict | None:
         """A compra que a nota de entrada do fornecedor desfaz: pela chave referenciada ou, sem ela, a nota do mesmo
@@ -365,6 +385,8 @@ class Sefaz:
         elif c and c["vl"] is None and c["mes"]:
             r = ("saida", f"A compra desfeita é a nota {c['numero']}, do SPED de {c['mes']}: esta entra como saída e devolve o "
                           "crédito.")
+        elif ref and (self.esc.get(ref) or {}).get("acao") == "lancar":
+            r = ("saida", f"Você lançou a compra desfeita, a nota {cz._num(ref[25:34])}: esta entra como saída e devolve o crédito.")
         elif ref and (mes == self.per or mes in self.meses):
             r = ("fora", f"A compra desfeita é a nota {cz._num(ref[25:34])}, de {_mes(mes)}, que não foi lançada: as duas ficam "
                          "fora e o ICMS não muda.")
@@ -709,7 +731,7 @@ class Sefaz:
     def _porque_sem_credito(r, i) -> str:
         """Por que o item fica sem o crédito destacado ('' = leva o crédito)."""
         if g(r, 11)[1:] in aj.SEM_CREDITO_SUF:
-            return "uso e consumo ou ativo"
+            return "comodato" if g(r, 11)[1:] in aj.COMODATO_SUF else "uso e consumo ou ativo"
         if cz._tem_st(i["cst_icms"]) or g(r, 11)[1:] in ("401", "403") or g(r, 10)[-2:] == "60":
             return "mercadoria com ST"
         return ""
@@ -729,20 +751,25 @@ class Sefaz:
             if i is None:
                 continue
             bc, al, icms = i["vl_bc_icms"] or 0.0, i["aliq_icms"] or 0.0, i["vl_icms"] or 0.0
+            comodato = g(r, 11)[1:] in aj.COMODATO_SUF
             sn = len(i["cst_icms"] or "") == 4
             if sn:
                 icms = i["vl_cred_sn"] or 0.0
                 bc = num(g(r, 7)) - num(g(r, 8)) if icms else 0.0
                 al = round(icms / bc * 100, 2) if bc else 0.0
+            if comodato and num(g(r, 15)) > TOL:
+                bc = al = icms = 0.0                                        # bem emprestado não dá crédito
             sobe = icms - num(g(r, 15)) > TOL
             if abs(num(g(r, 15)) - icms) <= TOL or sobe and (
                     not sozinho or sn or g(r, 3) in uso or self._porque_sem_credito(r, i) not in (
                         ("", "mercadoria com ST") if getattr(c, "st_acao", "") == "manter" else ("",))):
                 continue
-            if sozinho and not sobe and self._incompleto(i):
+            if sozinho and not sobe and not comodato and self._incompleto(i):
                 continue
             cst = i["cst_icms"] or ""
-            if sobe and re.fullmatch(r"\d{3}", cst) and g(r, 10)[-2:] != cst[-2:]:
+            if comodato:
+                _s(r, 10, aj.cst_comodato(g(r, 10)))
+            elif sobe and re.fullmatch(r"\d{3}", cst) and g(r, 10)[-2:] != cst[-2:]:
                 _s(r, 10, (g(r, 10)[:1] or "0") + cst[-2:])                 # crédito pede o CST tributado da nota
             elif sozinho and re.fullmatch(r"\d(00|20|51)", cst) and g(r, 10)[-2:] in ("00", "20", "51"):
                 _s(r, 10, cst)                                              # base e alíquota da nota pedem o CST dela
@@ -750,8 +777,9 @@ class Sefaz:
             for n, v in ((13, bc), (14, al), (15, icms)):
                 _s(r, n, fv(v))
             c.mudou("SEFAZ_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
-                    f"BC {fv(bc)} {fv(al)}% ICMS {fv(icms)} (crédito igual ao "
-                    f"destacado na nota{'' if sozinho else ', confirmado na tela'})", nd)
+                    f"BC {fv(bc)} {fv(al)}% ICMS {fv(icms)} ("
+                    f"{'comodato: sem crédito' if comodato else 'crédito igual ao destacado na nota'}"
+                    f"{'' if sozinho else ', confirmado na tela'})", nd)
         if sozinho and not por_num:
             self._acertar_ipi(c, d, x, xi, nd)
         t1 = self._soma_c170(d)
@@ -790,9 +818,9 @@ class Sefaz:
 
     # -------------------------------------------------------------- quadro da tela
     # por que o total do SPED difere do da SEFAZ: (chave, texto, já está explicado)
-    PARTES = (("fora", "ficam fora por decisão sua", True), ("mes_seguinte", "prováveis notas do mês seguinte", True),
+    PARTES = (("fora", "ficam fora: venda desfeita ou decisão sua", True), ("mes_seguinte", "prováveis notas do mês seguinte", True),
               ("outro_mes", "já estão no SPED de outro mês", True), ("de_outro_mes", "emitidas em outro mês e lançadas neste", True),
-              ("sem_credito", "sem crédito, com o motivo na lista (uso e consumo, ativo, ST)", True),
+              ("sem_credito", "sem crédito, com o motivo na lista (uso e consumo, ativo, comodato, ST)", True),
               ("valor_so", "valor um pouco diferente do da nota, sem mudar o ICMS", True),
               ("faltando", "na SEFAZ e fora do SPED, para decidir", False), ("sentido", "entrada em um lado e saída no outro", False),
               ("valor", "lançadas com valor ou ICMS diferente da nota", False), ("cancelada", "canceladas em só um dos lados", False),
@@ -931,10 +959,10 @@ class Sefaz:
 
 
     # -------------------------------------------------------------- ICMS do mês: esperado, débitos, créditos e guia
-    MOTIVOS_CREDITO = (("st", "compras com ST, sem crédito"), ("uso", "uso e consumo ou ativo, sem crédito"),
+    MOTIVOS_CREDITO = (("st", "compras com ST, sem crédito"), ("uso", "uso e consumo, ativo ou comodato, sem crédito"),
                        ("mes_seguinte", "prováveis notas do mês seguinte"), ("outro_mes", "já estão no SPED de outro mês"),
                        ("de_outro_mes", "emitidas em outro mês e lançadas neste"),
-                       ("faltando", "na SEFAZ e fora do SPED, para decidir"), ("fora", "ficam fora por decisão sua"),
+                       ("faltando", "na SEFAZ e fora do SPED, para decidir"), ("fora", "ficam fora: venda desfeita ou decisão sua"),
                        ("diferenca", "crédito do SPED diferente do destacado"), ("outras", "outras diferenças"))
 
     def _planilhas(self, notas: list[dict]) -> list[dict]:
@@ -954,7 +982,7 @@ class Sefaz:
         falta = round(x["icms"] - self._totais(d)["icms"], 2)
         if abs(falta) <= TOL:
             return {}
-        cod = {"uso e consumo ou ativo": "uso", "mercadoria com ST": "st", "": "diferenca"}
+        cod = {"uso e consumo ou ativo": "uso", "comodato": "uso", "mercadoria com ST": "st", "": "diferenca"}
         c170 = [r for r in d if r[0] == "C170"]
         xi, out = self._par_itens(d, x), defaultdict(float)
         for r in c170 if xi else ():

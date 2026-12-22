@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
+from . import ajuste_sped as aj
 from . import cruzamento as cz
 from .comum import norm
 from .sugestao_icms import CEST_SEM_ICMS, _base, classificar, sugerir
@@ -166,6 +167,9 @@ class Avaliacao:
                 novo, motivo = cfop[0] + "403", f"o fornecedor vendeu com ST ({cf}): é compra, não devolução de venda"
             elif erro == "CFOP_DIVERGENTE" and cf[1:] == "910" and cfop[1:] in ("102", "403"):
                 novo, motivo = cfop[0] + "910", f"o fornecedor mandou como bonificação ({cf})"
+            elif erro and cf in ("5908", "6908") and cfop[1:] != "908":
+                novo, motivo = cfop[0] + "908", f"o fornecedor mandou em comodato ({cf}): é bem emprestado, não compra, e não dá crédito"
+                cst_n = aj.cst_comodato(cst)
             if not novo:
                 continue
             ref = f"{c._ref}#CFOPITEM|{g(r, 2)}"
@@ -174,6 +178,9 @@ class Avaliacao:
             antes, depois = f"{cst}/{cfop}", f"{cst_n}/{novo}"
             _s(r, 11, novo)
             _s(r, 10, cst_n)
+            if novo[1:] in aj.COMODATO_SUF:
+                for n in (13, 14, 15):
+                    _s(r, n, "0")
             self._aplicar(c, ref, "CFOP_ITEM_AUTO", nd, r, f"item {g(r, 2)} ({g(r, 3)})", antes, depois, cfop, motivo + ".")
 
     # -------------------------------------------------------------- resultado

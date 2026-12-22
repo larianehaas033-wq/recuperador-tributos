@@ -495,3 +495,54 @@ def test_icms_do_mes_em_ordem_com_nome_de_outro_mes_e_itens(base, tmp_path):
     with db.tx() as con:
         d = sf.itens_da_sefaz(con, con.execute("SELECT id FROM empresas").fetchone()["id"], k)
     assert [(x["ncm"], x["cfop"], x["cst"], x["bc"], x["aliq"], x["icms"]) for x in d["itens"]] == [("10063021", "5102", "000", 500, 12, 60)]
+
+
+def test_compra_nao_lancada_que_o_fornecedor_desfez_sai_da_lista(base):
+    """A venda de outubro desfeita em novembro: a compra e a nota que a desfaz ficam fora juntas, sem perguntar."""
+    xml, rodar = base
+    k_out = chave(FORN, "55", 1, 480, 2).replace("422611", "422610", 1)[:43]
+    dv = -sum(int(d) * (2 + n % 8) for n, d in enumerate(reversed(k_out))) % 11
+    k_out += str(dv if dv < 10 else 0)
+    xml("out", k_out, FORN, EMP, "2026-10-29", [it(70)])
+    with db.tx() as con:
+        emp = con.execute("SELECT id FROM empresas").fetchone()["id"]
+        con.execute("INSERT INTO arquivos_sped (empresa_id,tipo,nome,caminho,hash,finalidade,periodo_ini) VALUES "
+                    "(?,'EFD_ICMS_IPI','out','','out','original','2026-10-01')", (emp,))
+        a = con.execute("SELECT max(id) FROM arquivos_sped").fetchone()[0]
+        con.execute("INSERT INTO notas_fiscais (empresa_id,arquivo_id,origem,chave,modelo,numero,data,periodo,ind_oper,ind_emit,"
+                    "cnpj_part,vl_doc,vl_icms,cnpj_estab) VALUES (?,?,'SPED_ICMS',?,'55','1','2026-10-02','2026-10','0','1',?,9,1,?)",
+                    (emp, a, chave(FORN, "55", 1, 1, 2), FORN, EMP))
+    q, _, _ = rodar()
+    assert [x["numero"] for x in q["mes_anterior"]] == ["480"] and q["pendentes"] == 1       # sem a nota que desfaz: pergunta
+    xml("dev", K_DEV, FORN, EMP, "2026-11-03", [it(70, cfop="1202")], tp="0", ref=k_out)
+    q, B, _ = rodar()
+    assert sorted(x["numero"] for x in q["fora"]) == ["480", "530"] and q["pendentes"] == 0 and not q["mes_anterior"]
+    assert "nota 530" in next(x for x in q["fora"] if x["numero"] == "480")["motivo"]
+    assert nota(B, k_out) is None and nota(B, K_DEV) is None
+    q, B, _ = rodar({sf.PREFIXO + k_out: dict(acao="lancar", data="2026-11-02")})     # chegou: entra a compra e sai a devolução
+    assert nota(B, k_out)[0][1] == "0" and nota(B, K_DEV)[0][1] == "1" and e110(B)[:2] == ("93,40", "44,40")
+
+
+@pytest.mark.parametrize("cst", ["000", "041"])
+def test_comodato_entra_sem_credito(base, cst):
+    xml, rodar = base
+    i = dict(it(900, 17.0, "5908", cod="F1", desc="FREEZER 410LT", ncm="84183000"), cst=cst)
+    if cst == "041":
+        i.update(bc=0, aliq=0, icms=0)
+    xml("como", K_COMPRA, FORN, EMP, "2026-11-12", [i])
+    q, B, r = rodar({sf.PREFIXO + K_COMPRA: dict(acao="lancar", data="2026-11-14")})
+    n = nota(B, K_COMPRA)
+    assert [n[1][k] for k in (9, 10, 12, 14)] == ["090" if cst == "000" else "041", "1908", "0", "0"]
+    assert e110(B)[1] == "36,00" and r["depois"]["erros"] == 0 and n[0][10] == "14112026"
+    assert next(x for x in B if x[0] == "0200" and "FREEZER" in x[2])[6] == "99"
+    B2 = rodar(linhas=linhas_de(B))[1]                                                   # validar a cópia não devolve o crédito
+    assert nota(B2, K_COMPRA) == n and e110(B2)[1] == "36,00"
+
+
+def test_comodato_lancado_como_compra_perde_o_credito(base):
+    xml, rodar = base
+    xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200, cfop="5908", desc="FREEZER", ncm="84183000"), qtd=2),
+                                                dict(it(100, cod="P2", desc="FEIJAO", ncm="07133319"))])
+    _, B, r = rodar()
+    assert [(x[9], x[10], x[14]) for x in nota(B, K_ENT) if x[0] == "C170"] == [("090", "1908", "0"), ("000", "1102", "12,00")]
+    assert e110(B)[1] == "12,00" and r["depois"]["erros"] == 0

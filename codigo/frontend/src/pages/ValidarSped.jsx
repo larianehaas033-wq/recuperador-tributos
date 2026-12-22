@@ -691,6 +691,32 @@ function Produtos({ itens }) {
   )
 }
 
+// Mensagem para o cliente: as compras e, à parte, o equipamento (freezer, geladeira), que costuma vir emprestado (comodato)
+const emComodato = (x) => x.itens?.length > 0 && x.itens.every((p) => /^[56]908$/.test(p.cfop))
+const equipamento = (x) => emComodato(x) || (x.itens?.length > 0 && x.itens.every((p) => /^8418[1-6]/.test(p.ncm)))
+function mensagemCliente(periodo, notas) {
+  const linha = (x) => {
+    const produtos = [...new Set((x.itens || []).map((p) => p.desc.trim()).filter(Boolean))]
+    const lista = produtos.length ? `: ${produtos.slice(0, 3).join(', ')}${produtos.length > 3 ? ' e outros' : ''}` : ''
+    return `- Nota ${x.numero}, de ${dataBr(x.data)}, ${x.nome || `CNPJ ${cnpjBr(x.doc)}`}, R$ ${br(x.vl)}${lista}`
+  }
+  const compras = notas.filter((x) => !equipamento(x))
+  const bens = notas.filter(equipamento)
+  const emprestados = bens.every(emComodato)
+  const partes = [`Olá! Estamos fechando o ICMS de ${periodo}.`]
+  if (compras.length) {
+    const uma = compras.length === 1
+    partes.push(`${uma ? 'Esta nota de compra não está lançada' : 'Estas notas de compra não estão lançadas'}. A mercadoria chegou? Em que dia?`,
+      compras.map(linha).join('\n'))
+  }
+  if (bens.length) {
+    partes.push(`${bens.length === 1 ? 'Esta nota é de equipamento' : 'Estas notas são de equipamento'}${emprestados ? ' emprestado (comodato)' : ''}. Chegou? Em que dia?${emprestados ? '' : ' Foi comprado ou é emprestado pelo fornecedor (comodato)?'}`,
+      bens.map(linha).join('\n'))
+  }
+  partes.push('Se não reconhecer ou se tiver devolvido alguma, avise também.')
+  return partes.join('\n\n')
+}
+
 // Decisões das notas da SEFAZ: as mesmas no quadro "ICMS do mês" e na "Conferência com a SEFAZ"
 function decisoesSefaz(q, escolhas, setEscolhas) {
   const muda = (mudancas) => setEscolhas((x) => {
@@ -836,8 +862,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
     )
   }
   const doCliente = [...q.faltando, ...q.mes_anterior].filter((x) => x.oper === '0' && x.emit === '1' && !x.espelho && !x.acao)
-  const mensagem = `Olá! Estamos fechando o ICMS de ${q.periodo} e ${doCliente.length === 1 ? 'esta nota de compra não está lançada' : 'estas notas de compra não estão lançadas'}. A mercadoria chegou? Em que dia?\n\n${doCliente.map((x) => (
-    `- Nota ${x.numero}, de ${dataBr(x.data)}, ${x.nome || `CNPJ ${cnpjBr(x.doc)}`}, R$ ${br(x.vl)}${x.itens?.length ? ` (${x.itens.slice(0, 3).map((p) => p.desc).join(', ')}${x.itens.length > 3 ? ' e outros' : ''})` : ''}`)).join('\n')}\n\nSe não reconhecer ou se tiver devolvido alguma, avise também.`
+  const mensagem = mensagemCliente(q.periodo, doCliente)
   const copiar = async () => {
     try { await navigator.clipboard.writeText(mensagem) } catch {
       const t = document.createElement('textarea')

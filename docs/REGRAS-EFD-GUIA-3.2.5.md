@@ -69,6 +69,10 @@ fora dos valores válidos.
 - Item da compra x item da SEFAZ: casa pelo número com o valor da mercadoria, sozinho ou somado a IPI, ST e outras despesas
   (muitos sistemas escrituram assim). CST 00/20/51, alíquota e base seguem a nota; IPI que ficou fora do valor entra no item e
   no total só quando é exatamente o que falta para fechar.
+- Comodato (5.908/6.908 do fornecedor): entra em 1.908/2.908, sem base e sem crédito, na data da chegada, porque o bem é
+  emprestado e não é compra. CST da nota quando já é sem imposto (x40, x41, x50); se veio tributado, x90. Produto novo no 0200 com
+  TIPO_ITEM 99. O Guia e as Perguntas Frequentes 7.9 não têm regra própria de comodato; não testado no PVA.
+- Venda que o próprio fornecedor desfez com nota de entrada (CFOP 1/2), sem a compra lançada: as duas ficam fora, sem perguntar.
 - Uso e consumo com crédito (autorizado pela Lariane, 22/12/2026): item que já veio em x556/x407 e não foi vendido perde o
   crédito sozinho, embalagem incluída (RICMS/SC, art. 82, I); o que aparece em vendas volta para revenda (x102/x403) com o
   crédito da nota. Os dois têm desfazer. Sem saber o que foi vendido, continua como lista para confirmar.
