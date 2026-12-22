@@ -177,22 +177,19 @@ def test_uso_com_credito_e_resolvido_sozinho(tmp_path):
 
 
 def test_credito_de_compra_com_st(tmp_path):
-    """1.403 perde o crédito sozinho; o que veio sem ST e é vendido com débito vai para 1.102; outro CFOP só com o sim."""
+    """1.403 perde o crédito sozinho; o que veio sem ST e é vendido com débito vai para 1.102; outro CFOP com ST também."""
     L = arquivo(["E1", "E2", "E3", "E4"], ("1403", "1403", "1403", "1910"), extra=_venda(["E2"]))
     L = [ln.replace("|000|", "|010|") if ln.startswith(("|C170|1|E1", "|C170|4|E4")) else ln for ln in L]
     itens = lambda B: {x[2]: (x[10], x[9], x[14]) for x in B if x[0] == "C170" and x[2].startswith("E")}  # noqa: E731
     r, B, _ = rodar(tmp_path, L)
     assert itens(B) == {"E1": ("1403", "060", "0"), "E2": ("1102", "000", "1,20"), "E3": ("1403", "060", "0"),
-                        "E4": ("1910", "010", "1,20")}
+                        "E4": ("1910", "060", "0")}
     q = r["st_credito"]
-    assert (q["acao"], q["auto_itens"], q["auto_icms"], q["troca_itens"], q["troca_icms"], q["itens"], q["icms"]) == (
-        "", 2, 2.4, 1, 1.2, 1, 1.2)
+    assert (q["acao"], q["itens"], q["icms"], q["troca_itens"], q["troca_icms"]) == ("", 3, 3.6, 1, 1.2)
     assert r["depois"]["erros"] == 0 and r["comparacao"]["erros_novos"] == 0
     assert conferir_escolhas({"STC#": {"acao": "x"}}) and conferir_escolhas({"STC#": {"acao": "tirar"}}) is None
-    r, B, _ = rodar(tmp_path, L, {"STC#": {"acao": "tirar"}})
-    assert itens(B)["E4"] == ("1910", "060", "0") and itens(B)["E2"][0] == "1102" and r["depois"]["erros"] == 0
-    r, B, _ = rodar(tmp_path, L)                                             # vale para as próximas validações
-    assert r["st_credito"]["acao"] == "tirar" and itens(B)["E4"][2] == "0"
     r, B, _ = rodar(tmp_path, L, {"STC#": {"acao": "manter"}})
     assert {k: (v[0], v[2]) for k, v in itens(B).items()} == {
         "E1": ("1403", "1,20"), "E2": ("1403", "1,20"), "E3": ("1403", "1,20"), "E4": ("1910", "1,20")}
+    r, B, _ = rodar(tmp_path, L)                                             # o desfazer vale para as próximas validações
+    assert r["st_credito"]["acao"] == "manter" and itens(B)["E1"][2] == "1,20"

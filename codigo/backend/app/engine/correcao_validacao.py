@@ -403,8 +403,8 @@ class Corretor:
         for k, e in self.escolhas.items():
             if "#UC|" in k:
                 self.uso[_sem_part(k.split("#", 1)[0])].append((k.split("#UC|", 1)[1], e))
-        self.st_acao = ""                        # "tirar" = compra com ST retido fica sem crédito (ver _credito_st)
-        self.st_itens, self.st_auto, self.st_troca = {}, {}, {}     # item -> (nota, ICMS): a confirmar, 1.403 e 1.403 -> 1.102
+        self.st_acao = ""                        # "manter" = a tela pediu para deixar o crédito das compras com ST
+        self.st_itens, self.st_troca = {}, {}    # item -> (nota, ICMS): sem crédito, e 1.403 -> 1.102
         self.vendas_icms: dict = {}              # produto -> vendas com débito menos vendas sem débito
         self.aplicadas: set[str] = set()
         self.conferidos: list[dict] = []
@@ -1122,10 +1122,9 @@ class Corretor:
     def _credito_st(self, d, oper, emit, nd):
         """Compra com ST que está com crédito do ICMS próprio do fornecedor (RICMS/SC-01, art. 34, II: não dá crédito,
         porque a revenda sai sem débito).
-        - CFOP 1.403: o programa tira sozinho (regra da Lariane, 22/12/2026). Exceção: item que veio sem ST (CST 00/20) e
-          é vendido com débito entrou no CFOP errado; vai para 1.102 e mantém o crédito, senão o imposto é cobrado
-          duas vezes;
-        - outros CFOP com CST de ST (x10, x30, x60, x70), como bonificação 1.910 e compra 2.403: só com o "sim" da tela.
+        O programa tira sozinho no CFOP 1.403 e em qualquer CFOP com CST de ST (x10, x30, x60, x70), como bonificação
+        1.910 e compra 2.403 (regra da Lariane, 22/12/2026). Exceção: item em 1.403 que veio sem ST (CST 00/20) e é
+        vendido com débito entrou no CFOP errado; vai para 1.102 e mantém o crédito, senão o imposto é cobrado duas vezes.
         "manter" na tela desfaz os dois."""
         if oper != "0" or emit != "1":
             return
@@ -1145,14 +1144,13 @@ class Corretor:
                 continue
             if cfop != "1403" and not st:
                 continue
-            (self.st_auto if cfop == "1403" else self.st_itens)[k] = (nd, icms)
-            if self.st_acao == "manter" or cfop != "1403" and self.st_acao != "tirar":
+            self.st_itens[k] = (nd, icms)
+            if self.st_acao == "manter":
                 continue
             _s(r, 10, cst[0] + ("90" if num(g(r, 18)) > 0 or cst[-2:] not in ("00", "10", "20", "30", "60", "70") else "60"))
             for n in (13, 14, 15):
                 _s(r, n, "0")
-            self.mudou("ST_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes, f"CST {g(r, 10)} sem crédito (" + (
-                "CFOP 1.403" if cfop == "1403" else "ICMS retido por ST, confirmado na tela") + ")", nd)
+            self.mudou("ST_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes, f"CST {g(r, 10)} sem crédito (compra com ST)", nd)
 
     def _cfop_uf(self, d, oper, nd):
         """CFOP trocado de UF: 5.xxx/1.xxx com participante de outra UF, ou 6.xxx/2.xxx com participante da mesma UF.
@@ -1888,7 +1886,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 apuracao=dict(antes=apur0, depois=apur1),
                 st_credito=dict(ref=ST_CREDITO, acao=c.st_acao, **{pre + campo: v for pre, q in (
-                    ("", c.st_itens), ("auto_", c.st_auto), ("troca_", c.st_troca)) for campo, v in (
+                    ("", c.st_itens), ("troca_", c.st_troca)) for campo, v in (
                     ("itens", len(q)), ("notas", len({k[:2] for k in q})), ("icms", round(sum(v for _, v in q.values()), 2)))}),
                 automaticos=c.automaticos, sefaz=quadro, sefaz_notas=sefaz,
                 comparacao=comparar(antes, depois), linhas=(L0, c.L))

@@ -75,9 +75,9 @@ fora dos valores válidos.
 - ICMS a recolher (regra da Lariane, 22/12/2026): o SPED não pode ficar abaixo do que a SEFAZ espera no mês. O programa estima o
   esperado (débitos menos créditos das notas importadas, pela emissão), também sem o crédito de ST, e alerta com o motivo.
 - Compra com ST e crédito: RICMS/SC, art. 34, II, veda, salvo art. 23-A do Anexo 3 (texto não conferido: o site da SEF não abriu).
-  CFOP 1.403: o programa tira o crédito sozinho (Lariane, 22/12/2026), CST x60. Item em 1.403 que veio sem ST (CST 00/20) e é
-  vendido com débito vai para 1.102 e mantém o crédito. Outros CFOP com CST de ST (1.910, 2.403): só com "sim" na tela, guardado
-  por empresa. "Desfazer" na tela devolve tudo.
+  O programa tira sozinho (Lariane, 22/12/2026), CST x60, no CFOP 1.403 e em outros com CST de ST (1.910, 2.403). Item em 1.403 que veio sem ST (CST 00/20) e é
+  vendido com débito vai para 1.102 e mantém o crédito. "Desfazer" na tela devolve tudo e fica
+  guardado por empresa.
 - Crédito das compras (regra da Lariane, 22/12/2026): o ICMS segue o destacado na nota, inclusive em bonificação (1.910) e outras
   entradas (1.949). O programa iguala sozinho, com desfazer, quando os itens do SPED são os da nota (mesmo número e valor).
   Ficam sem o crédito: uso e consumo e ativo (x556, x407, x551, x406) e mercadoria com ST. Fornecedor do Simples não é mexido (o
