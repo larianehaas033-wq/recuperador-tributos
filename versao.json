@@ -1,13 +1,13 @@
 {
-  "versao": "2.1.17",
+  "versao": "2.1.18",
   "publicado_em": "2026-12-22",
-  "pacote": "atualizacoes/sistema-2.1.17.zip",
-  "sha256": "62f6cb443284460bb4ebfea64b450084ca437886d284a8453d062a29812802b9",
+  "pacote": "atualizacoes/sistema-2.1.18.zip",
+  "sha256": "e988b7bb9c3390989ab6eb967520861e6014b8343a9df65900a8c925250a4a41",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.21.3",
   "notas": [
-    "Validar SPED: os ajustes feitos na tela ficam guardados por CNPJ e mês e voltam ao subir o arquivo de novo (só na nota que não mudou)",
-    "Validar SPED: nada baixa sozinho; botões para baixar o SPED corrigido e o relatório; nome do arquivo sem _validado repetido",
-    "Usuários: confirmação antes de mudar o perfil; versão sempre visível"
+    "Nota própria: vale o ICMS destacado na nota autorizada; a sugestão por item muda só CST e CFOP",
+    "Nota própria com CST 20 e base cheia: o CST vira 00 sozinho (com desfazer); alíquota interestadual errada vira informação",
+    "Reclassificação (5.926/1.926) com ICMS destacado: o SPED mantém o destaque, com orientação para as próximas notas"
   ]
 }
