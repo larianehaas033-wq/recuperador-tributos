@@ -309,7 +309,7 @@ export default function Precificacao({ remoto }) {
   const c = dados.clientes.find((x) => x.id === escolhido)
   return (
     <>
-      <Titulo sub="Preço de venda sugerido a partir do custo, com os impostos de 2027 (CBS 10,4% e IBS 0,1%, por fora) conforme o regime do cliente.">Precificação</Titulo>
+      <Titulo sub="Preço de venda sugerido a partir do custo, com os impostos de 2027 (CBS 10,4% e IBS 0,1%, por fora, a partir de março) conforme o regime do cliente.">Precificação</Titulo>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {[['calcular', 'Calcular preço'], ['config', 'Regime e margens']].map(([k, t]) => (
           <button key={k} onClick={() => setAba(k)} className={`rounded-md px-4 py-2 text-sm ${aba === k ? 'bg-navy text-white' : 'border border-line bg-white'}`}>{t}</button>

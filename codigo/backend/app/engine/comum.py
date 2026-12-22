@@ -19,6 +19,11 @@ ZERO = Decimal("0")
 CENTAVO = Decimal("0.01")
 
 
+# Virada para a CBS: o acordo homologado pelo STF em 21/12/2026 (ADIs 8.053 e 8.071, sujeito a referendo do Plenário)
+# manteve PIS e COFINS até 28/02/2027 e adiou a CBS, as novas alíquotas do IBS e o Imposto Seletivo para 01/03/2027.
+INICIO_CBS = "2027-03-01"
+
+
 def D(v) -> Decimal:
     """Valor monetário ou alíquota em Decimal. Floats vindos do arquivo passam pelo texto (repr), que devolve
     exatamente o número escrito no SPED/XML (até 15 dígitos significativos): 13.02 → Decimal('13.02')."""

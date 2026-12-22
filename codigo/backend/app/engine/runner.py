@@ -10,7 +10,7 @@ import polars as pl
 
 from .. import db
 from ..rules.loader import carregar
-from .comum import (NUM_COLS, ZERO, Credito, D, operacao, data_corte, data_pagamento, fator_selic, prescrito_credito,
+from .comum import (INICIO_CBS, NUM_COLS, ZERO, Credito, D, operacao, data_corte, data_pagamento, fator_selic, prescrito_credito,
                     prescrito_restituicao, r2, to_frame)
 from .icms import MotorIcms
 from .lc224 import MotorLC224
@@ -523,9 +523,9 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             c.prescrito = int(prescrito_restituicao(c.periodo, hoje))
         elif c.natureza == "CREDITO_EXTEMPORANEO":
             c.prescrito = int(prescrito_credito(c.data, hoje))
-        if c.periodo and c.periodo >= "2027-01" and c.tributo in ("PIS", "COFINS"):
+        if c.periodo and c.periodo >= INICIO_CBS[:7] and c.tributo in ("PIS", "COFINS"):
             c.excluido = 1
-            c.observacao += " PIS/COFINS extintos a partir de 2027 (LC 214/2025)."
+            c.observacao += " PIS/COFINS extintos a partir de 01/03/2027 (LC 214/2025; acordo no STF, ADIs 8.053 e 8.071)."
 
     _aplicar_limites(creditos, apuracoes, selic, hoje, avisos)
     resumo = _resumo(creditos, base)

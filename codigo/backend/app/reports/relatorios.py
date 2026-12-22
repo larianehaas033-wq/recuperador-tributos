@@ -247,7 +247,7 @@ def gerar_excel(analise_id: int) -> Path:
         "do produto confere com o texto legal ou o fornecedor tratou o mesmo NCM da mesma forma no XML de compra; "
         "nos créditos de compra, quando o cadastro 0200 mostra revenda/insumo e o item foi revendido. "
         "O que não se comprova fica listado com o motivo, fora dos totais.",
-        "PIS e COFINS são extintos em 01/01/2027 (LC 214/2025); valores de competências até 12/2026 continuam "
+        "PIS e COFINS são extintos em 01/03/2027 (LC 214/2025; acordo no STF, ADIs 8.053 e 8.071); valores de competências até 02/2027 continuam "
         "recuperáveis dentro do prazo de 5 anos.",
         f"Base de regras usada: {a['versao_regras']}.",
     ]

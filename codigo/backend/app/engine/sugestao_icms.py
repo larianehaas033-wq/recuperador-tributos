@@ -158,8 +158,8 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
     if interna:
         cesta = cesta_sc(base, ncm, desc, uf_emp)
         if cesta:
-            if (data_iso or "") > "2026-12-31":
-                conferir.append("Redução da cesta básica prorrogada para 2027 com condições: confira.")
+            if (data_iso or "") > "2031-12-31":
+                conferir.append("Redução da cesta básica prevista até 31/12/2031 (Lei SC 20.138/2026): confira a prorrogação.")
             al, _ = _aliq_interna(base, uf_emp, ncm, desc)
             if contribuinte and (data_iso or "9999") >= "2020-03-01":
                 al = 12.0                                  # base reduzida sobre a alíquota de 12% (mesma carga de 7%)

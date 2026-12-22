@@ -8,7 +8,7 @@ Preço sugerido pelo markup sobre o preço de venda (sem IBS e CBS):
   cClassTrib do produto (LC 214/2025, art. 12, § 2º) e somados para chegar ao preço final ao consumidor. O imposto a
   pagar é o débito menos o crédito da compra.
 - 2027: CBS 10,4% (Resolução do Senado nº 61/2026 menos 0,1 ponto, art. 347) e IBS 0,05% + 0,05% (art. 344);
-  PIS e Cofins extintos.
+  cobrados a partir de 01/03/2027, quando PIS e Cofins são extintos (acordo no STF, ADIs 8.053 e 8.071).
 """
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ from .. import config, db
 from ..parsers.nfe_xml import _strip_ns, iter_xml_sources
 from ..rules.loader import carregar
 from . import correcoes
-from .comum import contem, norm
+from .comum import INICIO_CBS, contem, norm
 from .consulta_ncm import aliquotas_efetivas, cesta_nacional, cesta_sc, consultar, so_digitos, tabela
 from ..parsers.sped_common import only_cnpj
 
-DATA_REF = "2027-01-01"
+DATA_REF = INICIO_CBS
 REGIMES = {"SIMPLES": "Simples Nacional (IBS e CBS no DAS)",
            "SIMPLES_HIBRIDO": "Simples Nacional híbrido (IBS e CBS por fora)",
            "PRESUMIDO": "Lucro Presumido", "REAL": "Lucro Real"}
@@ -432,7 +432,7 @@ def gerar_excel(c: dict, linhas: list[dict]) -> Path:
     ws["A1"] = f"Precificação 2027 · {c['nome']} · {REGIMES[c['regime']]}"
     ws["A1"].font = Font(bold=True, size=14, color=NAVY)
     ws["A2"] = ("Preço sugerido sem IBS/CBS (markup sobre o preço de venda) e preço final com IBS/CBS por fora. "
-                "CBS 10,4% e IBS 0,1% em 2027 (Resolução do Senado nº 61/2026; LC 214/2025, arts. 344 e 347), com a "
+                "CBS 10,4% e IBS 0,1% a partir de 01/03/2027 (Resolução do Senado nº 61/2026; LC 214/2025, arts. 344 e 347), com a "
                 "redução do cClassTrib de cada produto. Valores por unidade.")
     ws.merge_cells("A2:T2")
     ws["A2"].alignment = Alignment(wrap_text=True)

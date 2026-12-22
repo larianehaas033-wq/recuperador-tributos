@@ -18,7 +18,7 @@ from ..parsers.sped_common import only_cnpj
 from ..parsers.nfe_xml import _strip_ns, iter_xml_sources
 from ..rules.loader import carregar
 from . import catalogo
-from .comum import norm
+from .comum import INICIO_CBS, norm
 from . import correcoes
 from .consulta_ncm import alerta_ncm, aplicar_escolha, arred2, calcular, consultar, opcoes, so_digitos, tabela
 
@@ -458,8 +458,8 @@ def processar(paths: list[Path], data_ref: str | None = None, progress=None, lot
             it["ncm"] = ja_corr[k]["ncm_correto"]
 
     hoje = date.today().isoformat()
-    # ano de referência: 2027 enquanto 2026 não acabou (a CBS passa a ser cobrada em 2027)
-    ref = data_ref or (hoje if hoje >= "2027-01-01" else "2027-01-01")
+    # ano de referência: 2027 enquanto 2026 não acabou (a CBS passa a ser cobrada em 01/03/2027)
+    ref = data_ref or max(hoje, INICIO_CBS)
     cache: dict = {}
 
     def consulta(ncm, desc, data, escolha=None):
@@ -1213,7 +1213,7 @@ def planilha_cliente(lote: str) -> dict:
         partes.append(f"{n_ncm} com o NCM errado")
     mensagem = (
         "Olá! Revisamos o cadastro tributário dos produtos de vocês para a Reforma Tributária (o IBS e a CBS "
-        "passam a ser cobrados em janeiro de 2027).\n\n"
+        "passam a ser cobrados em março de 2027).\n\n"
         f"Encontramos {len(corrigir)} produtos para corrigir: {' e '.join(partes)}.\n\n"
         + (f"Atenção: {n_reenv} desses produtos já tinham sido enviados antes, mas as notas mais recentes ainda saíram "
            "com o cadastro antigo (veja a coluna Observação).\n\n" if n_reenv else "") +

@@ -109,7 +109,7 @@ function UmProduto({ tabela }) {
             <div className="flex flex-wrap items-center gap-3">
               <span className="num text-lg font-bold text-navy">{fmtNcm(res.ncm)}</span>
               <span className={`chip ${SIT[res.situacao]?.[1]}`}>{SIT[res.situacao]?.[0]}</span>
-              {res.imposto_seletivo && <span className="chip bg-red-50 text-bad">Imposto Seletivo a partir de 2027</span>}
+              {res.imposto_seletivo && <span className="chip bg-red-50 text-bad">Imposto Seletivo a partir de 03/2027</span>}
               {res.cesta_nacional && <span className="chip bg-green-100 text-ok">Cesta Básica Nacional</span>}
               {res.cesta_conferir && <span className="chip bg-green-50 text-ok border border-green-200" title="O Anexo I da LC 214 cita este NCM, com uma condição de produto (próprio para consumo). Confira e confirme a escolha.">Cesta Nacional · conferir</span>}
               {res.cesta_sc && <span className="chip bg-gold-100 text-navy" title={`${res.cesta_sc.fundamento}. ${res.cesta_sc.vigencia}`}>ICMS (estadual) SC: carga de 7%</span>}
