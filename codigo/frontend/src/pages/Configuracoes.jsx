@@ -3,7 +3,7 @@ import { api } from '../api'
 import { Aviso, Icon, Titulo } from '../ui'
 import { Rede, TrocarSenha, Usuarios } from './Acesso'
 
-export default function Configuracoes({ status, sessao, admin }) {
+export default function Configuracoes({ status, sessao, admin, versao }) {
   const [cfg, setCfg] = useState(null)
   const [msg, setMsg] = useState(null)
   const [procurando, setProcurando] = useState(false)
@@ -23,7 +23,23 @@ export default function Configuracoes({ status, sessao, admin }) {
     return (
       <>
         <Titulo sub="As configurações do programa ficam com o administrador.">Minha conta</Titulo>
-        <div className="card max-w-md p-5"><div className="mb-3 font-semibold text-navy">Trocar minha senha</div><TrocarSenha /></div>
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="card p-5">
+            <div className="font-semibold text-navy">Versão do programa</div>
+            <div className="mt-2 text-sm">Versão instalada: <b>{status?.versao_programa}</b></div>
+            {versao?.nova && <div className="mt-3"><Aviso>A versão {versao.disponivel} já está disponível. Peça ao administrador para instalar.</Aviso></div>}
+            <p className="mt-2 text-sm text-muted">{sessao.local ? 'Quem instala a versão nova é o administrador do programa.' : 'O programa fica no servidor do escritório. Quando o administrador instala a versão nova lá, ela vale para todos os computadores: aqui não há nada para atualizar.'}</p>
+            <p className="mt-2 text-sm text-muted">Seu perfil no programa é <b>Usuário</b>. Ser administrador do Windows não muda isso. Para atualizar por aqui, um administrador do programa precisa abrir Configurações → Usuários e clicar em "Tornar admin" no seu nome.</p>
+          </div>
+          <div className="card p-5"><div className="mb-3 font-semibold text-navy">Trocar minha senha</div><TrocarSenha /></div>
+          {!sessao.local && (
+            <div className="card p-5">
+              <div className="font-semibold text-navy">Atalho na Área de Trabalho</div>
+              <p className="mt-1 text-sm text-muted">Se o atalho deste computador aparece com o ícone do Edge, baixe o arquivo abaixo e abra-o: ele cria o atalho com o ícone do programa.</p>
+              <a className="btn-ghost mt-3" href="/api/rede/atalho"><Icon name="arquivo" />Criar atalho neste computador</a>
+            </div>
+          )}
+        </div>
       </>
     )
   }

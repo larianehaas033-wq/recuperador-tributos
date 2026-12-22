@@ -86,3 +86,27 @@ def test_nao_fica_sem_administrador(limpo):
 
 def test_rede_exige_admin_criado(limpo):
     assert TestClient(app, client=LOCAL).post("/api/rede/ativar").status_code == 400
+
+
+def test_perfil_novo_vale_sem_entrar_de_novo_e_versao_aparece_antes_do_login(limpo):
+    """A usuária virou administrador com a tela aberta: o status já devolve o perfil novo e ela pode atualizar."""
+    from app import config
+    local = TestClient(app, client=LOCAL)
+    local.post("/api/usuarios", json={"nome": "Lariane", "login": "lari", "senha": "senha1234"})
+    uid = local.post("/api/usuarios", json={"nome": "Joana", "login": "joana", "senha": "provisoria1"}).json()["id"]
+    remoto = TestClient(app, client=REMOTO)
+    assert remoto.get("/api/auth/estado").json()["versao_programa"] == config.VERSION
+    remoto.post("/api/auth/login", json={"login": "joana", "senha": "provisoria1"})
+    assert remoto.get("/api/status").json()["usuario"]["admin"] is False
+    assert remoto.post("/api/atualizar-programa").status_code == 403
+    assert local.put(f"/api/usuarios/{uid}", json={"admin": True}).status_code == 200
+    assert remoto.get("/api/status").json()["usuario"]["admin"] is True
+    assert remoto.get("/api/usuarios").status_code == 200
+
+
+def test_atalho_baixado_sem_login_troca_icone_do_atalho_do_edge(limpo):
+    auth.criar_usuario("Lariane", "lari", "senha1234", admin=True)
+    remoto = TestClient(app, client=REMOTO)
+    vbs = remoto.get("/api/rede/atalho")
+    assert vbs.status_code == 200 and "velho.IconLocation" in vbs.text
+    assert remoto.get("/fiscal.ico").content[:4] == b"\x00\x00\x01\x00"
