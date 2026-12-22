@@ -1125,7 +1125,8 @@ class Corretor:
         O programa tira sozinho no CFOP 1.403 e em qualquer CFOP com CST de ST (x10, x30, x60, x70), como bonificação
         1.910 e compra 2.403 (regra da Lariane, 22/12/2026). Exceção: item em 1.403 que veio sem ST (CST 00/20) e é
         vendido com débito entrou no CFOP errado; vai para 1.102 e mantém o crédito, senão o imposto é cobrado duas vezes.
-        "manter" na tela desfaz os dois."""
+        "manter" na tela desfaz os dois: cabe nas exceções do Anexo 3, art. 23-A (indústria, agropecuária, exportação,
+        ativo, transporte, refeição tributada, mercadoria excluída da ST)."""
         if oper != "0" or emit != "1":
             return
         for r in d:

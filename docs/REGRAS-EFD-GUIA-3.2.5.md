@@ -74,7 +74,11 @@ fora dos valores válidos.
   crédito da nota. Os dois têm desfazer. Sem saber o que foi vendido, continua como lista para confirmar.
 - ICMS a recolher (regra da Lariane, 22/12/2026): o SPED não pode ficar abaixo do que a SEFAZ espera no mês. O programa estima o
   esperado (débitos menos créditos das notas importadas, pela emissão), também sem o crédito de ST, e alerta com o motivo.
-- Compra com ST e crédito: RICMS/SC, art. 34, II, veda, salvo art. 23-A do Anexo 3 (texto não conferido: o site da SEF não abriu).
+- Compra com ST e crédito: RICMS/SC, art. 34, II, veda, salvo art. 23-A do Anexo 3.
+  Exceções (texto lido em 22/12/2026): matéria-prima ou material secundário de indústria com produto tributado; produção
+  agropecuária; exportação; ativo permanente; transporte interestadual/intermunicipal; refeição de bar/restaurante com saída
+  tributada; estoque de mercadoria excluída do regime. § 2º: furto, roubo, extravio ou deterioração dão crédito só do imposto
+  retido por ST, conforme o art. 180 do Anexo 5 (não lido). Bebida para revenda em supermercado não entra em nenhuma.
   O programa tira sozinho (Lariane, 22/12/2026), CST x60, no CFOP 1.403 e em outros com CST de ST (1.910, 2.403). Item em 1.403 que veio sem ST (CST 00/20) e é
   vendido com débito vai para 1.102 e mantém o crédito. "Desfazer" na tela devolve tudo e fica
   guardado por empresa.

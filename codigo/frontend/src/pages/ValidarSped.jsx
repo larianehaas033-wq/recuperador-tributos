@@ -751,7 +751,7 @@ function CreditoSt({ q, escolhas, setEscolhas, aplicar, rodando }) {
     <div className="rounded-xl border border-line bg-white p-4">
       <div className="mb-1 font-semibold text-navy">Crédito de ICMS em compras com ST</div>
       <div className="mb-2 space-y-1 text-xs text-muted">
-        <div>O RICMS/SC, art. 34, II, não dá crédito nessas compras, salvo as exceções do art. 23-A do Anexo 3.</div>
+        <div>O RICMS/SC, art. 34, II, não dá crédito nessas compras. Só cabe desfazer nas exceções do Anexo 3, art. 23-A: matéria-prima de indústria ou produção agropecuária, exportação, ativo permanente, transporte interestadual ou intermunicipal, refeição de bar ou restaurante com saída tributada, e estoque de mercadoria excluída da ST. Em furto, roubo, extravio ou deterioração, o crédito é só do ICMS retido por ST (§ 2º; ver o art. 180 do Anexo 5).</div>
         {q.itens > 0 && <div>{q.itens} item(ns) de {q.notas} nota(s), <b>{br(q.icms)}</b> de crédito {desfeito ? 'mantido por decisão sua' : 'que o programa tirou sozinho'}: CFOP 1.403 e outros com CST de ST (bonificação, compra de outro estado).</div>}
         {q.troca_itens > 0 && <div>{q.troca_itens} item(ns) estavam em 1.403, mas vieram sem ST e são vendidos com débito: {desfeito ? 'ficaram em 1.403 por decisão sua' : 'passaram para 1.102'}, com o crédito de {br(q.troca_icms)}.</div>}
         <div>A resposta vale para todas as notas e para os próximos meses desta empresa.</div>
