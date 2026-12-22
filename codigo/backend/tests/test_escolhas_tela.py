@@ -57,17 +57,22 @@ def test_entrada_troca_o_cst_para_00(tmp_path):
 
 
 def test_saida_propria_so_troca_o_cst_e_pede_cce(tmp_path):
+    # nota própria com base cheia: o ICMS destacado vale; o CST vira sem redução sozinho, com desfazer e CC-e
     L = [ln.replace("|C190|000|5102|", "|C190|020|5102|") for ln in montar()]
-    r, _ = rodar(tmp_path, L)
-    p = pend(r, "C190_RED_BC")
-    assert p["acoes"] == ["cst_sem_reducao"]                                 # saída: a base é a da nota
-    r, B = rodar(tmp_path, L, {p["ref"]: {"acao": "cst_sem_reducao"}})
+    r, B = rodar(tmp_path, L)
+    assert not any(x["codigo"] == "C190_RED_BC" for x in r["pendentes"])
     assert any(x[0] == "C190" and x[1] == "000" and x[2] == "5102" for x in B)
+    auto = next(a for a in r["automaticos"] if a["codigo"] == "C190_RED_AUTO")
+    assert "ICMS destacado" in auto["motivo"]
+    assert next(x for x in B if x[0] == "E110")[1] == next(x for x in campos(L) if x[0] == "E110")[1]
     cce = pend(r, "CST_CCE")
     assert "CC-e" in cce["motivo"] and cce["acoes"] == ["resolvido"]
-    r, _ = rodar(tmp_path, L, {p["ref"]: {"acao": "cst_sem_reducao"}, cce["ref"]: {"acao": "resolvido"}})
+    r, _ = rodar(tmp_path, L, {cce["ref"]: {"acao": "resolvido"}})
     assert not any(x["codigo"] == "CST_CCE" for x in r["pendentes"])
     assert any(x["codigo"] == "CST_CCE" for x in r["conferidos"])
+    r, B = rodar(tmp_path, L, {auto["ref"]: {"acao": "desfazer"}})              # desfeito: volta para a tela
+    assert pend(r, "C190_RED_BC")["acoes"] == ["cst_sem_reducao"]
+    assert any(x[0] == "C190" and x[1] == "020" for x in B)
 
 
 def _cfop_6949():
@@ -75,11 +80,13 @@ def _cfop_6949():
     return _com_saida_itens("6949", 12, 60, part="EU", extra_0150=proprio)
 
 
-def test_cfop_cce_e_aliquota_marcados_como_resolvidos(tmp_path):
+def test_cfop_cce_resolvido_e_aliquota_so_informacao(tmp_path):
     r, _ = rodar(tmp_path, _cfop_6949())
-    cce, al = pend(r, "CFOP_UF_CCE"), pend(r, "CFOP_UF_ALIQUOTA")
-    assert cce["fora_do_sped"] == "CC-e" and al["fora_do_sped"] == "nota complementar"
-    r, B = rodar(tmp_path, _cfop_6949(), {cce["ref"]: {"acao": "resolvido"}, al["ref"]: {"acao": "resolvido"}})
+    cce = pend(r, "CFOP_UF_CCE")
+    assert cce["fora_do_sped"] == "CC-e"
+    assert not any(p["codigo"] == "CFOP_UF_ALIQUOTA" for p in r["pendentes"])  # nota própria: vale o ICMS da nota
+    assert any(p["codigo"] == "CFOP_UF_ALIQUOTA" for p in r["conferidos"])
+    r, B = rodar(tmp_path, _cfop_6949(), {cce["ref"]: {"acao": "resolvido"}})
     assert not any(p["codigo"].startswith("CFOP_UF") for p in r["pendentes"])
     assert {p["codigo"] for p in r["conferidos"]} == {"CFOP_UF_CCE", "CFOP_UF_ALIQUOTA"}
     assert any(x[0] == "C190" and x[2] == "5949" for x in B)                  # a troca no SPED continua

@@ -221,8 +221,9 @@ def test_cfop_interestadual_para_participante_da_mesma_uf_vira_interno(tmp_path)
     assert (m["antes"], m["depois"]) == ("6949", "5949")         # relatório mostra o CFOP antigo e o novo
     cce = next(p for p in r["pendentes"] if p["codigo"] == "CFOP_UF_CCE")
     assert cce["valor"] == "6949 -> 5949" and "CC-e" in cce["motivo"]
-    al = next(p for p in r["pendentes"] if p["codigo"] == "CFOP_UF_ALIQUOTA")
-    assert "12,00%" in al["valor"] and "a menor" in al["motivo"]   # alíquota interestadual em operação interna
+    al = next(p for p in r["conferidos"] if p["codigo"] == "CFOP_UF_ALIQUOTA")    # nota própria: só informação
+    assert "12,00%" in al["valor"] and "a menor" in al["motivo"]
+    assert not any(p["codigo"] == "CFOP_UF_ALIQUOTA" for p in r["pendentes"])   # alíquota interestadual em operação interna
     assert not _cfop_uf(r["depois"])
     assert r["depois"]["erros"] == 0 and r["comparacao"]["erros_novos"] == 0
     assert next(x for x in B if x[0] == "E110")[1] == "60,00"     # o imposto não muda: só o CFOP
@@ -257,7 +258,7 @@ def test_venda_interna_a_contribuinte_de_outra_uf_vira_interestadual(tmp_path):
     B = campos(ler(tmp_path / "c.txt")[0])
     assert any(x[0] == "C190" and x[2] == "6102" for x in B)
     assert any(p["codigo"] == "CFOP_UF_CCE" and p["valor"] == "5102 -> 6102" for p in r["pendentes"])
-    assert any(p["codigo"] == "CFOP_UF_ALIQUOTA" and "a maior" in p["motivo"] for p in r["pendentes"])
+    assert any(p["codigo"] == "CFOP_UF_ALIQUOTA" and "a maior" in p["motivo"] for p in r["conferidos"])
     assert not _cfop_uf(r["depois"]) and r["comparacao"]["erros_novos"] == 0
 
 

@@ -232,9 +232,41 @@ def _com_sugestao(L, c, res: dict) -> dict:
     for x in res["itens"]:
         try:
             x["sugestao"] = sugerir(x, uf_emp, uf_part, dt.isoformat() if dt else None, contribuinte=contrib)
+            if g(c, 3) == "0" and x["sugestao"] and "cst" in x["sugestao"]:
+                x["sugestao"] = icms_da_nota_vale(x, x["sugestao"])
         except Exception:                                    # sugestão nunca impede abrir a nota
             x["sugestao"] = None
     return res
+
+
+CST_SEM_ICMS_PROPRIO = {"30", "40", "41", "50", "60"}
+
+
+def icms_da_nota_vale(x: dict, sug: dict) -> dict:
+    """Nota própria: o ICMS destacado na nota autorizada é o que vale (o Estado cobra o que foi destacado, mesmo que
+    a nota tenha saído errada). A sugestão mantém base, alíquota e ICMS do item; só CST e CFOP podem mudar, sem mudar
+    o imposto. O que a regra pediria fica no motivo, como informação."""
+    f = lambda k: round(float(x.get(k) or 0), 2)  # noqa: E731
+    bc, al, icms = f("bc"), f("aliq"), f("icms")
+    cst = str(x.get("cst") or "").zfill(3)
+    novo = str(sug.get("cst") or cst).zfill(3)
+    valor = round(f("vl_item") - f("vl_desc"), 2)
+    if icms > 0 and novo[1:] in CST_SEM_ICMS_PROPRIO:
+        novo = cst                                     # a nota destacou ICMS: não sugere CST sem imposto
+    elif icms <= 0 and novo[1:] not in CST_SEM_ICMS_PROPRIO | {"90", "51"}:
+        novo = cst                                     # a nota não destacou: CST tributado sem ICMS fica como está
+    if novo[1:] in ("20", "70") and bc >= valor - 0.01:
+        novo = novo[0] + {"20": "00", "70": "10"}[novo[1:]]   # base cheia: sem redução
+    elif novo[1:] in ("00", "10") and 0 < bc < valor - 0.01 and cst[1:] in ("20", "70"):
+        novo = cst                                     # a nota reduziu a base: o CST com redução fica
+    if novo[0] != cst[0] and cst[0] in "012345678":
+        novo = cst[0] + novo[1:]
+    pela_regra = ""
+    if abs(float(sug.get("aliq") or 0) - al) > 0.005 or abs(float(sug.get("icms") or 0) - icms) > 0.01:
+        pela_regra = (f" Pela regra seria {fv(float(sug.get('aliq') or 0))}% (ICMS {fv(float(sug.get('icms') or 0))}), "
+                      f"mas na nota própria vale o ICMS destacado ({fv(icms)}).")
+    ok = novo == cst and str(sug.get("cfop") or "") == str(x.get("cfop") or "")
+    return dict(sug, cst=novo, aliq=al, bc=bc, icms=icms, ok=ok, motivo=str(sug.get("motivo") or "") + pela_regra)
 
 
 def ref_nota(c: list[str]) -> str:
@@ -996,11 +1028,15 @@ class Corretor:
             else:
                 motivo = (f"Operação interestadual ({novo}) com alíquota de {fv(al)}%, que não é interestadual (4%, 7% "
                           "ou 12%): o ICMS pode ter saído a maior, e o DIFAL pode ser devido. Confira a nota.")
-            self._pendente(dict(codigo="CFOP_UF_ALIQUOTA", registro="C170", campo="ALIQ_ICMS", nota=nd,
-                                valor=f"{cf} -> {novo}, {fv(al)}%", motivo=motivo,
-                                ref=self._ref + f"#CFOP_UF_ALIQUOTA|{cf}|{novo}|{al:.2f}",
-                                acoes=["resolvido", "manter_cfop"],
-                                fora_do_sped="nota complementar" if lado == "menor" else "conferir a nota"))
+            # nota própria: o ICMS destacado na nota autorizada é o que vale e o que se recolhe; não vira pendência
+            ref = self._ref + f"#CFOP_UF_ALIQUOTA|{cf}|{novo}|{al:.2f}"
+            if not any(x.get("ref") == ref for x in self.conferidos):
+                self.conferidos.append(dict(
+                    codigo="CFOP_UF_ALIQUOTA", registro="C170", campo="ALIQ_ICMS", nota=nd, ref=ref,
+                    valor=f"{cf} -> {novo}, {fv(al)}%",
+                    motivo="Só informação: " + motivo.split(":")[0] + f", o ICMS pode ter saído a {lado}. O SPED "
+                           "segue o ICMS destacado na nota autorizada, que é o que o Estado cobra." + (
+                               " O ICMS a maior pode interessar à recuperação." if lado == "maior" else "")))
         if conferir:
             self.pendente.append(dict(
                 codigo="CFOP_UF", registro="C170", campo="CFOP", nota=nd, valor=", ".join(sorted(conferir)),
@@ -1111,24 +1147,17 @@ class Corretor:
                        "antigo. Emita CC-e trocando o CST (o imposto não muda)."))
 
     def _reclass_com_icms(self, c, c170, r190, nd):
-        """Reclassificação (CFOP 1.926/5.926) não pode ter ICMS destacado: o débito da 5.926 e o crédito da 1.926
-        duplicariam o imposto. No SPED, base, alíquota e ICMS ficam zerados (itens e C190) e o CST vira x90."""
-        cst, cfop = g(r190, 2).zfill(3), g(r190, 3)
-        antes = f"CST {cst}, base {g(r190, 6)}, {g(r190, 4)}%, ICMS {g(r190, 7)}"
-        for x in c170:
-            if g(x, 11) == cfop:
-                for n in (13, 14, 15):
-                    _s(x, n, "0")
-                _s(x, 10, g(x, 10).zfill(3)[0] + "90")
-        for n in (4, 6, 7, 10):
-            _s(r190, n, "0")
-        _s(r190, 2, cst[0] + "90")
-        self.mudou("RECLASS_ICMS", r190, f"ICMS (CFOP {cfop})", antes, f"CST {cst[0]}90 sem ICMS", nd)
-        self.pendente.append(dict(
-            codigo="RECLASS_ICMS", registro="C190", campo="VL_ICMS", valor=antes, nota=nd, ref_nota=self._ref,
-            motivo="Nota de reclassificação (CFOP 1.926/5.926) com ICMS destacado: o programa zerou base e ICMS no SPED, "
-                   "porque o destaque duplicaria o imposto (débito na 5.926 e crédito na 1.926). A nota autorizada "
-                   "continua com o destaque: confira com a contadora (a CC-e não corrige imposto)."))
+        """Reclassificação (CFOP 1.926/5.926) com ICMS destacado: o SPED segue a nota autorizada (o Estado cobra o
+        que foi destacado), então nada muda no arquivo. Fica só a orientação para as próximas emissões."""
+        cfop = g(r190, 3)
+        ref = f"{self._ref}#RECLASS_ICMS|{cfop}"
+        if not any(x.get("ref") == ref for x in self.conferidos):
+            self.conferidos.append(dict(
+                codigo="RECLASS_ICMS", registro="C190", campo="VL_ICMS", nota=nd, ref=ref,
+                valor=f"CST {g(r190, 2)}, base {g(r190, 6)}, {g(r190, 4)}%, ICMS {g(r190, 7)}",
+                motivo="Só informação: nota de reclassificação (CFOP 1.926/5.926) emitida com ICMS destacado. O SPED "
+                       "segue a nota autorizada, porque o Estado cobra o que foi destacado. Oriente o cliente a "
+                       "emitir as próximas reclassificações sem destaque, para não pagar duas vezes."))
 
     def _aliq_zero(self, c, c170, r190, nd):
         """CST 00/10/20/70 com alíquota e ICMS zerados (advertência do PVA). O imposto não muda; muda o CST:
@@ -1232,6 +1261,15 @@ class Corretor:
                     if regra[0] == "normal" and k_red not in self.escolhas:
                         self._red_sem_reducao(c, c170, r, k_red, regra[1], nd)
                         continue
+                    if g(c, 3) == "0" and k_red not in self.escolhas:
+                        # nota própria: o ICMS destacado na nota autorizada é o que vale (o Estado cobra o que foi
+                        # destacado); base cheia = sem redução, então só o CST muda, com desfazer na tela
+                        info = (" Pela regra de SC a base podia ser reduzida (" + regra[1].split(":")[0] + "); o ICMS a "
+                                "maior pode interessar à recuperação.") if regra[0] == "cesta" else ""
+                        self._red_sem_reducao(c, c170, r, k_red, "Nota própria com base cheia: o ICMS destacado na nota "
+                                              "é o que vale, então o CST passa para sem redução e o imposto não muda."
+                                              + info, nd)
+                        continue
                     self.pendente.append(dict(
                         codigo="C190_RED_BC", registro="C190", campo="CST_ICMS", valor=g(r, 2), nota=nd,
                         regra=regra[1], base_sugerida=regra[2] if len(regra) > 2 else None,
@@ -1240,6 +1278,19 @@ class Corretor:
                         cfop=g(r, 3), aliq=fv(num(g(r, 4))), vl_opr=g(r, 5), vl_bc=g(r, 6),
                         motivo="CST 20/70 sem redução da base (base igual à operação): o CST "
                                "certo é outro ou falta reduzir a base. Confira a nota no sistema."))
+        c190 = [r for r in d if r[0] == "C190"]
+        juntos = {}
+        for r in c190:                    # troca de CST pode repetir CST/CFOP/alíquota de outra linha: junta as duas
+            k = (g(r, 2).zfill(3), g(r, 3), round(num(g(r, 4)), 2))
+            if k in juntos:
+                a = juntos[k]
+                for n in range(5, 12):
+                    _s(a, n, fv(num(g(a, n)) + num(g(r, n))))
+                d = [x for x in d if x is not r]
+                self.mudou("C190_JUNTOU", a, f"C190 {k[0]}/{k[1]}/{fv(k[2])}%", "2 linhas", "1 linha (somadas)", nd)
+            else:
+                juntos[k] = r
+        c190 = list(juntos.values())
         ano = data(g(self.L[0], 4)).year if data(g(self.L[0], 4)) else 2026
         if c190 and ano <= 2026:
             dif = round(num(g(c, 12)) - sum(num(g(r, 5)) for r in c190), 2)

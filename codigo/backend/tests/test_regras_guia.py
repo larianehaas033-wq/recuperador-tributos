@@ -206,13 +206,31 @@ def test_aliquota_zero_reclassificacao_e_entrada_viram_90_sozinhas(tmp_path):
     assert any(p["codigo"] == "ALIQ_ICMS_ZERO" for p in r["pendentes"])
 
 
-def test_reclassificacao_com_icms_destacado_e_zerada(tmp_path):
+def test_reclassificacao_com_icms_destacado_segue_a_nota(tmp_path):
     L = [ln.replace("|C190|000|5102|", "|C190|000|5926|") for ln in montar()]
     r, B = rodar(tmp_path, L)
     c190 = next(x for x in B if x[0] == "C190" and x[2] == "5926")
-    assert (c190[1], c190[5], c190[6]) == ("090", "0", "0")
-    assert any(p["codigo"] == "RECLASS_ICMS" for p in r["pendentes"])
-    assert next(x for x in B if x[0] == "E110")[1] in ("0", "0,00")       # débito sai da apuração
+    antes = next(x for x in campos(L) if x[0] == "C190" and x[2] == "5926")
+    assert (c190[1], c190[5], c190[6]) == ("000", antes[5], antes[6])       # o destaque da nota fica
+    assert not any(p["codigo"] == "RECLASS_ICMS" for p in r["pendentes"])
+    assert "próximas" in next(p for p in r["conferidos"] if p["codigo"] == "RECLASS_ICMS")["motivo"]
+    assert next(x for x in B if x[0] == "E110")[1] == next(x for x in campos(L) if x[0] == "E110")[1]
+
+
+def test_nota_propria_sugere_so_cst_e_cfop_sem_mudar_o_icms():
+    from app.engine.correcao_validacao import icms_da_nota_vale
+    from app.engine.sugestao_icms import sugerir
+    carne = dict(ncm="02013000", descricao="CARNE MOIDA KG", cst="000", cfop="5102", vl_item=16.2, bc=16.2, aliq=17,
+                 icms=2.75)
+    s = icms_da_nota_vale(carne, dict(cst="000", cfop="5102", aliq=12.0, bc=16.2, icms=1.94, motivo="12%."))
+    assert (s["aliq"], s["bc"], s["icms"], s["ok"]) == (17.0, 16.2, 2.75, True) and "vale o ICMS" in s["motivo"]
+    pao = dict(ncm="19059010", descricao="PAO FRANCES", cst="020", cfop="5102", vl_item=6.64, bc=6.64, aliq=17,
+               icms=1.13)
+    sg = sugerir(pao, "SC", None, "2026-11-10", contribuinte=False)
+    s = icms_da_nota_vale(pao, sg)
+    assert s["cst"] == "000" and (s["bc"], s["aliq"], s["icms"]) == (6.64, 17.0, 1.13) and not s["ok"]
+    tom = dict(ncm="07020000", descricao="TOMATE", cst="000", cfop="5102", vl_item=10, bc=10, aliq=17, icms=1.7)
+    assert icms_da_nota_vale(tom, dict(cst="040", cfop="5102", aliq=0, bc=0, icms=0))["cst"] == "000"
 
 
 def test_sugestao_na_entrada_de_frango():
