@@ -1046,6 +1046,9 @@ def validar_sped_nota(lote: str, ref: str):
         return cv.itens_da_nota(L, ref, con, emp["id"] if emp else None)
 
 
+_re_nome = __import__("re").compile(r"((_validado|_validacao)(\s*\(\d+\))?)+$")
+
+
 def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress):
     from .engine import correcao_validacao as cv
     from .engine.validador_sped import campos, g, ler
@@ -1057,7 +1060,8 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
         raise ValueError("O arquivo não é uma EFD ICMS/IPI (a primeira linha tem de ser o registro 0000).")
     progress("Validando e corrigindo", 0.4)
     pasta = config.DATA_DIR / "relatorios"
-    saida = pasta / f"{Path(nome).stem}_validado.txt"
+    base_nome = _re_nome.sub("", Path(nome).stem) or Path(nome).stem     # sem "_validado_validado (3)"
+    saida = pasta / f"{base_nome}_validado.txt"
     # código de receita do E116 informado na tela num mês: fica lembrado para os próximos meses da empresa
     lembrar = config.DATA_DIR / "codigos_receita.json"
     try:
@@ -1071,13 +1075,19 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
             lembrar.write_text(json.dumps(memo, ensure_ascii=False), encoding="utf-8")
     for rec, cod in memo.get(g(z, 7), {}).items():
         escolhas.setdefault(f"E116#{rec}", {"acao": "cod_rec", "codigo": cod, "lembrado": True})
+    # ajustes da tela de uma validação anterior do mesmo CNPJ e mês voltam sozinhos (só para a nota que não mudou)
+    L0 = campos(brutas)
+    escolhas, lembradas = cv.escolhas_lembradas(L0, escolhas)
     with db.tx() as con:
         emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
         r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None, escolhas)
+    cv.guardar_escolhas(L0, {k: e for k, e in escolhas.items() if not k.startswith("E116#")})
     progress("Arquivo corrigido gravado; gerando o relatório em Excel", 0.9)
-    x = cv.gerar_excel(r, nome, pasta)
+    x = cv.gerar_excel(r, f"{base_nome}.txt", pasta)
     out = cv.resumo_api(r, x, saida if corrigir else None)
     out["lote"] = destino.name
+    out["escolhas"] = {k: e for k, e in escolhas.items() if not (k.startswith("E116#") and e.get("lembrado"))}
+    out["escolhas_lembradas"] = lembradas
     out["empresa"] = g(z, 6)
     out["cnpj"] = g(z, 7)
     out["periodo"] = f"{g(z, 4)[2:4]}/{g(z, 4)[4:]}" if len(g(z, 4)) == 8 else ""

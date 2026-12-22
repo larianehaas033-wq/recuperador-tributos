@@ -145,6 +145,76 @@ def guardar_itens(cnpj: str, novos: dict):
         pass
 
 
+def _assinatura_notas(L) -> dict:
+    """Nota (sem o participante) -> (data, valor) do C100, para reconhecer a mesma nota numa nova validação."""
+    out = {}
+    for i, _ in documentos(L):
+        c = L[i]
+        out[_sem_part(ref_nota(c))] = (g(c, 10), num(g(c, 12)))
+    return out
+
+
+def _arq_escolhas(cnpj: str, periodo: str) -> Path:
+    from .. import config
+    return config.DATA_DIR / "escolhas_sped" / f"{re.sub(r'[^0-9A-Za-z]', '', cnpj or 'x')}_{re.sub(r'[^0-9]', '', periodo or 'x')}.json"
+
+
+def escolhas_lembradas(L, escolhas: dict) -> tuple[dict, int]:
+    """Ajustes feitos na tela numa validação anterior do mesmo CNPJ e mês voltam sozinhos, mas só para a nota que
+    continua igual (mesma data e mesmo valor, com 1% de folga): numa retificadora com a nota mudada, não reaplica.
+    Devolve as escolhas completas e quantas vieram da memória."""
+    import json
+    if not L or L[0][0] != "0000":
+        return escolhas, 0
+    try:
+        p = _arq_escolhas(g(L[0], 7), g(L[0], 4))
+        salvas = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except Exception:
+        salvas = {}
+    notas = _assinatura_notas(L)
+    out, n = dict(escolhas), 0
+    for k, e in salvas.items():
+        if k in out or k.startswith("E116#") or "#" not in k and "|" not in k:
+            continue
+        ass = notas.get(_sem_part(k.split("#")[0]))
+        if not ass or not isinstance(e, dict):
+            continue
+        dt, vl = e.get("_nota") or ("", None)
+        if dt != ass[0] or vl is None or abs(vl - ass[1]) > max(0.05, 0.01 * abs(ass[1])):
+            continue
+        out[k] = {x: v for x, v in e.items() if x != "_nota"}
+        n += 1
+    return out, n
+
+
+def guardar_escolhas(L, escolhas: dict):
+    """Guarda os ajustes da tela por CNPJ e mês, com a data e o valor da nota (ver escolhas_lembradas). Ajuste de nota
+    deste arquivo que saiu da tela também sai da memória."""
+    import json
+    if not L or L[0][0] != "0000":
+        return
+    try:
+        p = _arq_escolhas(g(L[0], 7), g(L[0], 4))
+        salvas = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        notas = _assinatura_notas(L)
+
+        def mesma(k, v):                       # ajuste guardado para esta mesma versão da nota
+            ass = notas.get(_sem_part(k.split("#")[0]))
+            dt, vl = (v.get("_nota") or ("", None)) if isinstance(v, dict) else ("", None)
+            return bool(ass) and dt == ass[0] and vl is not None and abs(vl - ass[1]) <= max(0.05, 0.01 * abs(ass[1]))
+        salvas = {k: v for k, v in salvas.items() if not mesma(k, v)}
+        for k, e in escolhas.items():
+            if k.startswith("E116#"):
+                continue
+            ass = notas.get(_sem_part(k.split("#")[0]))
+            if ass and isinstance(e, dict):
+                salvas[k] = dict(e, _nota=list(ass))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(salvas, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def uf_participante(L: list[list[str]], cod_part: str) -> str:
     """UF do participante pelo município do 0150 (os 2 primeiros dígitos do código IBGE)."""
     r = next((r for r in L if r[0] == "0150" and g(r, 2) == cod_part), None)

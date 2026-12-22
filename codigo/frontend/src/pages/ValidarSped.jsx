@@ -348,8 +348,7 @@ export default function ValidarSped() {
       const { job: j } = await api.post(`/api/validar-sped/${res.lote}/escolhas`, { escolhas, corrigir: true })
       const r = await aguardar(j, setJob)
       setRes(r)
-      if (r.sped) baixar(r.sped)
-      setTimeout(() => baixar(r.excel), 800)
+      setEscolhas(r.escolhas || {})
     } catch (e) { setErro(e.message) } finally { setJob(null) }
   }
 
@@ -361,8 +360,7 @@ export default function ValidarSped() {
       const { job: j } = await api.upload('/api/validar-sped?corrigir=true', fd)
       const r = await aguardar(j, setJob)
       setRes(r)
-      if (r.sped) baixar(r.sped)
-      setTimeout(() => baixar(r.excel), 800)
+      setEscolhas(r.escolhas || {})
     } catch (e) { setErro(e.message) } finally { setJob(null) }
   }
 
@@ -391,8 +389,17 @@ export default function ValidarSped() {
             <Kpi rotulo="Erros depois da correção" valor={String(res.depois.erros)} detalhe={`${res.total_pendentes} para corrigir no sistema`} tom={res.depois.erros ? 'risco' : undefined} />
           </div>
           {res.assinado && <Aviso>O arquivo tem assinatura digital (já foi transmitido): a cópia corrigida sai sem a assinatura. Para entregar, transmita como retificadora pelo PVA.</Aviso>}
-          <Aviso tipo="ok">A cópia corrigida <b>{res.sped?.nome}</b> e o relatório <b>{res.excel?.nome}</b> foram para a pasta <b>Downloads</b>. No PVA, importe o arquivo <b>.txt</b> (o Excel é só o relatório). Pode validar de novo a cópia corrigida (com os ajustes feitos na tela): o programa não repete correção.</Aviso>
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white p-4">
+            <div className="mr-auto text-sm text-muted">Faça os ajustes na tela e aplique quantas vezes precisar: nada é baixado até você pedir.
+              Os ajustes ficam guardados para este CNPJ e mês, então dá para subir o original de novo sem refazer. No PVA, importe o <b>.txt</b>.</div>
+            {res.sped && <button className="btn-gold" onClick={() => baixar(res.sped)}><Icon name="arquivo" />Baixar o SPED corrigido (.txt)</button>}
+            {res.excel && <button className="btn-ghost" onClick={() => baixar(res.excel)}>Baixar o relatório (Excel)</button>}
+          </div>
           <QuadroValidacao v={res} />
+          {res.escolhas_lembradas > 0 && (
+            <Aviso tipo="ok">{res.escolhas_lembradas} ajuste(s) feito(s) na tela numa validação anterior deste CNPJ e mês foram reaplicados
+              (só nas notas que não mudaram). Eles aparecem marcados no quadro "Ajustar pela tela"; para desfazer, troque a escolha e aplique de novo.</Aviso>
+          )}
           <QuadroApuracao a={res.apuracao} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <div className="card overflow-hidden">

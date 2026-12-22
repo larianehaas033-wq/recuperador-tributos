@@ -236,3 +236,20 @@ def test_itens_da_nfe_propria_ficam_guardados_para_a_copia_corrigida(tmp_path):
     it = itens_da_nota(B, ref_nota(c100))                                    # validação da cópia corrigida
     assert it["fonte"] == "SPED_ORIGINAL" and it["itens"][0]["ncm"] == "10063021"
     assert it["itens"][0]["sugestao"]
+
+
+def test_ajustes_da_tela_voltam_na_nova_validacao_do_mesmo_mes(tmp_path):
+    from app.engine.correcao_validacao import escolhas_lembradas, guardar_escolhas
+    L = entrada_020()
+    r, _ = rodar(tmp_path, L)
+    ref = next(p for p in r["pendentes"] if p["codigo"] == "C190_RED_BC")["ref"]
+    guardar_escolhas(campos(L), {ref: {"acao": "cst_sem_reducao"}})
+    esc, n = escolhas_lembradas(campos(L), {})                         # sobe o original de novo
+    assert n == 1 and esc[ref]["acao"] == "cst_sem_reducao"
+    r, B = rodar(tmp_path, L, esc)
+    assert not any(p["codigo"] == "C190_RED_BC" for p in r["pendentes"])
+    mudada = [ln.replace("|300,00|1|0|0|300,00|", "|350,00|1|0|0|300,00|") if ln.startswith("|C100|0|1|") else ln
+              for ln in L]                                             # retificadora com a nota mudada
+    assert escolhas_lembradas(campos(mudada), {})[1] == 0
+    guardar_escolhas(campos(L), {})                                    # ajuste tirado da tela sai da memória
+    assert escolhas_lembradas(campos(L), {})[1] == 0
