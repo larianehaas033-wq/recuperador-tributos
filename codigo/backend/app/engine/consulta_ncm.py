@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .. import config
-from .comum import contem, norm, termo
+from .comum import INICIO_CBS, contem, norm, termo
 
 TABELA_BUNDLED = config.APP_DIR / "rules" / "tabela_rfb.json"
 TABELA_LOCAL = config.DATA_DIR / "regras" / "tabela_rfb.json"
@@ -363,7 +363,7 @@ def _anexos_ressalvados(texto: str) -> list[str]:
 
 
 def imposto_seletivo(t: Tabela, ncm: str, data: str) -> dict | None:
-    ref = max(data, "2027-01-01")  # o IS começa em 2027
+    ref = max(data, INICIO_CBS)  # o IS começa junto com a CBS
     achados = [x for x in t.is_ncm if ncm.startswith(x["ncm"]) and _vigente(x, ref)]
     vinc = []
     for v in t.vinculos_do(ncm):
@@ -373,9 +373,9 @@ def imposto_seletivo(t: Tabela, ncm: str, data: str) -> dict | None:
     if not achados and not vinc:
         return None
     aliq = next((x["valor"] for x in achados if x["valor"] is not None), None)
-    return {"sujeito": True, "aliquota": aliq, "a_partir_de": "2027",
+    return {"sujeito": True, "aliquota": aliq, "a_partir_de": "03/2027",
             "observacao": ("Alíquota de " + f"{aliq:g}%" if aliq is not None else
-                           "Produto sujeito ao Imposto Seletivo a partir de 2027; a alíquota ainda não foi fixada "
+                           "Produto sujeito ao Imposto Seletivo a partir de 01/03/2027; a alíquota ainda não foi fixada "
                            "na base oficial (depende de lei ordinária).")}
 
 
