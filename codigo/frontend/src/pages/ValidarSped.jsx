@@ -71,6 +71,9 @@ const GRUPO = (p) => p.codigo === 'E116_COD_REC' ? 'Código de receita do ICMS (
     : p.codigo === 'CST_CCE' ? 'CST trocado em nota própria'
       : p.codigo === 'ALIQ_ICMS_ZERO' ? 'CST tributado com alíquota zero'
       : p.codigo === 'RECLASS_ICMS' ? 'Reclassificação com ICMS destacado'
+      : p.codigo === 'RECLASS_SEM_PAR' ? 'Reclassificação sem a outra nota'
+      : p.codigo === 'RECLASS_PAR_ICMS' ? 'Reclassificação com ICMS diferente nas duas notas'
+      : p.codigo === 'CFOP_UF_ALIQUOTA' ? 'Alíquota fora da operação'
         : String(p.codigo || '').startsWith('CFOP_UF') ? 'CFOP trocado de UF'
           : `Outro ajuste (${p.codigo})`
 
@@ -203,6 +206,32 @@ function QuadroApuracao({ a }) {
 }
 
 // O que o programa não corrigiu sozinho e tem correção possível: a correção é escolhida aqui, item a item
+const soInfo = (p) => String(p.motivo || '').startsWith('Só informação')
+
+// Avisos que não mudam o SPED (vale a nota autorizada): ficam para o escritório conferir e orientar o cliente
+function Informacoes({ conferidos = [] }) {
+  const info = conferidos.filter(soInfo)
+  if (!info.length) return null
+  return (
+    <div className="card p-5">
+      <div className="mb-1 text-sm font-semibold text-navy">Para conferir e orientar o cliente ({info.length})</div>
+      <div className="mb-2 text-xs text-muted">Não mudam o SPED nem geram erro: o arquivo segue a nota autorizada. Também saem na aba "Conferido na tela" do Excel.</div>
+      <TabelaRolavel>
+        <table className="w-full min-w-[700px] text-xs">
+          <tbody>{info.map((p) => (
+            <tr key={p.ref || `${p.codigo}${p.nota}`} className="border-t border-line align-top">
+              <td className="py-1.5 pr-2 font-semibold">{GRUPO(p)}</td>
+              <td className="num pr-2">{p.nota}</td>
+              <td className="num pr-2">{p.valor}</td>
+              <td className="text-muted">{String(p.motivo).replace(/^Só informação: /, '')}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </TabelaRolavel>
+    </div>
+  )
+}
+
 function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], escolhas, setEscolhas, aplicar, rodando }) {
   const [aberta, setAberta] = useState(null)
   const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#'))
@@ -323,8 +352,8 @@ function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], 
           </TabelaRolavel>
         </div>
       )}
-      {conferidos.length > 0 && (
-        <div className="mt-2 text-xs text-muted">Marcado como resolvido fora do SPED: {conferidos.map((p) => `${p.nota} (${p.codigo})`).join(', ')}. Fica registrado na aba "Conferido na tela" do Excel.</div>
+      {conferidos.filter((p) => !soInfo(p)).length > 0 && (
+        <div className="mt-2 text-xs text-muted">Marcado como resolvido fora do SPED: {conferidos.filter((p) => !soInfo(p)).map((p) => `${p.nota} (${p.codigo})`).join(', ')}. Fica registrado na aba "Conferido na tela" do Excel.</div>
       )}
       <div className="mt-3 flex items-center gap-3">
         <span className="text-xs text-muted">{qtd} correção(ões) escolhida(s){itens.length === 0 && qtd ? ', já aplicadas no arquivo' : ''}</span>
@@ -515,6 +544,7 @@ export default function ValidarSped() {
           <QuadroApuracao a={res.apuracao} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <Informacoes conferidos={res.conferidos} />
           <div className="card overflow-hidden">
             <div className="px-5 py-3 font-semibold text-navy">Erros do arquivo recebido, por tipo</div>
             <TabelaRolavel>
