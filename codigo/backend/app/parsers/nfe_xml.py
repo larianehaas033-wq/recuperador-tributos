@@ -95,6 +95,7 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
         serie=_t(ide, "serie"),
         numero=_t(ide, "nNF"),
         data=data,
+        dt_sai=(_t(ide, "dhSaiEnt") or _t(ide, "dSaiEnt"))[:10] or None,
         periodo=data[:7] if data else None,
         tp_nf=_t(ide, "tpNF"),               # 0 entrada, 1 saída (do ponto de vista do emitente)
         fin_nfe=_t(ide, "finNFe"),          # 1 normal, 2 complementar, 3 ajuste, 4 devolução

@@ -21,6 +21,7 @@ ALIASES = {
     "NcmProduto": ("ncm", "codigoncm"),
     "CfopProduto": ("cfop",),
     "ValorICMS": ("valoricms", "vlicms", "vicms"),
+    "DataSaidaEntrada": ("datasaidaentradanfe", "datasaida", "datasaidanfe", "dhsaient", "datahorasaidaentrada", "datasaidaoentrada"),
     "DataEmissaoNfe": ("dataemissaonfce", "dataemissao", "dataemissaodocumento", "dhemi"),
     "NumeroDocumento": ("numeronfce", "numeronfe", "numero", "nnf"),
     "SerieDocumento": ("serienfce", "serie"),
@@ -101,6 +102,16 @@ def _s(v) -> str:
     return str(v).strip()
 
 
+def _data(v) -> str | None:
+    """Data ISO da célula (data do Excel, AAAA-MM-DD ou DD/MM/AAAA); outra coisa vira None."""
+    import re
+    if hasattr(v, "strftime"):
+        return v.strftime("%Y-%m-%d")
+    t = _s(v)[:10]
+    m = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", t)
+    return f"{m[3]}-{m[2]}-{m[1]}" if m else t if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t) else None
+
+
 def _situacao_ok(v) -> bool:
     """Autorizada, salvo situação de cancelada, denegada ou inutilizada (planilhas de NFC-e usam outros textos)."""
     t = _n(v)
@@ -127,7 +138,7 @@ def ler_planilha_dfe(path: Path) -> list[dict]:
         if n is None:
             n = notas[chave] = dict(
                 tipo="NFE", arquivo=path.name, chave=chave, modelo=chave[20:22], serie=_s(r.get("SerieDocumento")),
-                numero=_s(r.get("NumeroDocumento")), data=data, periodo=data[:7] if data else None,
+                numero=_s(r.get("NumeroDocumento")), data=data, periodo=data[:7] if data else None, dt_sai=_data(r.get("DataSaidaEntrada")),
                 tp_nf="0" if _s(r.get("TipoOperacaoDocumento")).upper().startswith("E") else "1",
                 fin_nfe=None, chave_ref=only_chave(_s(r.get("ChaveAcessoDfeRef"))) or None,
                 cnpj_emit=only_cnpj(_s(r.get("CnpjEmitente")) or _s(r.get("CpfDoEmitente"))),

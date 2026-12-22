@@ -103,6 +103,7 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
     if not any(a["assinado"] for a in arq if a["id"] == id_arq):
         avisos.append("EFD ICMS/IPI sem assinatura digital (arquivo do sistema, ainda não transmitido).")
 
+    entradas_sped = {n["chave"] for n in sped if n["ind_oper"] == "0"}
     resultado = {}
     for oper, nome in (("1", "saidas"), ("0", "entradas")):
         modelos = sorted({n["modelo"] for n in sped if n["ind_oper"] == oper} |
@@ -129,6 +130,8 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
                 ("divergente", "Lançadas no mês com valor diferente do documento (SPED - SEFAZ)"),
                 ("outro_mes", "Emitidas no mês e lançadas no SPED de outro mês"),
                 ("nao_lancada", "Emitidas no mês e não lançadas em nenhum SPED importado"),
+                ("do_fornecedor", "Notas de entrada emitidas pelo fornecedor (devolução, recusa ou venda desfeita), não são "
+                                  "vendas da empresa"),
                 ("emitida_antes", "Lançadas no mês e emitidas em outro mês"),
                 ("sem_sefaz", "Lançadas no mês sem nota no SEFAZ (XML/planilha)"),
             )}
@@ -145,6 +148,10 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
                     mes = lancada_em.get(x["chave"])
                     if mes and mes != periodo:
                         nota("outro_mes", x, x, -1, f"Lançada em {mes[5:]}/{mes[:4]} (entrada)")
+                    elif oper == "1" and x["ind_emit"] == "1":
+                        nota("do_fornecedor", x, x, -1, "Já está no SPED como entrada: confira, porque o crédito pode estar em "
+                             "dobro. Resolva no Validar SPED." if x["chave"] in entradas_sped else
+                             "Só vai como saída se a compra original foi lançada com crédito. Resolva no Validar SPED.")
                     else:
                         det = ""
                         if oper == "0" and x["data"] and x["data"] > f"{ultimo[:8]}{int(ultimo[8:]) - 5:02d}":

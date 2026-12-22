@@ -234,7 +234,7 @@ function Informacoes({ conferidos = [] }) {
 
 function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], escolhas, setEscolhas, aplicar, rodando }) {
   const [aberta, setAberta] = useState(null)
-  const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#'))
+  const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#') && !k.startsWith('SEFAZ#'))
   const itens = pendentes.filter((p) => (p.ref && p.acoes) || p.ref_nota)
   if (!itens.length && !automaticos.length && !minhas.length) return null
   const muda = (ref, e) => setEscolhas((x) => {
@@ -481,6 +481,158 @@ function UsoConsumo({ q, escolhas, setEscolhas, aplicar, rodando }) {
   )
 }
 
+const dataBr = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '')
+
+// Cruzamento com a SEFAZ: compara o SPED corrigido com as notas importadas do mesmo mês e resolve as diferenças aqui
+function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
+  const [abertos, setAbertos] = useState({ faltando: true, invertidas: true, mes_anterior: true })
+  if (!q) return null
+  if (q.sem_notas) {
+    return <Aviso>Para o programa conferir este SPED com a SEFAZ, importe as planilhas do DF-e ou os XMLs de {q.periodo} em Importar arquivos e valide de novo.</Aviso>
+  }
+  const muda = (mudancas) => setEscolhas((x) => {
+    const y = { ...x }
+    Object.entries(mudancas).forEach(([ref, e]) => { if (e && e.acao) y[ref] = e; else delete y[ref] })
+    return y
+  })
+  const opcoes = (tipo, x) => {
+    if (tipo === 'fora' && escolhas[x.ref]?.acao !== 'nao_lancar') return [['tirar', 'Deixar fora do SPED'], ['', 'Rever: voltar para a lista']]
+    if (tipo === 'invertidas') return [['', 'Ainda não sei'], ['virar_saida', 'Foi devolvida: passar para saída (débito)'], ['recusada', x.compra?.vl != null ? `Foi recusada: tirar esta e a nota ${x.compra.numero}` : 'Foi recusada: tirar do SPED']]
+    if (x.espelho) {
+      return [['', 'Ainda não sei'], ['lancar', 'Foi devolvida: lançar como saída (débito)'], ['nao_lancar', 'Deixar fora do SPED'],
+        ...(x.compra?.vl != null ? [['recusada', `Foi recusada: tirar também a nota ${x.compra.numero}`]] : [])]
+    }
+    if (tipo === 'lancadas') return [['', 'Manter'], ['nao_lancar', 'Desfazer: tirar do SPED'], ['mes_seguinte', `É de ${q.proximo}: tirar deste SPED`]]
+    if (tipo === 'acertadas') return [['', 'Manter como na SEFAZ'], ['manter', 'Desfazer: voltar ao que estava no SPED']]
+    if (tipo === 'credito') return [['', 'Ainda não sei'], ['credito_nota', 'Usar o crédito da nota']]
+    if (tipo === 'canceladas') return x.tirar ? [['', 'Ainda não sei'], ['tirar', 'Tirar do SPED']] : null
+    if (tipo === 'proprias' || tipo === 'sem_sefaz' || tipo === 'outro_mes') return null
+    return [['', x.auto ? 'Lançar neste mês' : 'Ainda não sei'], ...(x.auto ? [] : [['lancar', 'Lançar neste mês']]), ['mes_seguinte', `É de ${q.proximo}`], ['nao_lancar', 'Deixar fora do SPED']]
+  }
+  const valor = (tipo, x) => {
+    const e = escolhas[x.ref]?.acao || ''
+    if (x.compra?.chave && e && escolhas[`SEFAZ#${x.compra.chave}`]?.acao === 'tirar') return 'recusada'
+    return e
+  }
+  const escolher = (tipo, x, acao) => {
+    const m = {}
+    const compra = x.compra?.vl != null && x.compra.chave ? `SEFAZ#${x.compra.chave}` : null
+    if (compra) m[compra] = acao === 'recusada' ? { acao: 'tirar' } : null
+    m[x.ref] = acao === 'recusada' ? { acao: tipo === 'invertidas' ? 'tirar' : 'nao_lancar' }
+      : acao ? { acao, ...(acao === 'lancar' && x.oper === '0' ? { data: x.data > q.mes_ini ? x.data : q.mes_ini } : {}) } : null
+    muda(m)
+  }
+  const cadastro = (x) => {
+    const e = escolhas[x.ref] || { acao: 'lancar' }
+    const campo = (k, rot, larg) => (
+      <input className={`input !py-1 text-xs ${larg}`} placeholder={rot} value={e.part?.[k] || ''}
+        onChange={(ev) => muda({ [x.ref]: { ...e, part: { ...(e.part || {}), [k]: ev.target.value } } })} />
+    )
+    return (
+      <div className="mt-1 flex flex-wrap gap-1">
+        {campo('nome', 'nome', '!w-56')}{campo('ie', 'inscrição estadual (se tiver)', '!w-44')}{campo('cod_mun', 'município (código IBGE, 7 dígitos)', '!w-56')}
+        {campo('endereco', 'endereço', '!w-56')}{campo('numero', 'número', '!w-20')}{campo('bairro', 'bairro', '!w-36')}
+      </div>
+    )
+  }
+  const tabela = (tipo, lista) => (
+    <TabelaRolavel>
+      <table className="w-full min-w-[900px] text-xs">
+        <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th className="pr-3 text-right">Valor</th><th className="pr-3 text-right">ICMS</th><th>Situação</th><th>Decisão</th></tr></thead>
+        <tbody>{lista.map((x) => {
+          const ops = opcoes(tipo, x), e = escolhas[x.ref] || {}
+          return (
+            <tr key={x.ref} className="border-t border-line align-top">
+              <td className="px-3 py-1.5"><div className="num font-semibold">{x.numero}{x.data ? ` · ${dataBr(x.data)}` : ''}</div>
+                <div className="text-muted">{x.modelo === '65' ? 'NFC-e' : 'NF-e'} · {x.espelho || tipo === 'invertidas' ? 'emitida pelo fornecedor' : x.oper === '1' ? 'saída' : 'entrada'}{x.nome || x.doc ? ` · ${x.nome || x.doc}` : ''}</div></td>
+              <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{x.vl != null ? br(x.vl) : ''}</td>
+              <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{x.icms != null ? br(x.icms) : ''}</td>
+              <td className="max-w-[420px] py-1.5 pr-3 text-muted">
+                {x.motivo}
+                {tipo === 'acertadas' && (x.tipo === 'cancelada' ? 'Cancelada na SEFAZ: ficou como cancelada no SPED, sem valores.' : `Estava com ${x.antes}. Ficou com ${x.depois}, como na nota autorizada.`)}
+                {(tipo === 'credito' || tipo === 'proprias') && `ICMS na SEFAZ: ${br(x.icms_sefaz)}. Diferença no SPED: ${br(x.dif_icms)}${tipo === 'proprias' ? `; no valor: ${br(x.dif_vl)}` : ''}.`}
+                {x.erro && <div className="mt-0.5 font-semibold text-bad">Não foi lançada: {x.erro.motivo}</div>}
+                {x.erro?.falta_part && cadastro(x)}
+              </td>
+              <td className="py-1.5 pr-3">
+                {ops && <select className="input text-xs" value={valor(tipo, x)} onChange={(ev) => escolher(tipo, x, ev.target.value)}>
+                  {ops.map(([v, rot]) => <option key={v} value={v}>{rot}</option>)}
+                </select>}
+                {e.acao === 'lancar' && x.oper === '0' && (
+                  <label className="mt-1 block text-muted">Chegou em
+                    <input type="date" className="input num ml-1 !w-36 !py-1 text-xs" min={x.data > q.mes_ini ? x.data : q.mes_ini} max={q.mes_fim} value={e.data || ''}
+                      onChange={(ev) => muda({ [x.ref]: { ...e, data: ev.target.value } })} />
+                  </label>
+                )}
+              </td>
+            </tr>
+          )
+        })}</tbody>
+      </table>
+    </TabelaRolavel>
+  )
+  const grupos = [
+    ['faltando', 'Falta decidir: na SEFAZ e fora do SPED', 'Confirme nota a nota. Entrada só vai neste mês se a mercadoria chegou nele.'],
+    ['invertidas', 'Nota de entrada do fornecedor lançada como entrada', 'O fornecedor emitiu para desfazer uma venda. Como entrada, ela dá crédito em dobro.'],
+    ['mes_anterior', 'Emitidas no mês anterior, prováveis entradas deste mês', ''],
+    ['canceladas', 'Situação de cancelamento diferente da SEFAZ', ''],
+    ['credito', `Crédito de ICMS maior que o da nota (${br(q.credito_dif)})`, 'A mesma nota está nos dois lados, com crédito a mais no SPED.'],
+    ['proprias', 'Notas próprias ainda diferentes da SEFAZ', 'O programa não mexeu: os itens foram corrigidos na tela, a correção foi desfeita ou a nota não permite.'],
+    ['sem_sefaz', 'No SPED e fora das planilhas da SEFAZ', ''],
+    ['mes_seguinte', `Prováveis notas de ${q.proximo}`, 'Não precisa procurar agora: o programa confere sozinho quando o SPED desse mês for importado ou validado.'],
+    ['outro_mes', 'Já lançadas em outro mês', ''],
+    ['fora', 'Ficam fora por decisão sua', ''],
+    ['lancadas', 'Lançadas pelo programa neste SPED', ''],
+    ['acertadas', 'Igualadas à nota autorizada pelo programa', ''],
+  ].filter(([k]) => q[k].length)
+  const celula = (v, chave) => <td className="num py-1 text-right">{chave === 'n' ? v.n : br(v[chave])}</td>
+  const pendentes = q.contagem.faltando + q.contagem.invertidas + q.contagem.mes_anterior + q.contagem.canceladas + q.contagem.credito + q.contagem.proprias
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <div className="font-semibold text-navy">Conferência com a SEFAZ ({q.periodo})</div>
+        <span className={`chip ${pendentes ? 'bg-amber-50 text-warn' : 'bg-green-50 text-ok'}`}>{pendentes ? `${pendentes} nota(s) para decidir` : 'nada para decidir'}</span>
+      </div>
+      <div className="mb-3 text-xs text-muted">Compara o SPED corrigido com as notas importadas da SEFAZ. As notas emitidas pela empresa são lançadas ou igualadas sozinhas, porque vale a nota autorizada; as dos fornecedores, só com a sua decisão.</div>
+      <TabelaRolavel>
+        <table className="w-full min-w-[760px] text-xs">
+          <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Notas</th><th className="text-right">SEFAZ</th><th className="text-right">SPED</th><th className="text-right">Valor SEFAZ</th><th className="text-right">Valor SPED</th><th className="text-right">ICMS SEFAZ</th><th className="text-right">ICMS SPED</th><th className="text-right">Diferença do ICMS</th><th className="pl-3">Situação</th></tr></thead>
+          <tbody>{q.totais.map((t) => (
+            <tr key={t.oper + t.modelo} className="border-t border-line">
+              <td className="px-3 py-1 font-semibold">{t.modelo} · {t.oper === '1' ? 'saídas' : 'entradas'}</td>
+              {celula(t.sefaz, 'n')}{celula(t.sped, 'n')}{celula(t.sefaz, 'vl')}{celula(t.sped, 'vl')}{celula(t.sefaz, 'icms')}{celula(t.sped, 'icms')}{celula(t.dif, 'icms')}
+              <td className="pl-3">{!t.tem_sefaz ? <span className="text-muted">sem notas da SEFAZ</span>
+                : t.bate ? <span className="chip bg-green-50 text-ok">Bate</span>
+                  : t.explicada ? <span className="chip bg-green-50 text-ok">Diferença explicada</span>
+                    : <span className="chip bg-amber-50 text-warn">{t.oper === '1' ? 'Não bate' : 'Veja abaixo'}</span>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </TabelaRolavel>
+      {(q.emitidas_antes.n > 0 || q.credito_menor.n > 0) && (
+        <div className="mt-2 text-xs text-muted">Nas entradas é normal não bater:
+          {q.emitidas_antes.n > 0 && ` ${q.emitidas_antes.n} nota(s) lançada(s) aqui foram emitidas em outro mês (ICMS ${br(q.emitidas_antes.icms)}).`}
+          {q.credito_menor.n > 0 && ` Em ${q.credito_menor.n} nota(s) o crédito é menor que o destacado (ICMS ${br(q.credito_menor.icms)}), como em uso e consumo e ST.`}</div>
+      )}
+      <div className="mt-3 space-y-2">{grupos.map(([k, titulo, ajuda]) => (
+        <div key={k}>
+          <button className="text-left text-sm font-semibold text-navy" onClick={() => setAbertos({ ...abertos, [k]: !abertos[k] })}>
+            {abertos[k] ? '▾' : '▸'} {titulo} ({q.contagem[k]})</button>
+          {abertos[k] && <div className="mt-1">
+            {ajuda && <div className="mb-1 text-xs text-muted">{ajuda}</div>}
+            {tabela(k, q[k])}
+            {q.contagem[k] > q[k].length && <div className="mt-1 text-xs text-muted">Mostrando {q[k].length}; a lista continua depois que estas forem resolvidas.</div>}
+          </div>}
+        </div>
+      ))}</div>
+      <div className="mt-3 flex items-center gap-3">
+        <span className="text-xs text-muted">As decisões ficam guardadas para este CNPJ e mês e não desfazem os outros ajustes.</span>
+        <button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
+      </div>
+    </div>
+  )
+}
+
 // Validar SPED: pré-validação da EFD ICMS/IPI pelas regras do Guia Prático e correção automática
 export default function ValidarSped() {
   const input = useRef(null)
@@ -549,6 +701,7 @@ export default function ValidarSped() {
               (só nas notas que não mudaram). Eles aparecem marcados no quadro "Ajustar pela tela"; para desfazer, troque a escolha e aplique de novo.</Aviso>
           )}
           <QuadroApuracao a={res.apuracao} />
+          <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <Informacoes conferidos={res.conferidos} />

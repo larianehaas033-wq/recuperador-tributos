@@ -1053,7 +1053,7 @@ _re_nome = __import__("re").compile(r"((_validado|_validacao)(\s*\(\d+\))?)+$")
 
 def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress, da_tela: bool = False):
     from .engine import correcao_validacao as cv
-    from .engine import uso_consumo
+    from .engine import sefaz_sped, uso_consumo
     from .engine.validador_sped import campos, g, ler
     entrada = destino / nome
     progress("Lendo o arquivo", 0.1)
@@ -1084,10 +1084,13 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
     lembradas = 0
     if not da_tela:
         escolhas, lembradas = cv.escolhas_lembradas(L0, escolhas)
+        do_sefaz = sefaz_sped.lembradas(L0)
+        escolhas, lembradas = {**do_sefaz, **escolhas}, lembradas + len(do_sefaz)
     with db.tx() as con:
         emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
-        r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None, escolhas)
+        r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None, escolhas, com_sefaz=True)
         r["uso_consumo"] = uso_consumo.analisar(*r["linhas"], escolhas, con, emp["id"] if emp else None)
+    sefaz_sped.guardar(r["linhas"][1], escolhas, r["sefaz_notas"])
     cv.guardar_escolhas(L0, {k: e for k, e in escolhas.items() if not k.startswith("E116#")})
     progress("Arquivo corrigido gravado; gerando o relatório em Excel", 0.9)
     x = cv.gerar_excel(r, f"{base_nome}.txt", pasta)

@@ -107,12 +107,20 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
         if guardados:
             return _com_sugestao(L, c, dict(fonte="SPED_ORIGINAL", nota=g(c, 8), itens=[dict(x) for x in guardados]))
         return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
-    return _com_sugestao(L, c, dict(fonte="XML", nota=g(c, 8), itens=[dict(
+    return _com_sugestao(L, c, dict(fonte="XML", nota=g(c, 8), itens=[item_do_xml(x) for x in rs]))
+
+
+def item_do_xml(x) -> dict:
+    """Item da nota da SEFAZ (XML ou planilha do DF-e) no formato da tela. O ICMS-ST só conta quando foi retido nesta nota:
+    no CST 60 o valor informado é o retido antes, que não soma no total nem vai para o C190."""
+    from .cruzamento import _st_da_operacao
+    st = _st_da_operacao(x["cst_icms"])
+    return dict(
         ncm=x["ncm"] or "", num=x["num_item"], cod=x["cod_item"], descricao=x["descricao"] or "", cfop=x["cfop"] or "",
         cst=(x["cst_icms"] or "").zfill(3), vl_item=x["vl_item"] or 0.0, vl_desc=x["vl_desc"] or 0.0,
-        bc=x["vl_bc_icms"] or 0.0, aliq=x["aliq_icms"] or 0.0, icms=x["vl_icms"] or 0.0, bcst=x["vl_bc_icms_st"] or 0.0,
-        st=x["vl_icms_st"] or 0.0, ipi=x["vl_ipi"] or 0.0,
-        outros=(x["vl_frete"] or 0.0) + (x["vl_seg"] or 0.0) + (x["vl_outro"] or 0.0)) for x in rs]))
+        bc=x["vl_bc_icms"] or 0.0, aliq=x["aliq_icms"] or 0.0, icms=x["vl_icms"] or 0.0,
+        bcst=(x["vl_bc_icms_st"] or 0.0) if st else 0.0, st=(x["vl_icms_st"] or 0.0) if st else 0.0, ipi=x["vl_ipi"] or 0.0,
+        outros=(x["vl_frete"] or 0.0) + (x["vl_seg"] or 0.0) + (x["vl_outro"] or 0.0))
 
 
 def _arq_guardados(cnpj: str) -> Path:
@@ -297,6 +305,12 @@ def conferir_escolhas(escolhas: dict) -> str | None:
     """Confere as escolhas da tela antes de rodar: devolve a mensagem do primeiro problema (None = tudo certo)."""
     for ref, e in escolhas.items():
         acao = (e or {}).get("acao")
+        if ref.startswith("SEFAZ#"):
+            from .sefaz_sped import conferir
+            prob = conferir(ref, e)
+            if prob:
+                return prob
+            continue
         if ref.startswith("UCF#") or "#UC|" in ref:
             from .uso_consumo import conferir
             prob = conferir(ref, e)
@@ -368,8 +382,10 @@ def sugerir_cod_rec_sc(atual: str, dt_vcto: str, dt_fin: str) -> tuple[str, str]
 
 
 class Corretor:
-    def __init__(self, L: list[list[str]], con=None, empresa_id: int | None = None, escolhas: dict | None = None):
+    def __init__(self, L: list[list[str]], con=None, empresa_id: int | None = None, escolhas: dict | None = None,
+                 sefaz=None):
         self.L = L
+        self.sefaz = sefaz                       # notas da SEFAZ do mesmo mês (ver sefaz_sped.py)
         self.con, self.emp = con, empresa_id
         self.escolhas = escolhas or {}          # correções escolhidas na tela, por nota (ver ref_nota)
         self.uso = defaultdict(list)             # uso e consumo decidido na tela: nota -> [(produto, escolha)]
@@ -416,6 +432,8 @@ class Corretor:
         self._versao()
         self._cadastros_formato()
         self._participantes()
+        if self.sefaz:
+            self.sefaz.lancar(self)
         self._notas()
         self._compactar()
         self._reclass_pares()
@@ -563,6 +581,16 @@ class Corretor:
         c = d[0]
         oper, emit, mod, ser, nd = g(c, 2), g(c, 3), g(c, 5), g(c, 7), g(c, 8)
         acao = esc.get("acao")
+        existe = self._chave_do_xml(c) if acao == "inutilizada" and mod in ("55", "65") else None
+        if existe:                             # número inutilizado não tem nota na SEFAZ: esta existe e não pode sair
+            cancelada = self.con.execute("SELECT max(cancelada) FROM notas_fiscais WHERE chave=? AND origem='XML'",
+                                         (existe,)).fetchone()[0]
+            self.mudou("C100_CHAVE_DV", c, "CHV_NFE", g(c, 9) or "(vazio)",
+                       f"{existe}: a nota existe na SEFAZ, então não foi tirada como inutilizada", nd)
+            if cancelada:
+                return [["C100", oper, emit, "", mod, "02", ser, nd, existe] + [""] * 20]
+            _s(c, 9, existe)
+            return d
         if acao == "inutilizada":
             if self.ini and self.ini >= date(2023, 1, 1):
                 self.mudou("C100_MANUAL", c, "nota", f"COD_SIT {g(c, 6)}",
@@ -620,6 +648,21 @@ class Corretor:
                 if antes != depois:
                     self.mudou("ITEM_MANUAL", r, f"item {g(r, 2)} ({g(r, 3)})", antes, depois + " (corrigido na tela)", nd)
             return d
+        linhas = self._c190_dos_itens(itens)
+        if not linhas:
+            return d
+        antes = "; ".join(f"{g(r, 2)}/{g(r, 3)}/{g(r, 4)}%: ICMS {g(r, 7)}" for r in d if r[0] == "C190")
+        pos = next((n for n, r in enumerate(d) if r[0] >= "C190"), len(d))
+        d = [r for r in d[:pos] if r[0] not in ("C190", "C191")] + linhas + \
+            [r for r in d[pos:] if r[0] not in ("C190", "C191")]
+        self.mudou("ITEM_MANUAL", c, "C190 pelos itens do XML",
+                   antes, "; ".join(f"{x[1]}/{x[2]}/{x[3]}%: ICMS {x[6]}" for x in linhas) + " (corrigido na tela)", nd)
+        return d
+
+    def _c190_dos_itens(self, itens: list[dict]) -> list[list[str]]:
+        def val(x, k):
+            v = _valor(x.get(k))
+            return 0.0 if v is None else v
         grupos = {}
         for x in itens:
             k = (str(x.get("cst") or "").zfill(3), str(x.get("cfop") or ""), round(val(x, "aliq"), 2))
@@ -633,21 +676,13 @@ class Corretor:
             s_["bcst"] += val(x, "bcst")
             s_["st"] += val(x, "st")
             s_["ipi"] += val(x, "ipi")
-        if not grupos:
-            return d
         linhas = []
         for k in sorted(grupos):
             s_ = grupos[k]
             red = max(0.0, round(s_["merc"] - s_["bc"], 2)) if k[0][-2:] in ("20", "70") else 0.0
             linhas.append(["C190", k[0], k[1], fv(k[2]), fv(s_["opr"]), fv(s_["bc"]), fv(s_["icms"]), fv(s_["bcst"]),
                            fv(s_["st"]), fv(red), fv(s_["ipi"]), ""])
-        antes = "; ".join(f"{g(r, 2)}/{g(r, 3)}/{g(r, 4)}%: ICMS {g(r, 7)}" for r in d if r[0] == "C190")
-        pos = next((n for n, r in enumerate(d) if r[0] >= "C190"), len(d))
-        d = [r for r in d[:pos] if r[0] not in ("C190", "C191")] + linhas + \
-            [r for r in d[pos:] if r[0] not in ("C190", "C191")]
-        self.mudou("ITEM_MANUAL", c, "C190 pelos itens do XML",
-                   antes, "; ".join(f"{x[1]}/{x[2]}/{x[3]}%: ICMS {x[6]}" for x in linhas) + " (corrigido na tela)", nd)
-        return d
+        return linhas
 
     def _escolhas_da_nota(self):
         """Escolhas da tela para a nota atual, como (tipo e dados depois do #, escolha). O participante fica fora da
@@ -878,6 +913,11 @@ class Corretor:
         if k_it and k_it not in self.aplicadas:
             self.aplicadas.add(k_it)
             d = self._escolha_itens(d, self.escolhas[k_it].get("itens") or [], nd)
+            c = d[0]
+        if self.sefaz:
+            d = self.sefaz.acertar(self, d, nd)
+            if d is None:
+                return None
             c = d[0]
         sit, mod, emit, oper = g(c, 6), g(c, 5), g(c, 3), g(c, 2)
         if sit in CANC:
@@ -1709,15 +1749,20 @@ class Corretor:
 
 
 def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None = None,
-                       escolhas: dict | None = None) -> dict:
-    """Valida, corrige o que tem correção pela regra, grava o arquivo corrigido e valida de novo."""
+                       escolhas: dict | None = None, com_sefaz: bool = False) -> dict:
+    """Valida, corrige o que tem correção pela regra, grava o arquivo corrigido e valida de novo. com_sefaz: cruza também
+    com as notas da SEFAZ importadas do mesmo mês (ver sefaz_sped.py)."""
     brutas, enc, nl = ler(path)
     L = campos(brutas)
     from .validador_sped import Validador, comparar
     antes = Validador([list(r) for r in L], brutas).executar()
     apur0 = resumo_apuracao(L)
     L0 = [list(r) for r in L]                  # o Corretor muda L no lugar
-    c = Corretor(L, con, empresa_id, escolhas)
+    sefaz = None
+    if com_sefaz:
+        from . import sefaz_sped
+        sefaz = sefaz_sped.abrir(L, con, empresa_id, escolhas)
+    c = Corretor(L, con, empresa_id, escolhas, sefaz)
     for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
         n = len(c.log)
         c.executar()
@@ -1754,7 +1799,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
             pend.append(p)
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 apuracao=dict(antes=apur0, depois=resumo_apuracao(c.L)),
-                automaticos=c.automaticos,
+                automaticos=c.automaticos, sefaz=sefaz.quadro(c.L) if sefaz else None, sefaz_notas=sefaz,
                 comparacao=comparar(antes, depois), linhas=(L0, c.L))
 
 
@@ -1839,6 +1884,28 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
         aba(w, ["Código", "Registro", "Nota", "Campo", "Valor", "Situação"], [22, 9, 12, 20, 30, 80])
         for p in r["conferidos"]:
             w.append([p["codigo"], p["registro"], p.get("nota", ""), p["campo"], p.get("valor", ""), p["motivo"]])
+    sf = r.get("sefaz") or {}
+    if sf.get("totais"):
+        w = wb.create_sheet("SPED x SEFAZ")
+        aba(w, ["Situação", "Operação", "Modelo", "Nota", "Emissão", "Participante", "Valor", "ICMS", "Observação"],
+            [38, 11, 9, 12, 12, 34, 14, 13, 80])
+        op = {"0": "Entrada", "1": "Saída"}
+        for t in sf["totais"]:
+            for rot, k in (("Total na SEFAZ", "sefaz"), ("Total no SPED corrigido", "sped"), ("Diferença (SPED - SEFAZ)", "dif")):
+                w.append([rot, op[t["oper"]], t["modelo"], t[k]["n"], "", "", t[k]["vl"], t[k]["icms"],
+                          ("Bate" if t["bate"] else "") if k == "dif" else ""])
+        for rot, k in (("Falta lançar", "faltando"), (f"Provável nota de {sf['proximo']}", "mes_seguinte"),
+                       ("Do mês anterior, provável entrada neste mês", "mes_anterior"), ("Já lançada em outro mês", "outro_mes"),
+                       ("Fica fora, decidido na tela", "fora"),
+                       ("Lançada pelo programa", "lancadas"), ("Nota de entrada do fornecedor lançada como entrada", "invertidas"),
+                       ("Crédito maior que o da nota", "credito"),
+                       ("Nota própria diferente da SEFAZ", "proprias"), ("Situação de cancelamento diferente", "canceladas"),
+                       ("No SPED e não na SEFAZ", "sem_sefaz")):
+            for x in sf[k]:
+                w.append([rot, op[x["oper"]], "NF-e" if x["modelo"] == "55" else "NFC-e", x["numero"], x.get("data", ""),
+                          x.get("nome", ""), x["vl"], x["icms"], x.get("motivo") or (
+                              f"ICMS na SEFAZ: {x['icms_sefaz']:.2f}".replace(".", ",") if "icms_sefaz" in x else "")])
+        w.auto_filter.ref = w.dimensions
     uc = r.get("uso_consumo") or {}
     if any(uc.get(k) for k in ("suspeitos", "credito", "decididos")):
         w = wb.create_sheet("Uso e consumo")
@@ -1866,6 +1933,7 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
                 conferidos=r.get("conferidos", [])[:300], apuracao=r.get("apuracao"),
                 automaticos=r.get("automaticos", [])[:300], uso_consumo=r.get("uso_consumo"),
+                sefaz=r.get("sefaz"),
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

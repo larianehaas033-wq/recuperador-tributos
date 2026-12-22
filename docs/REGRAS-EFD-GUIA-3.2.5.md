@@ -56,3 +56,13 @@ fora dos valores válidos.
 - 0200: CEST precisa existir na tabela do PVA e estar vigente no período. CEST inexistente (ex.: 0000000) é apagado.
 - 0150: CNPJ com 14 posições ou CPF com 11 (nunca os dois). Município pela tabela IBGE.
 - 0190: unidade sem uso sai do arquivo.
+
+## Mês da nota e cruzamento com a SEFAZ no Validar SPED (`sefaz_sped.py`)
+- Entrada: vai no mês em que a mercadoria chegou; emitida em 31 e recebida no dia 1º é nota regular do mês seguinte
+  (Perguntas Frequentes da EFD ICMS/IPI 7.9, item 3.1.1).
+- Saída: pelo mês da emissão ou da saída, conforme a lei do Estado (item 3.2.1). Pela emissão, com saída depois do fim do
+  período, o DT_E_S fica vazio.
+- Nota própria: vale o que foi autorizado. A saída que falta é lançada e base/ICMS ficam iguais, com desfazer.
+- Entrada que falta: só com confirmação, nota a nota, com a data de chegada.
+- Nota de entrada emitida pelo fornecedor (CFOP 1/2/3 do emitente) não é venda da empresa: devolução vai como saída com débito;
+  mercadoria recusada fica fora, com a compra. Sempre com confirmação.
