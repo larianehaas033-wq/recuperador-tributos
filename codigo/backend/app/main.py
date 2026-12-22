@@ -1026,7 +1026,8 @@ def validar_sped_escolhas(lote: str, body: EscolhasValidacao):
     prob = cv.conferir_escolhas(body.escolhas)
     if prob:
         raise HTTPException(400, prob)
-    return {"job": _job(lambda progress: _validar_sped(destino, arqs[0].name, body.corrigir, body.escolhas, progress))}
+    return {"job": _job(lambda progress: _validar_sped(destino, arqs[0].name, body.corrigir, body.escolhas, progress,
+                                                       da_tela=True))}
 
 
 @app.get("/api/validar-sped/{lote}/nota")
@@ -1050,8 +1051,9 @@ def validar_sped_nota(lote: str, ref: str):
 _re_nome = __import__("re").compile(r"((_validado|_validacao)(\s*\(\d+\))?)+$")
 
 
-def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress):
+def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress, da_tela: bool = False):
     from .engine import correcao_validacao as cv
+    from .engine import uso_consumo
     from .engine.validador_sped import campos, g, ler
     entrada = destino / nome
     progress("Lendo o arquivo", 0.1)
@@ -1078,16 +1080,21 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
         escolhas.setdefault(f"E116#{rec}", {"acao": "cod_rec", "codigo": cod, "lembrado": True})
     # ajustes da tela de uma validação anterior do mesmo CNPJ e mês voltam sozinhos (só para a nota que não mudou)
     L0 = campos(brutas)
-    escolhas, lembradas = cv.escolhas_lembradas(L0, escolhas)
+    # (só ao subir o arquivo: depois disso a tela já tem todos, e o que a pessoa tirou não pode voltar)
+    lembradas = 0
+    if not da_tela:
+        escolhas, lembradas = cv.escolhas_lembradas(L0, escolhas)
     with db.tx() as con:
         emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()
         r = cv.validar_e_corrigir(entrada, saida, con, emp["id"] if emp else None, escolhas)
+        r["uso_consumo"] = uso_consumo.analisar(*r["linhas"], escolhas, con, emp["id"] if emp else None)
     cv.guardar_escolhas(L0, {k: e for k, e in escolhas.items() if not k.startswith("E116#")})
     progress("Arquivo corrigido gravado; gerando o relatório em Excel", 0.9)
     x = cv.gerar_excel(r, f"{base_nome}.txt", pasta)
     out = cv.resumo_api(r, x, saida if corrigir else None)
     out["lote"] = destino.name
-    out["escolhas"] = {k: e for k, e in escolhas.items() if not (k.startswith("E116#") and e.get("lembrado"))}
+    out["escolhas"] = {k: e for k, e in escolhas.items() if not (k.startswith("E116#") and e.get("lembrado"))
+                       and not k.startswith("UCF#")}          # o fornecedor marcado já ficou na memória dele
     out["escolhas_lembradas"] = lembradas
     out["empresa"] = g(z, 6)
     out["cnpj"] = g(z, 7)

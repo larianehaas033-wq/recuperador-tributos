@@ -297,6 +297,12 @@ def conferir_escolhas(escolhas: dict) -> str | None:
     """Confere as escolhas da tela antes de rodar: devolve a mensagem do primeiro problema (None = tudo certo)."""
     for ref, e in escolhas.items():
         acao = (e or {}).get("acao")
+        if ref.startswith("UCF#") or "#UC|" in ref:
+            from .uso_consumo import conferir
+            prob = conferir(ref, e)
+            if prob:
+                return prob
+            continue
         if ref.startswith("E116#"):
             if acao != "cod_rec" or not re.fullmatch(r"\d{9}", re.sub(r"\D", "", str(e.get("codigo") or ""))):
                 return "Código de receita: informe os 9 dígitos (receita + classe de vencimento), ex.: 144910111."
@@ -340,6 +346,10 @@ class Corretor:
         self.L = L
         self.con, self.emp = con, empresa_id
         self.escolhas = escolhas or {}          # correções escolhidas na tela, por nota (ver ref_nota)
+        self.uso = defaultdict(list)             # uso e consumo decidido na tela: nota -> [(produto, escolha)]
+        for k, e in self.escolhas.items():
+            if "#UC|" in k:
+                self.uso[_sem_part(k.split("#", 1)[0])].append((k.split("#UC|", 1)[1], e))
         self.aplicadas: set[str] = set()
         self.conferidos: list[dict] = []
         self.automaticos: list[dict] = []        # correções que o programa aplicou pela regra (a tela permite desfazer)
@@ -773,11 +783,13 @@ class Corretor:
         self.ini = data(g(z, 4))
         self.novos_0150 = []
         self.part_doc = {}
+        self.part_cnpj = {}                    # COD_PART -> CNPJ/CPF
         self.part_cod = set()
         self.part_uf = {}                      # COD_PART -> (código IBGE da UF, tem IE)
         for r in self.L:
             if r[0] == "0150":
                 self.part_cod.add(g(r, 2))
+                self.part_cnpj[g(r, 2)] = g(r, 5) or g(r, 6)
                 if len(g(r, 8)) == 7 and g(r, 4) in ("1058", "01058", ""):
                     self.part_uf[g(r, 2)] = (g(r, 8)[:2], bool(g(r, 7)))
                 for d in (g(r, 5), g(r, 6)):
@@ -888,6 +900,7 @@ class Corretor:
             _s(c, 17, "9")
         self._escolhas_red(d, oper, emit, nd)
         self._itens(d, oper, nd)
+        self._uso_consumo(d, oper, emit, nd)
         self._cfop_uf(d, oper, nd)
         return self._filhos_do_modelo(self._resumo(d, nd), nd)
 
@@ -964,6 +977,46 @@ class Corretor:
                     if novo:
                         self.mudou("CST_INVALIDO", r, "CST_ICMS", g(r, 2), novo, nd)
                         _s(r, 2, novo)
+
+    def _uso_consumo(self, d, oper, emit, nd):
+        """Compra confirmada na tela como uso e consumo, ou devolvida para revenda (ver uso_consumo.py). O C190, o C100
+        e o E110 são refeitos pelos itens em seguida.
+        - uso_consumo: CFOP x556 (x407 na compra com ST), CST x90 (x60 com ST já retido; isento fica como está), sem
+          base, alíquota e ICMS. Os valores da nota ficam guardados na escolha ("antes"), para poder desfazer também
+          na cópia já corrigida;
+        - revenda: o item que está em uso e consumo volta para o CFOP de compra, com os valores guardados."""
+        if oper != "0" or emit != "1" or not self.uso:
+            return
+        from .uso_consumo import COM_ST, REVENDA, USO
+        for cod, e in self.uso.get(_sem_part(self._ref), ()):
+            if e.get("doc") != self.part_cnpj.get(g(d[0], 4), g(d[0], 4)):
+                continue                                   # outra nota com o mesmo número e série
+            for r in d:
+                if r[0] != "C170" or g(r, 3) != cod:
+                    continue
+                cfop, cst = g(r, 11), g(r, 10).zfill(3)
+                suf, n = cfop[1:], g(r, 2)
+                valores = [cfop, g(r, 10), g(r, 13), g(r, 14), g(r, 15)]
+                if e.get("acao") == "uso_consumo" and (suf in REVENDA or suf in USO and num(g(r, 15)) > 0):
+                    st_retido = cst[1:] in ("10", "30", "60", "70")
+                    if cst[1:] not in ("40", "41", "50"):
+                        cst = cst[0] + ("60" if st_retido and num(g(r, 18)) <= 0 else "90")
+                    novos = [cfop[0] + ("407" if suf in COM_ST else "556"), cst, "0", "0", "0"]
+                    e.setdefault("antes", {})[n] = valores
+                elif e.get("acao") == "revenda" and suf in USO:
+                    antes = (e.get("antes") or {}).get(n)
+                    novos = list(antes or valores)
+                    if novos[0][1:] in USO:
+                        novos[0] = novos[0][0] + ("403" if novos[0][1:] == "407" else "102")
+                else:
+                    continue
+                for campo, v in zip((11, 10, 13, 14, 15), novos):
+                    _s(r, campo, v)
+                self.mudou("USO_CONSUMO", r, f"item {n} ({cod})",
+                           "CFOP {} CST {} BC {} {}% ICMS {}".format(*valores),
+                           "CFOP {} CST {} BC {} {}% ICMS {}".format(*novos) + (
+                               " (uso e consumo, confirmado na tela)" if e["acao"] == "uso_consumo"
+                               else " (revenda, escolhido na tela)"), nd)
 
     def _cfop_uf(self, d, oper, nd):
         """CFOP trocado de UF: 5.xxx/1.xxx com participante de outra UF, ou 6.xxx/2.xxx com participante da mesma UF.
@@ -1580,6 +1633,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     from .validador_sped import Validador, comparar
     antes = Validador([list(r) for r in L], brutas).executar()
     apur0 = resumo_apuracao(L)
+    L0 = [list(r) for r in L]                  # o Corretor muda L no lugar
     c = Corretor(L, con, empresa_id, escolhas)
     for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
         n = len(c.log)
@@ -1618,7 +1672,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
                 apuracao=dict(antes=apur0, depois=resumo_apuracao(c.L)),
                 automaticos=c.automaticos,
-                comparacao=comparar(antes, depois))
+                comparacao=comparar(antes, depois), linhas=(L0, c.L))
 
 
 def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
@@ -1702,6 +1756,17 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
         aba(w, ["Código", "Registro", "Nota", "Campo", "Valor", "Situação"], [22, 9, 12, 20, 30, 80])
         for p in r["conferidos"]:
             w.append([p["codigo"], p["registro"], p.get("nota", ""), p["campo"], p.get("valor", ""), p["motivo"]])
+    uc = r.get("uso_consumo") or {}
+    if any(uc.get(k) for k in ("suspeitos", "credito", "decididos")):
+        w = wb.create_sheet("Uso e consumo")
+        aba(w, ["Situação", "Fornecedor", "Produto", "Notas", "CFOP", "Valor", "ICMS da nota", "Diferença estimada",
+                "Motivo"], [30, 34, 42, 18, 10, 13, 13, 16, 80])
+        rot = {"suspeito": "Suspeito: confirmar", "credito": "Uso e consumo com crédito",
+               "uso_consumo": "Confirmado: uso e consumo", "revenda": "Decidido: revenda"}
+        for x in uc["credito"] + uc["suspeitos"] + uc["decididos"]:
+            w.append([rot[x["acao"] or x["tipo"]], x["fornecedor"], f"{x['cod']} · {x['descricao']}", ", ".join(x["notas"]),
+                      ", ".join(x["cfop"]), x["valor"], x["icms"], x["diferenca"], x["motivo"]])
+        w.auto_filter.ref = w.dimensions
     out = _livre(pasta / f"{Path(original).stem}_validacao.xlsx")
     wb.save(out)
     return out
@@ -1717,7 +1782,7 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 mudancas_por_tipo=Counter(m["codigo"] for m in r["mudancas"]).most_common(),
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
                 conferidos=r.get("conferidos", [])[:300], apuracao=r.get("apuracao"),
-                automaticos=r.get("automaticos", [])[:300],
+                automaticos=r.get("automaticos", [])[:300], uso_consumo=r.get("uso_consumo"),
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

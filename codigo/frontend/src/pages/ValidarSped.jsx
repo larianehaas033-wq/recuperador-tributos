@@ -205,14 +205,15 @@ function QuadroApuracao({ a }) {
 // O que o programa não corrigiu sozinho e tem correção possível: a correção é escolhida aqui, item a item
 function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], escolhas, setEscolhas, aplicar, rodando }) {
   const [aberta, setAberta] = useState(null)
+  const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#'))
   const itens = pendentes.filter((p) => (p.ref && p.acoes) || p.ref_nota)
-  if (!itens.length && !automaticos.length && !Object.keys(escolhas).length) return null
+  if (!itens.length && !automaticos.length && !minhas.length) return null
   const muda = (ref, e) => setEscolhas((x) => {
     const y = { ...x }
     if (!e || !e.acao) delete y[ref]; else y[ref] = e
     return y
   })
-  const qtd = Object.keys(escolhas).length
+  const qtd = minhas.length
   const temChave = itens.some((p) => p.codigo === 'C100_CHAVE_DV')
   return (
     <div className="rounded-xl border border-line bg-white p-4">
@@ -327,7 +328,118 @@ function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], 
       )}
       <div className="mt-3 flex items-center gap-3">
         <span className="text-xs text-muted">{qtd} correção(ões) escolhida(s){itens.length === 0 && qtd ? ', já aplicadas no arquivo' : ''}</span>
-        <button className="btn-gold ml-auto" disabled={!qtd || rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
+        <button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
+      </div>
+    </div>
+  )
+}
+
+// Compras que podem ser de uso e consumo: lista curta, pelo fornecedor; nada muda sem a pessoa confirmar item a item
+function UsoConsumo({ q, escolhas, setEscolhas, aplicar, rodando }) {
+  const [verDecididos, setVerDecididos] = useState(false)
+  const [verCredito, setVerCredito] = useState(false)
+  const [forn, setForn] = useState('')
+  if (!q) return null
+  const decidir = (linhas, acao) => setEscolhas((x) => {
+    const y = { ...x }
+    linhas.forEach((l) => l.refs.forEach((ref) => { if (acao) y[ref] = { ...y[ref], acao, doc: l.doc }; else delete y[ref] }))
+    return y
+  })
+  const marcar = (doc, acao) => setEscolhas((x) => {
+    const y = { ...x }
+    if (acao) y[`UCF#${doc}`] = { acao }; else delete y[`UCF#${doc}`]
+    return y
+  })
+  const nomeF = Object.fromEntries(q.fornecedores.map((f) => [f.doc, f.nome]))
+  const marcados = q.fornecedores.filter((f) => f.acao)
+  const naTela = Object.keys(escolhas).filter((k) => k.startsWith('UCF#')).map((k) => [k.slice(4), escolhas[k].acao])
+  const qtd = Object.keys(escolhas).filter((k) => k.includes('#UC|')).length + naTela.length
+  const seguros = q.credito.filter((l) => !l.vendido)
+  const t = q.totais
+  const linha = (l) => {
+    const acao = escolhas[l.refs[0]]?.acao || ''
+    return (
+      <tr key={l.tipo + l.refs[0]} className="border-t border-line align-top">
+        <td className="px-3 py-1.5"><div className="font-semibold">{l.cod} · {l.descricao}</div>
+          <div className="text-muted">{l.fornecedor} · nota {l.notas.join(', ')} · CFOP {l.cfop.join(', ')}</div></td>
+        <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{br(l.valor)}</td>
+        <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{br(l.icms)}</td>
+        <td className="max-w-[360px] py-1.5 pr-3 text-muted">{l.motivo}
+          {l.diferenca > 0 && <div className="text-warn">{l.diferenca_tipo === 'DIFAL' ? 'Compra de outro estado: DIFAL estimado' : 'Comprado a 12%, que não vale para uso e consumo: diferença estimada'} em {br(l.diferenca)}.</div>}</td>
+        <td className="py-1.5 pr-3">
+          <select className="input text-xs" value={acao} onChange={(ev) => decidir([l], ev.target.value)}>
+            <option value="">{l.tipo === 'decidido' ? 'Desfazer a decisão' : 'Ainda não sei'}</option>
+            <option value="uso_consumo">{l.tipo === 'credito' ? 'É uso e consumo: tirar o crédito' : 'É uso e consumo'}</option>
+            <option value="revenda">É revenda</option>
+          </select>
+          {l.tipo === 'suspeito' && !escolhas[`UCF#${l.doc}`] && (
+            <button className="mt-1 text-left text-xs font-semibold text-navy underline" onClick={() => marcar(l.doc, 'fornecedor_nao')}>Não sugerir mais deste fornecedor</button>
+          )}
+        </td>
+      </tr>
+    )
+  }
+  const tabela = (linhas) => (
+    <TabelaRolavel>
+      <table className="w-full min-w-[900px] text-xs">
+        <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Produto</th><th className="pr-3 text-right">Valor</th><th className="pr-3 text-right">ICMS da nota</th><th>Por que está aqui</th><th>Decisão</th></tr></thead>
+        <tbody>{linhas.map(linha)}</tbody>
+      </table>
+    </TabelaRolavel>
+  )
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-1 font-semibold text-navy">Compras que podem ser de uso e consumo ({q.suspeitos.length})</div>
+      <div className="mb-3 text-xs text-muted">
+        A lista parte dos fornecedores que costumam ser de uso e consumo e deixa de fora o que aparece em vendas. Nada muda sem a sua decisão.
+        "É uso e consumo" troca o CFOP para 1.556 (1.407 com ST; 2.556 ou 2.407 de outro estado), o CST para 90 (60 com ST) e tira o crédito de ICMS.
+        "É revenda" tira o produto da lista também nos próximos meses.
+        {!q.tem_vendas && <span className="text-warn"> O arquivo não traz os itens das vendas, então o programa não sabe o que foi vendido e só sugere embalagem, limpeza, escritório e EPI.</span>}
+      </div>
+      {q.suspeitos.length > 0 ? tabela(q.suspeitos) : <div className="text-xs text-muted">Nenhum suspeito neste mês. Se conhece um fornecedor de uso e consumo, marque abaixo.</div>}
+      {q.escondidos > 0 && <div className="mt-1 text-xs text-muted">Mais {q.escondidos} com sinal mais fraco aparecem depois que você decidir estes.</div>}
+      {q.credito.length > 0 && (
+        <div className="mt-4">
+          <div className="mb-1 flex flex-wrap items-center gap-3">
+            <div className="text-sm font-semibold text-navy">Já em uso e consumo, mas com crédito de ICMS ({q.credito.length}): {br(q.credito.reduce((a, l) => a + l.icms, 0))}</div>
+            {seguros.length > 0 && <button className="btn-ghost" onClick={() => decidir(seguros, 'uso_consumo')}>Marcar os {seguros.length} sem venda para tirar o crédito</button>}
+          </div>
+          <button className="text-xs font-semibold text-navy underline" onClick={() => setVerCredito(!verCredito)}>{verCredito ? 'Esconder' : 'Ver'} os itens{q.credito.length > seguros.length ? ` (${q.credito.length - seguros.length} aparecem em vendas: confira se não são revenda)` : ''}</button>
+          {verCredito && <div className="mt-2">{tabela(q.credito)}</div>}
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-muted">Fornecedor de uso e consumo:</span>
+        <select className="input !w-72 text-xs" value={forn} onChange={(ev) => setForn(ev.target.value)}>
+          <option value="">escolha o fornecedor</option>
+          {q.fornecedores.filter((f) => f.acao !== 'uso').map((f) => <option key={f.doc} value={f.doc}>{f.nome}</option>)}
+        </select>
+        <button className="btn-ghost" disabled={!forn} onClick={() => { marcar(forn, 'fornecedor_uso'); setForn('') }}>Marcar</button>
+        {marcados.filter((f) => !escolhas[`UCF#${f.doc}`]).map((f) => (
+          <span key={f.doc} className="chip bg-navy-50 text-navy">{f.nome}: {f.acao === 'uso' ? 'uso e consumo' : 'não sugerir'}
+            <button className="ml-1 underline" onClick={() => marcar(f.doc, 'fornecedor_limpar')}>tirar</button></span>
+        ))}
+        {naTela.map(([doc, acao]) => (
+          <span key={doc} className="chip bg-amber-50 text-warn">{nomeF[doc] || doc}: {{ fornecedor_uso: 'uso e consumo', fornecedor_nao: 'não sugerir', fornecedor_limpar: 'sem marca' }[acao]} (falta aplicar)
+            <button className="ml-1 underline" onClick={() => marcar(doc, null)}>cancelar</button></span>
+        ))}
+      </div>
+      {q.fora_vendidos > 0 && <div className="mt-1 text-xs text-muted">{q.fora_vendidos} produto(s) dos fornecedores marcados ficaram fora porque aparecem em vendas.</div>}
+      {q.decididos.length > 0 && (
+        <div className="mt-3">
+          <button className="text-xs font-semibold text-navy underline" onClick={() => setVerDecididos(!verDecididos)}>{verDecididos ? 'Esconder' : 'Ver'} os já decididos neste mês ({q.decididos.length})</button>
+          {t.credito_tirado > 0 && <span className="ml-2 text-xs text-muted">Crédito de ICMS tirado: {br(t.credito_tirado)}.</span>}
+          {(t.difal > 0 || t.interna > 0) && (
+            <div className="mt-1 text-xs text-warn">Falta conferir fora desta tela (estimativa, o programa não lança):
+              {t.difal > 0 && ` DIFAL de ${br(t.difal)} das compras de outro estado (RICMS/SC, art. 9º, § 7º).`}
+              {t.interna > 0 && ` Diferença de ${br(t.interna)} das compras a 12% dentro de SC, porque os 12% não valem para uso e consumo (RICMS/SC, art. 26, §§ 5º e 6º).`}</div>
+          )}
+          {verDecididos && <div className="mt-2">{tabela(q.decididos)}</div>}
+        </div>
+      )}
+      <div className="mt-3 flex items-center gap-3">
+        <span className="text-xs text-muted">Só muda o SPED ICMS/IPI. Se o item gerou crédito de PIS/COFINS, ajuste também a EFD-Contribuições.</span>
+        <button className="btn-gold ml-auto" disabled={rodando || (!qtd && !q.decididos.length)} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
       </div>
     </div>
   )
@@ -402,6 +514,7 @@ export default function ValidarSped() {
           )}
           <QuadroApuracao a={res.apuracao} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
+          <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={!!job} />
           <div className="card overflow-hidden">
             <div className="px-5 py-3 font-semibold text-navy">Erros do arquivo recebido, por tipo</div>
             <TabelaRolavel>
