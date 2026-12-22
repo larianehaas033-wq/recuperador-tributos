@@ -1,6 +1,6 @@
 {
- "versao": "2026.12.21.3",
- "publicado_em": "2026-12-11",
+ "versao": "2026.12.22.1",
+ "publicado_em": "2026-12-22",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -34,7 +34,7 @@
     "30049046"
    ],
    "vigencia_ini": "2001-01-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.147/2000, art. 1º, I, 'a'; revenda a alíquota zero (art. 2º). Tabela 4.3.10, código 201. CST correto na revenda: 04.",
    "confianca": "ALTA",
    "observacao": "3002.12 a 3002.15 e 3002.41 correspondem, na NCM 2022, aos códigos 3002.10 e 3002.20 citados na lei.",
@@ -54,7 +54,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2001-01-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.147/2000, art. 1º, I, 'b' (redação da Lei 12.839/2013: posições 33.03 a 33.07, exceto 33.06; 3401.11.90, exceto o Ex 01; 3401.20.10; 9603.21.00); revenda a alíquota zero (art. 2º). Tabela 4.3.10. CST correto na revenda: 04.",
    "confianca": "ALTA",
    "observacao": "",
@@ -70,7 +70,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2001-01-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.147/2000, art. 1º, I, 'b' (3401.11.90, exceto o Ex 01 - sabão): monofásico; revenda a alíquota zero (art. 2º), CST 04. Lenços umedecidos são 3401.11.90 sem o Ex 01 (Solução de Consulta Cosit 98.062/2020). Sabonete/sabão (Ex 01) é alíquota zero (CST 06).",
    "confianca": "ALTA",
    "observacao": "Sabonete em barra comum é sabão (Ex 01): alíquota zero, não monofásico.",
@@ -111,7 +111,8 @@
    "fundamento": "Lei 10.925/2004, art. 1º, XXVI (sabões de toucador do código 3401.11.90 Ex 01 da TIPI: alíquota zero desde 2013, Lei 12.839/2013). Fora do monofásico (Lei 10.147/2000, art. 1º, I, 'b'). CST correto: 06.",
    "observacao": "Barras de limpeza que não são sabão (sem o Ex 01) continuam no monofásico.",
    "vigencia_ini": "2013-03-08",
-   "reducao_linear": "SIM"
+   "reducao_linear": "SIM",
+   "vigencia_fim": "2027-02-28"
   },
   {
    "tipo": "ALIQ_ZERO",
@@ -128,7 +129,8 @@
    "fundamento": "Lei 10.925/2004, art. 1º, XXVII (produtos para higiene bucal ou dentária da posição 33.06: alíquota zero desde 2013, Lei 12.839/2013). A posição 33.06 saiu do monofásico. CST correto: 06.",
    "observacao": "",
    "vigencia_ini": "2013-03-08",
-   "reducao_linear": "SIM"
+   "reducao_linear": "SIM",
+   "vigencia_fim": "2027-02-28"
   },
   {
    "codigo": "MONO_COMBUSTIVEIS",
@@ -145,7 +147,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2001-01-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 9.718/1998, arts. 4º a 6º; Lei 10.560/2002; Lei 11.116/2005; Tabela 4.3.10, códigos 101 a 112; revenda a alíquota zero (Tabela 4.3.10, código 001). Varejista não tem crédito na compra (STJ, Tema 1.339).",
    "confianca": "ALTA",
    "observacao": "",
@@ -160,7 +162,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2001-01-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 9.718/1998, art. 5º; Tabela 4.3.10, código 112 (2208.90.00 Ex 01).",
    "confianca": "CONDICIONAL",
    "observacao": "",
@@ -216,7 +218,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.485/2002, art. 1º (incidência concentrada no fabricante/importador); revenda por comerciante atacadista ou varejista a alíquota zero (art. 3º, II). Tabela 4.3.10, código 301.",
    "confianca": "ALTA",
    "observacao": "",
@@ -232,7 +234,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.485/2002, art. 5º; revenda a alíquota zero. Tabela 4.3.10, código 304.",
    "confianca": "ALTA",
    "observacao": "",
@@ -292,7 +294,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.485/2002, art. 3º, I e Anexo I; revenda por comerciante atacadista ou varejista a alíquota zero (art. 3º, § 2º).",
    "confianca": "ALTA",
    "observacao": "",
@@ -311,7 +313,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.485/2002, Anexo I (itens com 'Ex'); Decreto 4.542/2002, art. 6º.",
    "confianca": "CONDICIONAL",
    "observacao": "O 'Ex' restringe o código a peças de veículos; confirmado pela descrição do produto ou pelo CST do fornecedor.",
@@ -380,7 +382,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.485/2002, art. 3º, II e Anexo II (somente quando destinadas aos veículos e máquinas da lei).",
    "confianca": "CONDICIONAL",
    "observacao": "O Anexo II exige destinação a veículos/máquinas; confirmado pela descrição do produto ou pelo CST do fornecedor.",
@@ -438,7 +440,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2015-05-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 13.097/2015, arts. 14 e 28 (bebidas frias vendidas pelo varejista: alíquota zero). Água mineral natural: Lei 12.715/2012, art. 76. Tabela 4.3.13. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "Não alcança bebidas lácteas e bebidas à base de soja, excluídas do art. 14. Atacadista e indústria seguem regras próprias.",
@@ -463,7 +465,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2015-05-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 13.097/2015, arts. 14, III, e 28: o regime alcança a posição 22.02, exceto os Ex 01 (bebidas à base de soja ou de leite e cacau) e Ex 02 (néctares de frutas) do código 2202.99.00 (TIPI). CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "Néctares e bebidas de soja ou de leite com cacau ficam fora do regime de bebidas frias.",
@@ -502,7 +504,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2015-05-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 13.097/2015, arts. 14 e 28 (2106.90.10 Ex 02, revenda pelo varejista a alíquota zero). CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "Só o Ex 02 (concentrado com diluição acima de 10 partes). Pó para refresco depende do enquadramento no Ex: comprovado só pela descrição de concentrado/xarope ou pelo CST do fornecedor.",
@@ -525,7 +527,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-05-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.865/2004, art. 28. Tabela 4.3.13, códigos 116 e 117. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
@@ -554,7 +556,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-08-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º. Tabela 4.3.13, códigos 105, 108, 113, 114 e 119. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
@@ -570,7 +572,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-08-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º, IX (farinha, grumos e sêmolas, grãos esmagados ou em flocos, de milho: 1102.20, 1103.13 e 1104.19). CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "O código 1104.19 também abrange flocos de outros cereais, que não entram.",
@@ -601,7 +603,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-08-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º. Tabela 4.3.13, código 115. CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "",
@@ -658,7 +660,7 @@
     "04022930"
    ],
    "vigencia_ini": "2004-08-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º, XI (leite fluido pasteurizado ou UHT e leite em pó: 04.01 e 0402.10/0402.21/0402.29; creme de leite e leite condensado não entram). Tabela 4.3.13, código 110. CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "",
@@ -689,7 +691,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2007-06-15",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º, XI (leite fermentado, bebidas e compostos lácteos). Bebida láctea e composto lácteo: base láctea de pelo menos 51% (SC Interna Cosit 3/2020). CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "Só leite bovino (leite de cabra fica fora). Iogurte é leite fermentado.",
@@ -747,7 +749,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2007-06-15",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º, XI (compostos lácteos, conforme Instrução Normativa MAPA 28/2007). CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "Mistura láctea condensada, sobremesas e doces de leite não são compostos lácteos.",
@@ -776,7 +778,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2007-06-15",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º, XI (fórmulas infantis, conforme previsão legal específica): alíquota zero, CST 06. O código 1901.10.10 da TIPI é o de leites modificados para alimentação de crianças (fórmulas infantis).",
    "confianca": "ALTA",
    "observacao": "Só fórmulas infantis; cereais infantis e outras preparações do código ficam fora.",
@@ -806,7 +808,7 @@
     "040640"
    ],
    "vigencia_ini": "2004-08-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º. Tabela 4.3.13, códigos 111 e 120. CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "",
@@ -892,7 +894,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2013-03-08",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º, XIX (carnes bovina, suína, ovina, caprina e de aves e miudezas: 02.01, 02.02, 0206.10.00, 0206.2, 0206.30.00, 0206.4, 02.07, 02.09, 0210.1 etc.) e XX (peixes: 03.02, exceto 0302.90.00, 03.03 e 03.04), incluídos pela Lei 12.839/2013. Tabela 4.3.13, códigos 121 e 122. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
@@ -922,7 +924,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2013-03-08",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º: XXI (café, 09.01 e 2101.1), XXII (açúcar, 1701.14.00 e 1701.99.00), XXIII (óleos vegetais), XXIV (manteiga, 0405.10.00), XXV (margarina, 1517.10.00) e XXVIII (papel higiênico, 4818.10.00), incluídos pela Lei 12.839/2013. Tabela 4.3.13, códigos 123 a 130. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
@@ -938,7 +940,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-08-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º. Tabela 4.3.13, código 101. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
@@ -955,7 +957,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-08-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º. Tabela 4.3.13, códigos 102 e 103. CST correto: 06.",
    "confianca": "CONDICIONAL",
    "observacao": "",
@@ -1003,7 +1005,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-05-01",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.865/2004, art. 28. Tabela 4.3.13, códigos 301 a 303. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
@@ -1019,7 +1021,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2004-12-22",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.865/2004, art. 28. Tabela 4.3.13, código 903. CST correto: 06.",
    "confianca": "ALTA",
    "observacao": "",
@@ -1036,7 +1038,7 @@
    ],
    "excecoes": [],
    "vigencia_ini": "2007-06-15",
-   "vigencia_fim": "2026-12-31",
+   "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.925/2004, art. 1º, XI: fórmulas infantis, assim definidas na legislação específica (Anvisa), têm alíquota zero independentemente do código; CST 06. Fora do 1901.10.10 só vale quando a descrição identifica a fórmula.",
    "confianca": "CONDICIONAL",
    "observacao": "Só fórmulas infantis; cereais infantis e outras preparações do código ficam fora.",
@@ -1849,7 +1851,7 @@
     "Retificar a DCTF/DCTFWeb das mesmas competências, reduzindo o débito declarado.",
     "Transmitir o PER/DCOMP Web como pagamento indevido ou a maior (códigos 6912 PIS e 5856 COFINS no regime não cumulativo; 8109 e 2172 no cumulativo), para restituir ou compensar.",
     "Guardar a memória de cálculo deste relatório e os XMLs como prova.",
-    "Mesmo depois da extinção do PIS/COFINS (01/01/2027), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
+    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
    ]
   },
   "PISCOF_ALIQ_ZERO_SAIDA": {
@@ -1863,7 +1865,7 @@
     "Retificar a DCTF/DCTFWeb, reduzindo o débito.",
     "Transmitir o PER/DCOMP Web como pagamento indevido ou a maior.",
     "Guardar a memória de cálculo e os documentos.",
-    "Mesmo depois da extinção do PIS/COFINS (01/01/2027), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
+    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
    ]
   },
   "PISCOF_ICMS_BASE": {
@@ -1877,7 +1879,7 @@
     "Retificar a DCTF/DCTFWeb.",
     "Transmitir o PER/DCOMP Web como pagamento indevido ou a maior.",
     "Conferir se a empresa tem ação judicial própria sobre o tema; se tiver, seguir o que a decisão definir.",
-    "Mesmo depois da extinção do PIS/COFINS (01/01/2027), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
+    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
    ]
   },
   "PISCOF_CREDITO_ENTRADA": {
@@ -1891,7 +1893,7 @@
     "Lançar o crédito extemporâneo na EFD-Contribuições atual (registro 1101/1501 e M100/M500) ou retificar as competências de origem.",
     "Se a retificação reduzir contribuição já paga, pedir restituição/compensação no PER/DCOMP Web; se gerar saldo credor, usar nos meses seguintes.",
     "PRAZO DA REFORMA: escriturar o crédito extemporâneo na EFD-Contribuições até a competência 12/2026 (LC 214/2025, art. 378: o crédito precisa estar registrado na escrituração; a Receita informou que o PER/DCOMP Web vai buscar automaticamente o saldo da EFD-Contribuições de dezembro/2026).",
-    "A partir de 2027 o saldo credor pode compensar a CBS, outros tributos federais ou ser ressarcido em dinheiro, pelo PER/DCOMP Web, em até 5 anos contados da apropriação (LC 214/2025, arts. 378 e 383)."
+    "A partir de 01/03/2027, com o início da CBS (acordo homologado pelo STF em 21/12/2026), o saldo credor pode compensar a CBS, outros tributos federais ou ser ressarcido em dinheiro, pelo PER/DCOMP Web, em até 5 anos contados da apropriação (LC 214/2025, arts. 378 e 383)."
    ]
   },
   "RISCO_CRED_MONOFASICO": {
@@ -7819,7 +7821,7 @@
   "uf": "SC",
   "carga": 7.0,
   "reducao_base": 41.667,
-  "vigencia": "RICMS/SC-01, Anexo 2, art. 11-A: até 31/12/2026. Prorrogação até 2031 aprovada pela Alesc em 01/12/2026 (PL 726/2026), com condições para a empresa; confira a sanção e as condições antes de aplicar em 2027.",
+  "vigencia": "Até 31/12/2031: Lei SC 20.138, de 14/12/2026 (DOE de 15/12/2026), com efeitos a partir de 01/01/2027, manteve a redução de 41,667% da base. Produtos: RICMS/SC-01, Anexo 2, art. 11-A (o texto do regulamento ainda pode trazer 31/12/2026 até o decreto que o atualizar).",
   "itens": [
    {
     "inciso": "I",
