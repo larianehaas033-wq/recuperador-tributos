@@ -320,6 +320,10 @@ function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, roda
             {lista(q.motivo, q.notas)}
           </Fragment>)}
           {igualado.length > 0 && <tr key="igu"><td colSpan={3} className="pb-1 pl-5 text-xs text-muted">Nesta conta o crédito do SPED já está igual ao destacado: {igualado.map((x) => `${x.n} nota(s) com crédito ${x.motivo.includes('maior') ? 'maior' : 'menor'} foram acertadas (${mais(x.credito)})`).join('; ')}.</td></tr>}
+          {c.simples?.n > 0 && <>
+            {linha('acn', 'Crédito das notas, no item', br(c.aceito - c.simples.icms))}
+            {linha('asn', `Crédito do Simples (DCIP): ${c.simples.n} nota(s), em ajuste separado`, br(c.simples.icms), { extra: <a className="text-xs font-semibold text-navy underline" href="#dcip">ver a lista</a> })}
+          </>}
           {linha('ace', 'Crédito aceito no SPED', br(c.aceito), { forte: true })}
         </> : linha('sem', 'As planilhas de entrada deste mês não foram importadas.', '')}
         {Math.abs(e.outros_creditos) > 0.01 && linha('ocre', c ? 'Outros créditos (energia, frete, ajustes)' : 'Créditos no SPED', mais(e.outros_creditos))}
@@ -336,6 +340,46 @@ function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, roda
           <button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
         </div>
       )}
+    </div>
+  )
+}
+
+// Crédito dos fornecedores do Simples: vai em C197, separado da nota, e tem de ser igual ao da DCIP
+function CreditoSimples({ s, escolhas, setEscolhas, aplicar, rodando }) {
+  const [mudou, setMudou] = useState(false)
+  React.useEffect(() => setMudou(false), [s])
+  if (!s || !(s.notas.length + s.possiveis.length)) return null
+  const conferir = s.notas.filter((x) => x.conferir).length
+  const escolher = (x, acao) => {
+    setMudou(true)
+    setEscolhas((e) => { const y = { ...e }; if (acao) y[x.ref] = { acao }; else delete y[x.ref]; return y })
+  }
+  const linha = (x, sem) => (
+    <tr key={x.ref_nota} className="border-t border-line align-top">
+      <td className="px-3 py-1.5"><div className="num font-semibold">{x.numero} · {dataBr(x.data)}</div><div className="text-muted">entrada {dataBr(x.entrada)}</div></td>
+      <td className="py-1.5 pr-3"><div>{x.nome}</div><div className="num text-muted">{cnpjBr(x.doc)}</div></td>
+      <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{sem ? '' : br(x.base)}</td>
+      <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{sem ? '' : `${br(x.aliq)}%`}</td>
+      <td className="num whitespace-nowrap py-1.5 pr-3 text-right font-semibold">{sem ? '0,00' : br(x.icms)}</td>
+      <td className="max-w-[420px] py-1.5 pr-3 text-muted">{x.conferir && <span className="chip mr-1 bg-amber-50 text-warn">conferir</span>}{x.motivo}
+        {(x.tirado || x.acao || escolhas[x.ref]?.acao === 'manter') && <div className="mt-1"><button className="font-semibold text-navy underline" onClick={() => escolher(x, escolhas[x.ref]?.acao === 'manter' ? '' : 'manter')}>
+          {escolhas[x.ref]?.acao === 'manter' ? 'Voltar à regra do programa' : 'Manter o crédito do Simples'}</button></div>}</td>
+    </tr>
+  )
+  return (
+    <div id="dcip" className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-1 font-semibold text-navy">Crédito do Simples para a DCIP</div>
+      <div className="mb-2 text-sm">Total: <b className="num">{br(s.icms)}</b> em {s.n} nota(s){conferir ? `, ${conferir} para conferir` : ''}. No SPED ele vai separado (C197, {s.codigo}), com o ICMS da nota zerado, para não entrar duas vezes. A DCIP (tipo 2, subtipo 92) e a DIME levam este mesmo valor.</div>
+      <TabelaRolavel>
+        <table className="w-full min-w-[900px] text-xs">
+          <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Fornecedor</th><th className="pr-3 text-right">Base</th><th className="pr-3 text-right">Alíquota</th><th className="pr-3 text-right">Crédito</th><th>De onde vem</th></tr></thead>
+          <tbody>{s.notas.map((x) => linha(x))}
+            {s.possiveis.length > 0 && <tr><td colSpan={6} className="px-3 pb-1 pt-3 font-semibold text-navy">Sem crédito por enquanto: importe o XML para confirmar</td></tr>}
+            {s.possiveis.map((x) => linha(x, true))}</tbody>
+        </table>
+      </TabelaRolavel>
+      <div className="mt-2 text-xs text-muted">A lista também está no Excel, na aba "Crédito do Simples para a DCIP".</div>
+      {mudou && <div className="mt-2 flex"><button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button></div>}
     </div>
   )
 }
@@ -740,7 +784,8 @@ function decisoesSefaz(q, escolhas, setEscolhas) {
     if (tipo === 'lancadas') return [['', 'Manter'], ['nao_lancar', 'Desfazer: tirar do SPED'], ['mes_seguinte', `É de ${q.proximo}: tirar deste SPED`]]
     if (tipo === 'acertadas') return [['', 'Manter como na SEFAZ'], ['manter', 'Desfazer: voltar ao que estava no SPED']]
     if ((tipo === 'credito' || tipo === 'menor' || tipo === 'proprias') && escolhas[x.ref]?.acao === 'manter') return [['manter', 'Manter o que estava no SPED'], ['', 'Igualar à nota da SEFAZ']]
-    if (tipo === 'credito') return [['', 'Ainda não sei'], ['credito_nota', 'Usar o crédito da nota']]
+    if (tipo === 'credito' && x.simples) return [['', 'Manter o crédito do Simples'], ['credito_nota', `Usar só o que a planilha mostra: crédito de ${br(x.icms_sefaz)}`]]
+    if (tipo === 'credito') return [['', 'Ainda não sei'], ['credito_nota', `Baixar para o crédito da nota: ${br(x.icms_sefaz)}`], ['manter', 'Manter o que estava no SPED']]
     if (tipo === 'canceladas') return x.tirar ? [['', 'Ainda não sei'], ['tirar', 'Tirar do SPED']] : null
     if (tipo === 'proprias' || tipo === 'menor' || tipo === 'sem_sefaz' || tipo === 'outro_mes') return null
     return [['', x.auto ? 'Lançar neste mês' : 'Ainda não sei'], ...(x.auto ? [] : [['lancar', 'Lançar neste mês']]), ['mes_seguinte', `É de ${q.proximo}`], ['nao_lancar', 'Deixar fora do SPED']]
@@ -1058,6 +1103,7 @@ export default function ValidarSped() {
           )}
           <QuadroApuracao a={res.apuracao} />
           <IcmsDoMes q={res.sefaz} efeitos={res.sefaz?.efeitos} lote={res.lote} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
+          <CreditoSimples s={res.sefaz?.simples} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <AvaliacaoItens a={res.sefaz?.avaliacao} />
           <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />

@@ -104,3 +104,14 @@ fora dos valores válidos.
   entradas (1.949). O programa iguala sozinho, com desfazer, quando os itens do SPED são os da nota (mesmo número e valor).
   Ficam sem o crédito: uso e consumo e ativo (x556, x407, x551, x406) e mercadoria com ST. Fornecedor do Simples não é mexido (o
   crédito vai por ajuste). As sugestões pela regra (cesta básica, 12%) só avisam na compra.
+
+## Crédito de fornecedor do Simples Nacional em SC (22/12/2026)
+- Forma: C170/C190 com CST x90, sem base, alíquota e ICMS; depois do C190, C195 (observação do 0460) + um C197 por produto,
+  código SC10000099 (desde 05/2022; antes dele o programa não mexe). Soma no E110, campo 07 (VL_AJ_CREDITOS).
+  Fontes: SEF/SC, Perguntas Frequentes, item 1.7.1; Tabela 5.3 de SC; RICMS/SC, art. 29, § 5º.
+- DCIP tipo 2, subtipo 92 = soma dos C197 SC10000099 (tabelas da DCIP da SEF/SC). O crédito não pode ficar também no C190.
+- Valor: vCredICMSSN do item; sem ele, o texto das informações complementares do XML; sem XML, o que está no SPED, conferido com a
+  alíquota do fornecedor no último SPED assinado. CSOSN 102/202: sem crédito. Teto usado na leitura do texto: 5%.
+- Domínio: a página do leiaute de importação (suporte.dominioatendimento.com, código 6725) lê base, alíquota e ICMS do C197 quando
+  o acumulador tem "Crédito na aquisição de empresa do Simples Nacional", mas cita o código SC10000034. Não confirmado com
+  SC10000099. O E111 não foi achado nesse leiaute.

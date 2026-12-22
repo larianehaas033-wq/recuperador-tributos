@@ -24,6 +24,7 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
+from . import credito_simples
 from .validador_sped import (CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, MODELOS_C100, MODELOS_FILHO, NUMERICOS, PAI,
                              cest_existe, cod_rec_ok, nfe_propria_com_itens,
                              VERSAO_ANO, campos, chave_ok,
@@ -418,6 +419,12 @@ class Corretor:
         self.log: list[dict] = []
         self.pendente: list[dict] = []
         self.deb0, self.cred0 = self._icms()
+        self.aj0 = self._ajustes_doc()
+        self.simples = credito_simples.CreditoSimples(sefaz) if sefaz else None
+        if self.simples and not self.simples.ativo(L):
+            self.simples = None
+        if sefaz:
+            sefaz.simples = self.simples
 
     # ------------------------------------------------------------------ registro das mudanças
     def mudou(self, codigo, r, campo, antes, depois, nota=""):
@@ -438,6 +445,11 @@ class Corretor:
                     else:
                         cred += num(g(r, 7))
         return round(deb, 2), round(cred, 2)
+
+    def _ajustes_doc(self) -> float:
+        """Créditos do Simples lançados por ajuste no documento (C197): vão no campo 07 do E110."""
+        return round(sum(credito_simples.soma([self.L[j] for j in filhos if self.L[j] is not None])
+                         for i, filhos in documentos(self.L) if g(self.L[i], 6) not in CANC), 2)
 
     def _compactar(self):
         self.L[:] = [r for r in self.L if r is not None]
@@ -885,6 +897,13 @@ class Corretor:
                         self.part_doc.setdefault(d, g(r, 2))
         # o arquivo vira uma lista de linhas soltas e de notas (C100 com os filhos)
         partes, i = [], 0
+        self.obs_simples = next((g(r, 2) for r in self.L if r[0] == "0460" and "SIMPLES NACIONAL" in g(r, 3).upper()), "")
+        self.nova_0460 = None
+        self.aj_nota = {}                      # chave -> créditos do Simples já em C197, para só registrar o que mudar
+        if self.simples:
+            for i100, filhos in documentos(self.L):
+                self.aj_nota[g(self.L[i100], 9)] = ["|".join(self.L[k]) for k in filhos if self.L[k][0] == "C197"
+                                                    and g(self.L[k], 2) == credito_simples.COD]
         idx = {i100: filhos for i100, filhos in documentos(self.L)}
         while i < len(self.L):
             if i in idx:
@@ -916,6 +935,8 @@ class Corretor:
         if self.novos_0150:
             pos = self._pos_cad("0150")
             self.L[pos:pos] = self.novos_0150
+        if self.nova_0460:
+            self.L.insert(self._pos_cad("0460"), self.nova_0460)
 
     def _nota(self, d: list[list[str]], fim) -> list[list[str]]:
         c = d[0]
@@ -932,6 +953,9 @@ class Corretor:
         if k_it and k_it not in self.aplicadas:
             self.aplicadas.add(k_it)
             d = self._escolha_itens(d, self.escolhas[k_it].get("itens") or [], nd)
+            c = d[0]
+        if self.simples:
+            d = credito_simples.no_item(d)
             c = d[0]
         if self.sefaz:
             d = self.sefaz.acertar(self, d, nd)
@@ -996,7 +1020,26 @@ class Corretor:
         self._uso_consumo(d, oper, emit, nd)
         self._credito_st(d, oper, emit, nd)
         self._cfop_uf(d, oper, nd)
+        if self.simples and oper == "0" and emit == "1" and mod == "55":
+            d = self._credito_simples(d, nd)
         return self._filhos_do_modelo(self._resumo(d, nd), nd)
+
+    def _credito_simples(self, d, nd):
+        """Crédito do fornecedor do Simples: sai do item e vai para C195/C197 (ver credito_simples.py)."""
+        c, cs = d[0], credito_simples
+        antes = self.aj_nota.get(g(c, 9)) or []
+        itens = self.simples.aplicar(self, d, self.part_cnpj.get(g(c, 4), ""), nd)
+        if itens:
+            if not self.obs_simples:
+                usados = {g(r, 2) for r in self.L if r[0] == "0460"}
+                self.obs_simples = next(str(n) for n in range(1, 10 ** 6) if str(n) not in usados)
+                self.nova_0460 = ["0460", self.obs_simples, cs.TEXTO]
+            d = cs.por_ajuste(d, itens, self.obs_simples)
+        novas = [r for r in d if r[0] == "C197" and g(r, 2) == cs.COD]
+        if ["|".join(r) for r in novas] != antes:
+            self.mudou("CREDITO_SIMPLES", c, "C195/C197", f"{len(antes)} ajuste(s)", f"crédito de {fv(cs.soma(d))} em {cs.COD}, com o "
+                       "ICMS da nota zerado (vai na DCIP, tipo 2, subtipo 92)" if novas else "sem crédito do Simples", nd)
+        return d
 
     def _filhos_do_modelo(self, d, nd):
         """Tira os registros filhos que o Guia Prático não admite para o modelo do C100 (ex.: C170 e C110 na NFC-e,
@@ -1753,6 +1796,9 @@ class Corretor:
             v[6] += cred1 - self.cred0
         else:
             v[2], v[6] = deb1, cred1
+        aj1 = self._ajustes_doc()
+        v[7] += aj1 - self.aj0
+        self.deb0, self.cred0, self.aj0 = deb1, cred1, aj1     # a próxima volta soma só o que mudar nela
         aj = defaultdict(float)
         for r in self.L:
             if r[0] == "E111" and len(g(r, 2)) == 8:
@@ -1763,7 +1809,7 @@ class Corretor:
         v[11] = max(saldo, 0.0)
         v[13] = max(v[11] - v[12], 0.0)
         v[14] = max(-saldo, 0.0)
-        nomes = {2: "VL_TOT_DEBITOS", 4: "VL_TOT_AJ_DEBITOS", 5: "VL_ESTORNOS_CRED", 6: "VL_TOT_CREDITOS",
+        nomes = {2: "VL_TOT_DEBITOS", 4: "VL_TOT_AJ_DEBITOS", 5: "VL_ESTORNOS_CRED", 6: "VL_TOT_CREDITOS", 7: "VL_AJ_CREDITOS",
                  8: "VL_TOT_AJ_CREDITOS", 9: "VL_ESTORNOS_DEB", 11: "VL_SLD_APURADO", 12: "VL_TOT_DED",
                  13: "VL_ICMS_RECOLHER", 14: "VL_SLD_CREDOR_TRANSPORTAR"}
         for n, nome in nomes.items():
@@ -1886,6 +1932,8 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
             pend.append(p)
     quadro, apur1 = sefaz.quadro(c.L) if sefaz else None, resumo_apuracao(c.L)
     if quadro:
+        quadro["simples"] = c.simples.lista(c.L, {g(r, 2): (g(r, 3), g(r, 5) or g(r, 6)) for r in c.L if r[0] == "0150"}
+                                            ) if c.simples else None
         quadro["icms_mes"] = sefaz.icms_do_mes(c.L, quadro, apur1["icms"])
         if not quadro.get("sem_notas"):
             quadro["avaliacao"] = sefaz.avaliacao.resumo(c.L)
@@ -1896,6 +1944,10 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
                     ("itens", len(q)), ("notas", len({k[:2] for k in q})), ("icms", round(sum(v for _, v in q.values()), 2)))}),
                 automaticos=c.automaticos, sefaz=quadro, sefaz_notas=sefaz,
                 comparacao=comparar(antes, depois), linhas=(L0, c.L))
+
+
+def _br(iso: str) -> str:
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else ""
 
 
 def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
@@ -2017,8 +2069,30 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
             for x in q["notas"]:
                 w.append([f"Crédito: {q['texto']}", x["numero"], x["data"], x["nome"], x["icms"]])
         w.append(["Créditos aceitos no SPED", "", "", "", cr["aceito"]])
+        if (sn := cr.get("simples") or {}).get("n"):
+            w.append(["   destes, crédito das notas (C190)", "", "", "", round(cr["aceito"] - sn["icms"], 2)])
+            w.append([f"   destes, crédito do Simples (DCIP), em C197 {sn['codigo']}", "", "", "", sn["icms"]])
         w.append(["ICMS a recolher (guia)", "", "", "", ap["a_recolher"]])
         w.auto_filter.ref = w.dimensions
+    sn = (r.get("sefaz") or {}).get("simples") or {}
+    if sn.get("notas") or sn.get("possiveis"):
+        w = wb.create_sheet("Crédito do Simples para a DCIP")
+        aba(w, ["Situação", "Nota", "Emissão", "Entrada", "Fornecedor", "CNPJ", "Valor da nota", "Base", "Alíquota %", "Crédito", "Observação",
+                "Chave"], [30, 12, 12, 12, 40, 18, 14, 14, 11, 12, 80, 48])
+        for x in sn["notas"]:
+            w.append(["Conferir na nota" if x["conferir"] else "Confirmado", x["numero"], _br(x["data"]), _br(x["entrada"]), x["nome"],
+                      x["doc"], x["vl"], x["base"], x["aliq"], x["icms"], x["motivo"], x["chave"]])
+        w.append(["Total para a DCIP (tipo 2, subtipo 92)", "", "", "", "", "", "", sn["base"], "", sn["icms"],
+                  f"O mesmo valor no SPED ({sn['codigo']}), na DCIP e na DIME.", ""])
+        for cel in w[w.max_row]:
+            cel.font = Font(bold=True)
+        for x in sn["possiveis"]:
+            w.append(["Sem crédito: precisa do XML", x["numero"], _br(x["data"]), _br(x["entrada"]), x["nome"], x["doc"], x["vl"], "", "", "",
+                      x["motivo"], x["chave"]])
+        for row in w.iter_rows(min_row=2, min_col=7, max_col=10):
+            for cel in row:
+                if isinstance(cel.value, (int, float)):
+                    cel.number_format = "#,##0.00"
     av = (r.get("sefaz") or {}).get("avaliacao") or {}
     if av.get("orientar"):
         w = wb.create_sheet("Orientar o cliente")

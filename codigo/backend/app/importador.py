@@ -338,6 +338,12 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                     " AND origem='XML' AND num_item=? AND vl_frete IS NULL",
                     [(it.get("vl_frete"), it.get("vl_seg"), it.get("vl_outro"), it.get("vl_cred_sn"),
                       it.get("aliq_icms_st"), n["chave"], it.get("num_item")) for it in n["itens"]])
+            if n["chave"] in existentes and n.get("vl_cred_sn"):  # a planilha não trazia o crédito do Simples; o XML traz
+                con.executemany("UPDATE itens_nota SET vl_cred_sn=? WHERE chave=? AND origem='XML' AND CAST(num_item AS INTEGER)="
+                                "CAST(? AS INTEGER) AND length(cst_icms)=4 AND coalesce(vl_cred_sn, 0)=0",
+                                [(it["vl_cred_sn"], n["chave"], it.get("num_item")) for it in n["itens"] if it.get("vl_cred_sn")])
+                con.execute("UPDATE notas_fiscais SET vl_cred_sn=? WHERE chave=? AND origem='XML' AND coalesce(vl_cred_sn, 0)=0",
+                            (n["vl_cred_sn"], n["chave"]))
             if n.get("fonte") == "DFE_EXCEL":  # 2.1.1: total da nota pela regra do vNF (antes vinha do vItem)
                 con.execute("UPDATE notas_fiscais SET vl_doc=? WHERE chave=? AND origem='XML' AND abs(vl_doc-?)>0.005",
                             (n["vl_doc"], n["chave"], n["vl_doc"]))

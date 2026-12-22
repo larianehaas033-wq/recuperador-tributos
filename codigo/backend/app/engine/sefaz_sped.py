@@ -24,6 +24,7 @@ from datetime import date
 from pathlib import Path
 
 from . import ajuste_sped as aj
+from . import credito_simples
 from . import cruzamento as cz
 from .validador_sped import (CAMPOS, CANC, COD_UF, cnpj_ok, cpf_ok, data, documentos, g, municipios, num)
 
@@ -191,6 +192,7 @@ class Sefaz:
         self.efeitos: dict[str, dict] = {}     # motivo -> quanto o ICMS mudou nesta validação
         self.nomes: dict[str, str] = {}        # CNPJ -> nome, para as notas que não estão no arquivo
         self.feito = False
+        self.simples = None                    # CreditoSimples, posto pelo Corretor (só SC)
         ant, prox = _soma_mes(self.per, -1), _soma_mes(self.per, 1)
         self.notas = self._carregar([ant, self.per])
         self.tem_mes = any(x["periodo"] == self.per for x in self.notas.values())
@@ -561,6 +563,7 @@ class Sefaz:
             if r[0] == "C190":
                 for k, n in (("bc", 6), ("icms", 7), ("st", 9)):
                     t[k] += num(g(r, n))
+        t["icms"] += credito_simples.soma(d)
         return t
 
     def _efeito(self, motivo: str, debito: float = 0.0, credito: float = 0.0):
@@ -761,7 +764,7 @@ class Sefaz:
                 bc = al = icms = 0.0                                        # bem emprestado não dá crédito
             sobe = icms - num(g(r, 15)) > TOL
             if abs(num(g(r, 15)) - icms) <= TOL or sobe and (
-                    not sozinho or sn or g(r, 3) in uso or self._porque_sem_credito(r, i) not in (
+                    not sozinho or g(r, 3) in uso or self._porque_sem_credito(r, i) not in (
                         ("", "mercadoria com ST") if getattr(c, "st_acao", "") == "manter" else ("",))):
                 continue
             if sozinho and not sobe and not comodato and self._incompleto(i):
@@ -802,6 +805,7 @@ class Sefaz:
 
     def _motivo_menor(self, d, x) -> str:
         """Por que o crédito da nota ficou menor que o destacado."""
+        d = credito_simples.no_item(d)
         xi = self._par_itens(d, x) or {}
         pq = {self._porque_sem_credito(r, xi[id(r)]) for r in d if id(r) in xi
               and self._destacado(xi[id(r)]) - num(g(r, 15)) > TOL} - {""}
@@ -809,8 +813,6 @@ class Sefaz:
             return f"Sem crédito em itens de {' e '.join(sorted(pq))}."
         if any(r[0] == "C170" and g(r, 11)[1:] in aj.SEM_CREDITO_SUF for r in d):
             return "Sem crédito em itens de uso e consumo ou ativo."
-        if x["simples"]:
-            return "Fornecedor do Simples: o crédito permitido na nota vai por ajuste, não pelo item."
         if (self.esc.get(x["chave"]) or {}).get("acao") == "manter":
             return "Você escolheu manter o crédito que estava no SPED."
         return ("Os itens do SPED não são iguais aos da nota (número ou valor)" if not xi else
@@ -920,6 +922,9 @@ class Sefaz:
             if g(c, 2) == "1" or g(c, 3) == "0":
                 if abs(dif["vl"]) > TOL_DOC or abs(dif["icms"]) > TOL:
                     proprias.append(linha)
+            elif dif["icms"] > TOL and (sn := self.simples.obs.get(ch) if self.simples else None):
+                if sn["conferir"]:                      # o confirmado aparece só na lista da DCIP
+                    credito.append(dict(linha, simples=True, motivo=sn["motivo"]))
             elif dif["icms"] > TOL:
                 credito.append(dict(linha, motivo=self._motivo_maior([c, *(L[j] for j in filhos)], x)))
             elif dif["icms"] < -TOL:
@@ -963,6 +968,7 @@ class Sefaz:
                        ("mes_seguinte", "prováveis notas do mês seguinte"), ("outro_mes", "já estão no SPED de outro mês"),
                        ("de_outro_mes", "emitidas em outro mês e lançadas neste"),
                        ("faltando", "na SEFAZ e fora do SPED, para decidir"), ("fora", "ficam fora: venda desfeita ou decisão sua"),
+                       ("simples", "crédito do Simples que a planilha não mostra (ver a lista da DCIP)"),
                        ("diferenca", "crédito do SPED diferente do destacado"), ("outras", "outras diferenças"))
 
     def _planilhas(self, notas: list[dict]) -> list[dict]:
@@ -982,6 +988,7 @@ class Sefaz:
         falta = round(x["icms"] - self._totais(d)["icms"], 2)
         if abs(falta) <= TOL:
             return {}
+        d = credito_simples.no_item(d)
         cod = {"uso e consumo ou ativo": "uso", "comodato": "uso", "mercadoria com ST": "st", "": "diferenca"}
         c170 = [r for r in d if r[0] == "C170"]
         xi, out = self._par_itens(d, x), defaultdict(float)
@@ -1037,6 +1044,8 @@ class Sefaz:
             lancadas.add(ch)
             if x and x["periodo"] == self.per and not x["cancelada"] and x["oper"] == "0":
                 for m, f in self._falta_por_motivo(d, x).items():
+                    if m == "diferenca" and f < 0 and self.simples and ch in self.simples.obs:
+                        m = "simples"
                     grupos[m].append(dict(nota, icms=-f))
             elif abs(v) > TOL:
                 dt = data(g(c, 10))
@@ -1055,7 +1064,7 @@ class Sefaz:
         destacado = round(sum(x["icms"] for x in entradas.values()), 2)
         creditos = dict(destacado=destacado, aceito=aceito, grupos=[
             dict(motivo=m, texto=t, n=len(grupos[m]), icms=round(sum(z["icms"] for z in grupos[m]), 2),
-                 notas=sorted(grupos[m], key=ordem)) for m, t in self.MOTIVOS_CREDITO if grupos.get(m)])
+                 notas=sorted(grupos[m], key=ordem)) for m, t in self.MOTIVOS_CREDITO if grupos.get(m)], simples=q.get("simples"))
         dif = round(deb - esp, 2) + 0.0
         return dict(tipos=tipos, esperado=esp, debitos=deb, dif=dif, situacao="bate" if not dif else
                     "abaixo" if dif < 0 else "acima", devolucoes=dict(icms=devol, n=len(devolucoes), notas=devolucoes),

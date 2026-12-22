@@ -4,6 +4,8 @@ Lê arquivos soltos, pastas inteiras (com subpastas) e arquivos .zip com XMLs.
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -166,8 +168,45 @@ def parse_nfe_bytes(data: bytes, nome: str = "") -> dict | None:
             cst_ibscbs=_t(ibscbs, "CST"),
             cclasstrib=_t(ibscbs, "cClassTrib"),
         ))
+    _credito_simples(nota, " ".join(_t(inf, f"infAdic/{k}") for k in ("infCpl", "infAdFisco")))
     nota["vl_cred_sn"] = sum((it.get("vl_cred_sn") or 0) for it in nota["itens"])
     return nota
+
+
+_VALOR = r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)"
+
+
+def credito_no_texto(txt: str) -> tuple[float, float]:
+    """Valor e alíquota do crédito que o fornecedor do Simples escreve na nota (Resolução CGSN 140/2018, art. 60: "permite o
+    aproveitamento do crédito de ICMS no valor de R$ ...; correspondente à alíquota de ...%"). Zero = não achou."""
+    t = unicodedata.normalize("NFKD", txt or "").encode("ascii", "ignore").decode().upper()
+    m = re.search(r"(?:APROVEITAMENTO|CREDITO)[^%]{0,80}?ICMS", t)
+    if not m or re.search(r"NAO\s+(?:GERA|PERMITE|DA)\b[^.;]{0,40}CREDITO[^.;]{0,20}ICMS", t):
+        return 0.0, 0.0
+    t = t[m.start():m.start() + 400]
+    n = lambda v: float(v.replace(".", "").replace(",", ".") if "," in v or re.fullmatch(r"\d{1,3}(\.\d{3})+", v) else v)  # noqa: E731
+    v, a = re.search(r"R\$\s*:?\s*" + _VALOR, t), re.search(_VALOR + r"\s*%", t)
+    return n(v.group(1)) if v else 0.0, n(a.group(1)) if a else 0.0
+
+
+def _credito_simples(nota: dict, txt: str) -> None:
+    """Fornecedor do Simples que não preencheu o vCredICMSSN: usa o crédito das informações complementares, dividido pelos
+    itens que permitem crédito."""
+    itens = [i for i in nota["itens"] if i["csosn"] in ("101", "201", "900")]
+    if not itens or any(i["vl_cred_sn"] for i in itens):
+        return
+    valor, aliq = credito_no_texto(txt)
+    base = [(i["vl_item"] or 0.0) - (i["vl_desc"] or 0.0) for i in itens]
+    total = sum(base)
+    if total <= 0 or not (valor or aliq) or aliq > 5:
+        return
+    valor = valor or round(total * aliq / 100, 2)
+    if valor > total * 0.05 + 0.05:              # acima do teto de ICMS do Simples: o texto não é do crédito desta nota
+        return
+    falta = round(valor, 2)
+    for n, (i, b) in enumerate(zip(itens, base)):
+        i["vl_cred_sn"] = falta if n == len(itens) - 1 else round(valor * b / total, 2)
+        falta = round(falta - i["vl_cred_sn"], 2)
 
 
 def iter_xml_sources(paths: list[Path]) -> Iterator[tuple[str, bytes]]:

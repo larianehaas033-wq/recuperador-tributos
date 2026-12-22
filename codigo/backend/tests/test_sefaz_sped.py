@@ -546,3 +546,155 @@ def test_comodato_lancado_como_compra_perde_o_credito(base):
     _, B, r = rodar()
     assert [(x[9], x[10], x[14]) for x in nota(B, K_ENT) if x[0] == "C170"] == [("090", "1908", "0"), ("000", "1102", "12,00")]
     assert e110(B)[1] == "12,00" and r["depois"]["erros"] == 0
+
+
+# ------------------------------------------------------------------ crédito do fornecedor do Simples (C197 e DCIP)
+TXT_SN = ("DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL. PERMITE O APROVEITAMENTO DO CRÉDITO DE ICMS NO VALOR DE "
+          "R$ {}; CORRESPONDENTE À ALÍQUOTA DE {}%, NOS TERMOS DO ART. 23 DA LC 123/2006")
+
+
+@pytest.mark.parametrize("txt,esperado", [
+    (TXT_SN.format("4,34", "1,36"), (4.34, 1.36)), (TXT_SN.format("1.204,50", "3,9"), (1204.5, 3.9)),
+    ("Permite o aproveitamento de credito de ICMS correspondente a aliquota de 2.56%", (0.0, 2.56)),
+    ("Empresa do Simples Nacional. Não gera direito a crédito de ICMS e IPI. Desconto 5%", (0.0, 0.0)), ("", (0.0, 0.0))])
+def test_credito_nas_informacoes_complementares(txt, esperado):
+    from app.parsers.nfe_xml import credito_no_texto
+    assert credito_no_texto(txt) == esperado
+
+
+def _xml_simples(base, tmp_path, csosn="101", cred="", inf=""):
+    """A compra K_ENT (300,00, com 36,00 de crédito no SPED) vira nota de fornecedor do Simples."""
+    import re as _re
+    p = tmp_path / "xml" / "ent.xml"
+    t = p.read_text(encoding="utf-8")
+    um = (f"<ICMSSN><orig>0</orig><CSOSN>{csosn}</CSOSN>" + (f"<vCredICMSSN>{cred}</vCredICMSSN>" if cred else "") + "</ICMSSN>")
+    t = _re.sub(r"<ICMS>.*?</ICMS>", f"<ICMS>{um}</ICMS>", t, flags=_re.S)
+    if inf:
+        t = t.replace("</infNFe>", f"<infAdic><infCpl>{inf}</infCpl></infAdic></infNFe>")
+    p.write_text(t, encoding="utf-8")
+
+
+def _simples(B):
+    i = next(i for i, x in enumerate(B) if x[0] == "C100" and x[8] == K_ENT)
+    j = i + 1
+    while B[j][0] not in ("C100", "C990"):
+        j += 1
+    n = B[i:j]
+    return n, [x for x in n if x[0] == "C197"]
+
+
+
+
+def test_credito_do_simples_vai_no_c197_uma_vez_so(base, tmp_path):
+    _xml_simples(base, tmp_path, inf=TXT_SN.format("4,08", "1,36"))
+    q, B, r = base[1]()
+    n, aj = _simples(B)
+    assert [x[0] for x in n][-3:] == ["C195", "C197", "C197"] and {x[1] for x in aj} == {"SC10000099"}
+    assert round(sum(float(x[6].replace(",", ".")) for x in aj), 2) == 4.08
+    assert all(x[9] == "090" and x[12:15] == ["0", "0", "0"] for x in n if x[0] == "C170")
+    assert [x[5:7] for x in n if x[0] == "C190"] == [["0,00", "0,00"]] and n[0][20:22] == ["0,00", "0,00"]
+    a = next(x for x in B if x[0] == "E110")
+    assert (a[1], a[5], a[6], a[12]) == ("85,00", "0,00", "4,08", "80,92") and r["depois"]["erros"] == 0
+    assert [(x["numero"], x["base"], x["aliq"], x["icms"], x["conferir"]) for x in q["simples"]["notas"]] == [("500", 300.0, 1.36, 4.08, False)]
+    im = q["icms_mes"]
+    assert im["creditos"]["aceito"] == 4.08 and im["creditos"]["simples"]["icms"] == 4.08 and im["outros_creditos"] == 0
+    assert not q["credito"] and not q["menor"]
+    assert any(x[0] == "0460" and x[1] == n[-3][1] and "Simples Nacional" in x[2] for x in B)
+    # validar a cópia corrigida não lança de novo
+    q, B2, r = base[1](linhas=linhas_de(B))
+    assert B2 == B and r["mudancas"] == [] and q["simples"]["icms"] == 4.08
+    # e o Excel leva a lista da DCIP
+    from openpyxl import load_workbook
+    from app.engine.correcao_validacao import gerar_excel
+    ws = load_workbook(gerar_excel(r, "x.txt", tmp_path))["Crédito do Simples para a DCIP"]
+    assert [ws.cell(3, 1).value, ws.cell(3, 10).value] == ["Total para a DCIP (tipo 2, subtipo 92)", 4.08]
+
+
+def test_simples_sem_o_valor_na_nota_mantem_e_avisa(base, tmp_path):
+    _xml_simples(base, tmp_path)
+    q, B, _ = base[1]()
+    assert sum(float(x[6].replace(",", ".")) for x in _simples(B)[1]) == 36
+    assert q["simples"]["notas"][0]["conferir"] and [x["simples"] for x in q["credito"]] == [True]
+    # a pessoa pode ficar só com o que a planilha mostra
+    q, B, _ = base[1]({sf.PREFIXO + K_ENT: dict(acao="credito_nota")})
+    assert not _simples(B)[1] and [x["numero"] for x in q["simples"]["possiveis"]] == ["500"] and e110(B)[1] == "0,00"
+
+
+def test_xml_completa_a_planilha_com_o_credito_do_simples(base, tmp_path):
+    _xml_simples(base, tmp_path)
+    base[1]()
+    _xml_simples(base, tmp_path, cred="1.50")
+    q, B, _ = base[1]()
+    assert q["simples"]["icms"] == 3.0 and not q["simples"]["notas"][0]["conferir"]
+
+
+def _c197_anterior(tmp_path, aliq, icms):
+    """SPED de outubro assinado, com o crédito do Simples do fornecedor em C197."""
+    L, out = montar(ini="01102026", fim="31102026"), []
+    k = chave(FORN, "55", 1, 400, 8)
+    dentro = False
+    for x in L:
+        x = x.replace(K_ENT, k).replace(K_SAI, chave(EMP, "55", 1, 90, 8))
+        if dentro and x.startswith(("|C100|", "|C990|")):
+            out += ["|C195|1||", f"|C197|SC10000099||P1|300,00|{aliq}|{icms}|0,00|"]
+            dentro = False
+        dentro = dentro or k in x
+        out.append(x)
+    p = gravar(tmp_path, out, "outubro.txt")
+    p.write_bytes(p.read_bytes() + b"SBRCAAEPDR0" + b"x" * 50)
+    importar([p])
+
+
+def _sem_nota_na_sefaz(aliq, itens):
+    """SPED com a compra fora das planilhas (outra chave) e a alíquota dada; itens = ICMS de cada item."""
+    outra = chave(FORN, "55", 1, 501, 7)
+    L = []
+    c170 = iter(itens)
+    for x in montar():
+        f = x.split("|")
+        if f[1] == "C100" and f[9] == K_ENT:
+            f[8], f[9], f[22] = "501", outra, f"{sum(itens):.2f}".replace(".", ",")
+            atual = True
+        elif f[1] == "C100":
+            atual = False
+        elif f[1] == "C170" and atual:
+            f[14], f[15] = aliq, f"{next(c170):.2f}".replace(".", ",")
+        elif f[1] == "C190" and atual:
+            f[4], f[7] = aliq, f"{sum(itens):.2f}".replace(".", ",")
+        elif f[1] == "E110":
+            s, d = sum(itens), 85 - sum(itens)
+            f[6], f[11], f[13] = (f"{v:.2f}".replace(".", ",") for v in (s, d, d))
+        elif f[1] == "E116":
+            f[3] = f"{85 - sum(itens):.2f}".replace(".", ",")
+        L.append("|".join(f))
+    return L, outra
+
+
+def test_simples_fora_das_planilhas_segue_o_sped_anterior(base, tmp_path):
+    (tmp_path / "xml" / "ent.xml").unlink()
+    _c197_anterior(tmp_path, "1,36", "4,08")
+    # a alíquota de antes: mantém o valor
+    L, k = _sem_nota_na_sefaz("1,36", [2.72, 1.36])
+    q, B, _ = base[1](linhas=L)
+    assert [(x["numero"], x["icms"], x["conferir"]) for x in q["simples"]["notas"]] == [("501", 4.08, False)]
+    # o valor do crédito (4,08) digitado como alíquota: refaz, e dá para manter
+    L, k = _sem_nota_na_sefaz("4,08", [8.16, 4.08])
+    q, B, _ = base[1](linhas=L)
+    assert (q["simples"]["icms"], q["simples"]["notas"][0]["aliq"]) == (4.08, 1.36)
+    q, B, _ = base[1]({sf.PREFIXO + k: dict(acao="manter")}, linhas=L)
+    assert q["simples"]["icms"] == 12.24
+    # outra alíquota: mantém e pede para conferir
+    q, B, _ = base[1](linhas=_sem_nota_na_sefaz("2,00", [4.0, 2.0])[0])
+    assert q["simples"]["icms"] == 6.0 and q["simples"]["notas"][0]["conferir"]
+    # alíquota normal de ICMS não é crédito do Simples
+    q, B, _ = base[1](linhas=_sem_nota_na_sefaz("12,00", [24.0, 12.0])[0])
+    assert q["simples"]["n"] == 0
+
+
+def test_fornecedor_so_com_notas_sem_direito_perde_o_credito(base, tmp_path):
+    _xml_simples(base, tmp_path, csosn="102")
+    L, k = _sem_nota_na_sefaz("1,36", [2.72, 1.36])
+    q, B, _ = base[1](linhas=L)
+    assert q["simples"]["n"] == 0 and [(x["numero"], x["tirado"]) for x in q["simples"]["possiveis"]] == [("501", True)]
+    q, B, _ = base[1]({sf.PREFIXO + k: dict(acao="manter")}, linhas=L)
+    assert q["simples"]["icms"] == 4.08 and q["simples"]["notas"][0]["conferir"]
