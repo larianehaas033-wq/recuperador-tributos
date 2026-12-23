@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth, config, copias, db, rede, updater
+from . import auth, captura, config, copias, db, rede, updater
 from .engine import catalogo, consulta_lote, consulta_ncm, precificacao
 from .engine.runner import executar_analise, gerar_cadastro, recalcular
 from .importador import importar
@@ -34,7 +34,7 @@ PUBLICAS = {"/api/auth/estado", "/api/auth/login", "/api/auth/logout", "/api/red
 ADMIN = [("POST", "/api/configuracoes"), ("POST", "/api/agendar-atualizacao"), ("POST", "/api/atualizar-programa"),
          ("POST", "/api/reiniciar"), ("POST", "/api/fontes/revisada"), ("DELETE", "/api/empresas/"),
          ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("DELETE", "/api/ncm/correcoes/"), ("DELETE", "/api/precificacao/clientes/"), ("*", "/api/usuarios"), ("*", "/api/rede/"),
-         ("*", "/api/copias")]
+         ("*", "/api/copias"), ("POST", "/api/captura")]
 # mexem em pastas ou programas do computador onde o Recuperador roda: só nele mesmo
 SO_LOCAL = ["/api/selecionar", "/api/importar", "/api/ncm/lote/caminhos", "/api/abrir-pasta", "/api/rede/ativar",
             "/api/rede/desativar", "/api/copias/abrir"]
@@ -379,6 +379,36 @@ def copias_ligar(body: Copias):
     if body.ligada:
         threading.Thread(target=copias.iniciar, daemon=True).start()
     return copias.estado()
+
+
+# ------------------------------------------------------------------------- captura de NFC-e e NF-e (SEF/SC)
+@app.get("/api/captura")
+def captura_estado():
+    return captura.resumo()
+
+
+class Captura(BaseModel):
+    ligada: bool | None = None
+    cpf: str | None = None
+    empresas: list[str] | None = None
+
+
+@app.post("/api/captura")
+def captura_configurar(body: Captura):
+    try:
+        captura.configurar(body.ligada, body.cpf, body.empresas)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return captura.resumo()
+
+
+@app.post("/api/captura/agora")
+def captura_agora():
+    """Roda já quem passou da espera (as esperas da SEF/SC continuam valendo: quem não pode, é pulado)."""
+    if not captura.resumo()["windows"]:
+        raise HTTPException(400, "A captura só roda no Windows do servidor, onde o certificado está instalado.")
+    threading.Thread(target=lambda: captura.rodar(importar=captura._importar_padrao), daemon=True).start()
+    return captura.resumo()
 
 
 @app.post("/api/copias/abrir")

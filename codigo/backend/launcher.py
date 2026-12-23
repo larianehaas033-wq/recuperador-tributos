@@ -216,6 +216,8 @@ def servidor_rede(porta: int) -> None:
     LOCK.write_text(json.dumps({"porta": porta, "pid": os.getpid(), "rede": True}))
     threading.Thread(target=_auto_atualizar, kwargs={"porta": porta, "servidor": True}, daemon=True).start()
     threading.Thread(target=copias.iniciar, daemon=True).start()
+    from app import captura
+    threading.Thread(target=captura.laco, daemon=True).start()   # NFC-e e NF-e da SEF/SC, se a captura estiver ligada
     try:
         uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=porta, log_level="warning", log_config=None)).run()
     finally:

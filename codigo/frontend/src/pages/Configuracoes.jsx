@@ -35,6 +35,74 @@ function Copias({ sessao }) {
   )
 }
 
+// Captura das NFC-e e NF-e dos clientes de SC pela SEF/SC (web service para contabilistas, com o e-CPF do contador)
+function Captura({ admin }) {
+  const [est, setEst] = useState(null)
+  const [empresas, setEmpresas] = useState([])
+  const [cpf, setCpf] = useState('')
+  const [erro, setErro] = useState(null)
+  useEffect(() => {
+    const ler = () => api.get('/api/captura').then((r) => { setEst(r); setCpf((c) => c || r.cpf || '') }).catch(() => {})
+    ler()
+    api.get('/api/empresas').then((l) => setEmpresas((l || []).filter((e) => (e.uf || 'SC') === 'SC'))).catch(() => {})
+    const t = setInterval(ler, 15000)
+    return () => clearInterval(t)
+  }, [])
+  if (!est) return null
+  const enviar = (dados) => api.post('/api/captura', dados).then((r) => { setEst(r); setErro(null) }).catch((e) => setErro(e.message))
+  const marcada = (c) => est.empresas.includes(c)
+  const alternar = (c) => enviar({ empresas: marcada(c) ? est.empresas.filter((x) => x !== c) : [...est.empresas, c] })
+  const nome = (c) => (empresas.find((e) => e.cnpj === c) || {}).nome || c
+  return (
+    <div className="card p-5 lg:col-span-2">
+      <div className="flex items-center gap-3">
+        <div className="font-semibold text-navy">Captura das NFC-e e NF-e (SEF/SC)</div>
+        <span className={`chip ${est.ligada ? 'bg-green-50 text-ok' : 'bg-navy-50 text-muted'}`}>{est.ligada ? 'Ligada' : 'Desligada'}</span>
+      </div>
+      <p className="mt-1 text-sm text-muted">Baixa sozinho, uma vez por dia, as NFC-e e as NF-e (emitidas e recebidas) dos clientes marcados, pelo serviço da SEF/SC para contabilistas, e importa como XML. A nota chega com até 1 dia de atraso; depois de baixar tudo, a SEF/SC só deixa consultar de novo em 12 horas. Usa o e-CPF A1 do contador instalado no Windows deste servidor (dois cliques no arquivo .pfx, no usuário que abre o programa): o programa não guarda arquivo nem senha. O contador tem de estar vinculado ao cliente no SAT.</p>
+      {!est.windows && <div className="mt-3"><Aviso>Este computador não é Windows: a captura só roda no servidor do escritório.</Aviso></div>}
+      {admin && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input className="input w-48" aria-label="CPF do contador" placeholder="CPF do contador" value={cpf} onChange={(e) => setCpf(e.target.value)} />
+          <button className="btn-ghost" onClick={() => enviar({ cpf })}>Salvar CPF</button>
+          <button className={est.ligada ? 'btn-ghost' : 'btn-primary'} onClick={() => enviar({ ligada: !est.ligada })}>{est.ligada ? 'Desligar a captura' : 'Ligar a captura'}</button>
+          {est.ligada && est.windows && <button className="btn-ghost" onClick={() => api.post('/api/captura/agora').then(setEst).catch((e) => setErro(e.message))}>Buscar agora</button>}
+        </div>
+      )}
+      {erro && <div className="mt-3"><Aviso tipo="erro">{erro}</Aviso></div>}
+      {admin && empresas.length > 0 && (
+        <div className="mt-4">
+          <div className="text-sm font-medium">Clientes</div>
+          <div className="mt-1 grid gap-1 md:grid-cols-2">
+            {empresas.map((e) => (
+              <label key={e.cnpj} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="h-4 w-4 accent-navy" checked={marcada(e.cnpj)} onChange={() => alternar(e.cnpj)} />
+                {e.nome || e.cnpj}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      {est.linhas.length > 0 && (
+        <table className="mt-4 w-full text-sm">
+          <thead><tr><th className="th">Cliente</th><th className="th">Tipo</th><th className="th text-right">Baixadas</th><th className="th">Última consulta</th><th className="th">Próxima</th><th className="th">Resposta da SEF/SC</th></tr></thead>
+          <tbody>
+            {est.linhas.map((l) => (
+              <tr key={l.cnpj + l.servico}>
+                <td className="td">{nome(l.cnpj)}</td><td className="td">{l.servico}</td>
+                <td className="td text-right">{l.docs}{l.ultimos ? ` (+${l.ultimos})` : ''}</td>
+                <td className="td">{l.quando ? l.quando.replace('T', ' ') : '—'}</td>
+                <td className="td">{l.proxima ? l.proxima.replace('T', ' ') : 'na próxima volta'}</td>
+                <td className={`td ${l.cstat && !['117', '118'].includes(l.cstat) ? 'text-bad' : ''}`}>{l.cstat ? `${l.cstat} ` : ''}{l.motivo}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
 function Assistente({ cfg, salvar }) {
   const [nome, setNome] = useState(cfg.assistente_nome || 'Tek.IA')
   const [endereco, setEndereco] = useState(cfg.assistente_endereco || '')
@@ -124,6 +192,7 @@ export default function Configuracoes({ status, sessao, admin, versao }) {
         <Usuarios sessao={sessao} />
         <Rede sessao={sessao} />
         <Copias sessao={sessao} />
+        <Captura admin={admin} />
         <Assistente cfg={cfg} salvar={salvar} />
         {sessao.usuario && <div className="card p-5 lg:col-span-2"><div className="mb-3 font-semibold text-navy">Trocar minha senha</div><div className="max-w-md"><TrocarSenha /></div></div>}
         <div className="card p-5">
