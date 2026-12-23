@@ -1,13 +1,13 @@
 {
-  "versao": "2.1.27",
+  "versao": "2.1.28",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.27.zip",
-  "sha256": "a2ab51d771cd58f7613e08aca2aaa3e44bc7a00546651b4a37ff11684dccbfef",
+  "pacote": "atualizacoes/sistema-2.1.28.zip",
+  "sha256": "043087a0efd489603b8956af541293e9d780471adbff2cb819e47393030910bc",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.22.1",
   "notas": [
-    "ICMS do mês: conferência das NF-e de entrada por planilha, com a quantidade e o ICMS na SEFAZ e no SPED",
-    "Entradas: a diferença aparece explicada por motivo, na tela e no Excel",
-    "O esperado pela SEFAZ agora diz que as NF-e e NFC-e são as de saída, emitidas pelo cliente"
+    "Cópia automática no servidor, por cliente e mês, do que é importado e gerado",
+    "Botão no menu para falar com o assistente (nome e endereço em Configurações)",
+    "Na primeira vez, a cópia traz também os últimos 60 dias"
   ]
 }
