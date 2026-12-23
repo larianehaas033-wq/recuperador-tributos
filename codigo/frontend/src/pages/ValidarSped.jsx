@@ -130,12 +130,13 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
       </div>
       <TabelaRolavel>
         <table className="w-full min-w-[900px] text-xs">
-          <thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Produto</th><th>Valor</th><th>CST</th><th>CFOP</th><th>Base</th><th>Alíq. %</th><th>ICMS</th><th>Sugerido pela regra</th></tr></thead>
+          <thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Produto</th><th>NCM</th><th>Valor</th><th>CST</th><th>CFOP</th><th>Base</th><th>Alíq. %</th><th>ICMS</th><th>Sugerido pela regra</th></tr></thead>
           <tbody>{lista.map((x, i) => (
             <tr key={x.num} className="border-t border-line">
               <td className="num py-1">{x.num}</td>
               <td className="max-w-[260px]"><div className="truncate" title={x.descricao}>{x.cod} · {x.descricao}</div>
                 {x.na_nota && <div className="truncate text-warn" title={x.na_nota}>na nota da SEFAZ: {x.na_nota}</div>}</td>
+              <td className="num pr-2">{x.ncm || '-'}</td>
               <td className="num">{br(n2(x.vl_item) - n2(x.vl_desc))}</td>
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cst} onChange={(ev) => muda(i, 'cst', ev.target.value)} /></td>
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cfop} onChange={(ev) => muda(i, 'cfop', ev.target.value)} /></td>
@@ -156,7 +157,7 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
               </td>
             </tr>
           ))}
-            <tr className="border-t border-line font-semibold"><td colSpan={5} className="py-1">Total</td><td className="num">{tot('bc')}</td><td /><td className="num">{tot('icms')}</td><td /></tr>
+            <tr className="border-t border-line font-semibold"><td colSpan={6} className="py-1">Total</td><td className="num">{tot('bc')}</td><td /><td className="num">{tot('icms')}</td><td /></tr>
           </tbody>
         </table>
       </TabelaRolavel>
@@ -643,7 +644,7 @@ function UsoConsumo({ q, escolhas, setEscolhas, aplicar, rodando }) {
     return (
       <tr key={l.tipo + l.refs[0]} className="border-t border-line align-top">
         <td className="px-3 py-1.5"><div className="font-semibold">{l.cod} · {l.descricao}</div>
-          <div className="text-muted">{l.fornecedor} · nota {l.notas.join(', ')} · CFOP {l.cfop.join(', ')}</div></td>
+          <div className="text-muted">{l.ncm ? `NCM ${l.ncm} · ` : ''}{l.fornecedor} · nota {l.notas.join(', ')} · CFOP {l.cfop.join(', ')}</div></td>
         <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{br(l.valor)}</td>
         <td className="num whitespace-nowrap py-1.5 pr-3 text-right">{br(l.icms)}</td>
         <td className="max-w-[360px] py-1.5 pr-3 text-muted">{l.motivo}
@@ -747,7 +748,7 @@ function Produtos({ itens }) {
   return (
     <div className="mt-0.5 text-muted">
       {(tudo ? itens : itens.slice(0, 3)).map((p, i) => (
-        <div key={i}>{p.desc} <span className="num">· CFOP {p.cfop} · {br(p.vl)}{p.icms ? ` · ICMS ${br(p.icms)}` : ''}</span></div>
+        <div key={i}>{p.desc} <span className="num">{p.ncm ? `· NCM ${p.ncm} ` : ''}· CFOP {p.cfop} · {br(p.vl)}{p.icms ? ` · ICMS ${br(p.icms)}` : ''}</span></div>
       ))}
       {itens.length > 3 && <button className="underline" onClick={() => setTudo(!tudo)}>{tudo ? 'mostrar menos' : `ver os ${itens.length} produtos`}</button>}
     </div>
