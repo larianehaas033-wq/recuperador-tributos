@@ -158,7 +158,7 @@ def test_credito_menor_so_lanca_o_que_pode():
 def test_sugestao_credito_pelas_regras():
     assert cz.sugestao_credito("1102", "060", "22030000", "2024-11-01", "CERVEJA")[0] == "VEDADO"
     d, t = cz.sugestao_credito("1102", "000", "10063021", "2024-11-01", "ARROZ")       # cesta básica: lança e avisa
-    assert d == "PODE_LANCAR" and "Tema 299" in t
+    assert d == "PODE_LANCAR" and "58,333%" in t
     assert cz.sugestao_credito("1910", "000", "18063210", "2024-11-01", "CHOCOLATE")[0] == "PODE_LANCAR"
     assert cz.sugestao_credito("1551", "000", "84713012", "2024-11-01", "NOTEBOOK")[0] == "VEDADO"
     d, t = cz.sugestao_credito("1102", "000", "11062000", "2024-11-01", "FARINHA DE MANDIOCA")

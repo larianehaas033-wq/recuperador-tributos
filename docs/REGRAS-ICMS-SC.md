@@ -23,3 +23,15 @@ Do Anexo 1 (carregado em 21/12/2026), em `regras_base.json`:
   Seção XI ferros e aços (art. 7º, IV, carga 12%, até 31/12/2026, cBenef SC820004).
 - NCMs das Seções XI, XIX e XXXII extraídos por `build/extrair_secoes_anexo1.py`.
 Isso também muda os motores de recuperação (alíquota esperada): cerveja passa a 25% e arroz sem cesta a 12%.
+
+## Exceções por produto (2.1.31): o mesmo NCM muda de tratamento pela descrição
+- Isentos: cebola com NCM 0712.20 (o da fresca é 0703.10.19), tempero verde e cebolinha, milho verde (Anexo 2, art. 2º, I). Congelado, seco, cozido ou temperado não é isento (§ 9º).
+- 12%, e não 7%: carne temperada (Anexo 1, Seção II, itens 1 e 22). 12%: macarrão instantâneo (item 12, RN COPAT 61/2008), banha 1501.20, pães com NCM 1901.20 (itens 13 e 19).
+- 7%: macarrão de sêmola (só o grano duro fica fora), pão francês com NCM 1901.20, massa de pão (Anexo 2, art. 11-A, II, III e XIII).
+- 17%: massa de pastel e de lasanha, uva-passa, conexão que não é soldável (Anexo 1, Seção XXXII, 2.5 e 2.6), mistura para pássaros, curry e colorau.
+- ST: refrigerante abreviado (CC, CCO, FTA, SCHW, FYS, H2O, tubaína). Achocolatado e bebida láctea não são refrigerante.
+
+## Crédito das compras (2.1.31), sozinho e com desfazer
+- Venda isenta a consumidor final: sem crédito (RICMS/SC, art. 35, II).
+- Produto da cesta vendido a 7% (ao menos 90% do valor do mês): fica 58,333% do destacado (Lei 10.297/96, art. 23; RICMS/SC, art. 30), também na compra que já veio a 7%. Esta última parte é decisão da usuária de 23/12/2026, com consulta à SEF. Produto desmembrado (5.926) segue as vendas das peças de mesmo NCM (4 dígitos).
+- Compra fora das planilhas da SEFAZ do mês: a redução é pelo item do SPED (CST x20, ou x90 se veio com base cheia).

@@ -135,7 +135,11 @@ fora dos valores válidos.
   contribuinte, emite a nota em 5.909/6.909. Texto específico de SC sobre comodato não foi lido; a base é a regra geral de
   devolução (RICMS/SC Anexo 6, art. 76, pela Lefisc) e a descrição do CFOP.
 
-## Itens das compras iguais aos da SEFAZ (2.1.29)
+## Itens das compras x itens da SEFAZ (2.1.29, regra trocada na 2.1.31)
+- 2.1.31, regra em vigor (contadora, 23/12/2026): o produto do SPED (código, descrição, unidade, quantidade, 0200) fica o do cliente. O
+  programa só compara com a nota (mesmo produto, NCM, quantidade, valor) e mostra a diferença; sozinho, corrige só o valor do item.
+  Usar o item da nota é escolha na tela, uma ou várias notas de uma vez. As trocas feitas pela 2.1.29 e 2.1.30 voltam sozinhas. O texto
+  abaixo descreve a troca, que hoje só acontece por escolha.
 - Regra da contadora (23/12/2026): o SPED reflete a nota da SEFAZ, inclusive o produto, e o programa troca sozinho, com desfazer por nota.
 - C170, campo 04 (DESCR_COMPL): descrição do item como no documento fiscal. O complemento que o sistema já trazia fica depois dela.
 - 0200: o código é da empresa e um código não pode servir a produtos diferentes. Item em produto errado vai para o cadastro com o mesmo

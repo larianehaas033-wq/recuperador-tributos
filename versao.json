@@ -1,12 +1,15 @@
 {
-  "versao": "2.1.30",
+  "versao": "2.1.31",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.30.zip",
-  "sha256": "bae664a4689422223957ec4019e4bbc4cd8d11a0e619aa78d252902f657edb2a",
+  "pacote": "atualizacoes/sistema-2.1.31.zip",
+  "sha256": "11de3c37471c0f6e75f60b6e229d2f56047ff9a616ce13d04c2cd03bcbda3153",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.22.1",
+  "versao_regras": "2026.12.23.1",
   "notas": [
-    "Corrige o erro do PVA de espaço no fim da descrição do item, em qualquer campo do arquivo",
-    "Itens das compras iguais aos da SEFAZ e compra do mês anterior que entra sozinha (da 2.1.29)"
+    "O produto do cliente (código, descrição e unidade) fica como está no SPED. O programa só compara com a nota da SEFAZ e mostra as diferenças; o que a 2.1.29 e a 2.1.30 trocaram volta sozinho.",
+    "Na lista de itens das compras, dá para marcar várias notas e alterar de uma vez.",
+    "Farinha, feijão e arroz isentos na venda a consumidor final: a compra fica sem crédito de ICMS (RICMS/SC, art. 35, II), com desfazer.",
+    "Produto da cesta básica vendido a 7%: o crédito da compra fica proporcional, 58,333% do destacado (RICMS/SC, art. 30), com desfazer.",
+    "Exceções de SC corrigidas nas sugestões: cebola, milho verde, carne temperada, massa de pastel e lasanha, macarrão, pães, banha, refrigerantes com nome abreviado, achocolatado e outros."
   ]
 }

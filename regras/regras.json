@@ -1,6 +1,6 @@
 {
- "versao": "2026.12.22.1",
- "publicado_em": "2026-12-22",
+ "versao": "2026.12.23.1",
+ "publicado_em": "2026-12-23",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -1291,6 +1291,28 @@
    "confianca": "MEDIA"
   },
   {
+   "codigo": "SC_12_POP_CARNES_TEMPERADAS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "021011",
+    "021019"
+   ],
+   "aliquota": 12.0,
+   "palavras": [
+    "TEMPERAD",
+    " TEMP "
+   ],
+   "palavras_excluir": [
+    "DEFUMAD",
+    "COZID",
+    "BOVIN",
+    "BACON",
+    " KIT "
+   ],
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 22 (carnes e miudezas temperadas de suíno, ovino, caprino e coelho); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
    "codigo": "SC_12_POP_ERVA_MATE",
    "uf": "SC",
    "ncm_prefixos": [
@@ -1370,6 +1392,19 @@
    "confianca": "MEDIA"
   },
   {
+   "codigo": "SC_12_POP_BANHA_1501_20",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "15012000"
+   ],
+   "aliquota": 12.0,
+   "palavras": [
+    "BANHA"
+   ],
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 9 (banha de porco prensada); art. 26, III, d",
+   "confianca": "MEDIA"
+  },
+  {
    "codigo": "SC_12_POP_OLEO",
    "uf": "SC",
    "ncm_prefixos": [
@@ -1401,7 +1436,39 @@
     "190219"
    ],
    "aliquota": 12.0,
-   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 12 (espaguete, macarrão e aletria); art. 26, III, d",
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 12 (espaguete, macarrão e aletria; não alcança massa de pastel nem de lasanha, RN COPAT 61/2008); art. 26, III, d",
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    "PASTEL",
+    "LASANHA",
+    " DISCO ",
+    " DISCOS "
+   ]
+  },
+  {
+   "codigo": "SC_12_POP_MACARRAO_INSTANTANEO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "190230"
+   ],
+   "aliquota": 12.0,
+   "palavras": [
+    "MACARRAO",
+    "LAMEN",
+    "NOODLE",
+    "CUP NOOD",
+    "YAKISSOBA",
+    "TALHARIM",
+    " TALH ",
+    "ESPAGUETE",
+    "MASSA INST",
+    "MIOJO"
+   ],
+   "palavras_excluir": [
+    "LASANHA",
+    "PIZZA"
+   ],
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 12 (macarrão, inclusive o instantâneo com sachê de tempero, RN COPAT 61/2008); art. 26, III, d",
    "confianca": "MEDIA"
   },
   {
@@ -1482,11 +1549,25 @@
    "codigo": "SC_12_POP_MISTURA_PAO",
    "uf": "SC",
    "ncm_prefixos": [
-    "19012000"
+    "19012010",
+    "19012020",
+    "19012090"
    ],
    "aliquota": 12.0,
-   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, item 19 (misturas e pastas para pães, 1901.20.00); art. 26, III, d",
-   "confianca": "ALTA"
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção II, itens 13 (pão) e 19 (misturas e pastas para a preparação de pães, antigo 1901.20.00); art. 26, III, d",
+   "confianca": "MEDIA",
+   "palavras": [
+    " PAO",
+    " PAES",
+    "BISNAG",
+    "BAGUETE",
+    "HUNGARA"
+   ],
+   "palavras_excluir": [
+    "QUEIJO",
+    "ALHO",
+    "BOLO"
+   ]
   },
   {
    "codigo": "SC_12_POP_FEIJAO",
@@ -1565,7 +1646,22 @@
    ],
    "aliquota": 12.0,
    "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 3 (hortícolas, raízes e tubérculos frescos); art. 26, III, e",
-   "confianca": "MEDIA"
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    "CONGEL",
+    " CONG ",
+    " IQF ",
+    " SECA ",
+    " SECO ",
+    " SECAS ",
+    " SECOS ",
+    " PASSA ",
+    " PASSAS ",
+    "DESIDRAT",
+    "CRISTALIZ",
+    "COZID",
+    "TEMPERAD"
+   ]
   },
   {
    "codigo": "SC_12_PRIM_FRUTAS",
@@ -1582,7 +1678,22 @@
    ],
    "aliquota": 12.0,
    "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 4 (frutas frescas); art. 26, III, e",
-   "confianca": "MEDIA"
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    "CONGEL",
+    " CONG ",
+    " IQF ",
+    " SECA ",
+    " SECO ",
+    " SECAS ",
+    " SECOS ",
+    " PASSA ",
+    " PASSAS ",
+    "DESIDRAT",
+    "CRISTALIZ",
+    "COZID",
+    "TEMPERAD"
+   ]
   },
   {
    "codigo": "SC_12_PRIM_CAFE_ESPECIARIAS",
@@ -1599,7 +1710,14 @@
    ],
    "aliquota": 12.0,
    "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 5 (café não torrado, mate em rama, especiarias); art. 26, III, e",
-   "confianca": "MEDIA"
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    "CURRY",
+    "COLORAU",
+    "COLORIF",
+    "MISTURA",
+    " MIX "
+   ]
   },
   {
    "codigo": "SC_12_PRIM_CEREAIS",
@@ -1617,7 +1735,12 @@
    ],
    "aliquota": 12.0,
    "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 6 (cereais); art. 26, III, e",
-   "confianca": "MEDIA"
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    " MIX ",
+    "MISTURA",
+    "ALIMENTO COMPLETO"
+   ]
   },
   {
    "codigo": "SC_12_PRIM_OLEAGINOSAS",
@@ -1657,7 +1780,6 @@
    "ncm_prefixos": [
     "25051000",
     "39172",
-    "39174",
     "392210",
     "39222000",
     "39229000",
@@ -1687,6 +1809,32 @@
    ],
    "aliquota": 12.0,
    "fundamento": "RICMS/SC-01, Anexo 1, Seção XXXII (cesta básica da construção civil; Lei 13.841/2006); art. 26, III, m",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_CONEXAO_SOLDAVEL",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "39174"
+   ],
+   "aliquota": 12.0,
+   "palavras": [
+    " SOLD",
+    " ESGOTO ",
+    " ESG ",
+    " LL ",
+    " LR "
+   ],
+   "palavras_excluir": [
+    "SIFAO",
+    "ENGATE",
+    "MANGUEIRA",
+    "JARDIM",
+    "ELETRODUTO",
+    " CPVC ",
+    "AGUA QUENTE"
+   ],
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção XXXII, itens 2.5 e 2.6 (conexões soldáveis para água fria e para esgoto, inclusive com um lado de rosca); art. 26, III, m",
    "confianca": "MEDIA"
   }
  ],
@@ -5128,30 +5276,41 @@
    "fundamento": "RICMS/SC-01, Anexo 1-A, Seção IV (texto oficial da SEF/SC, versão de 25/06/2026)",
    "palavras": [
     "REFRI",
+    " REFR ",
     "SODA",
     "GUARANA",
-    "GUARANÁ",
-    "COLA",
+    " COLA",
+    " COCA",
+    " CC ",
+    " CCO ",
+    " CCZ ",
+    " CCZERO ",
     "TONICA",
-    "TÔNICA",
-    "SCHWEPPES",
+    " SCHW",
     "FANTA",
+    " FTA",
+    " FTLAR ",
+    " FYS ",
+    " H2O",
     "SPRITE",
+    " SPRZ ",
     "PEPSI",
     "SUKITA",
     "KUAT",
     "DOLLY",
-    "SPRITE",
-    "ITUBAINA",
-    "H2OH",
-    "LIMONADA",
-    "COCA"
+    "TUBAINA",
+    "LARANJINHA",
+    "LIMONADA"
    ],
    "palavras_excluir": [
     "SUCO",
     "CHA ",
     "AGUA DE COCO",
-    "LEITE"
+    "LEITE",
+    "CHOCO",
+    "LACTE",
+    " LACT ",
+    "WHEY"
    ]
   },
   {
@@ -5168,30 +5327,41 @@
    "fundamento": "RICMS/SC-01, Anexo 1-A, Seção IV (texto oficial da SEF/SC, versão de 25/06/2026)",
    "palavras": [
     "REFRI",
+    " REFR ",
     "SODA",
     "GUARANA",
-    "GUARANÁ",
-    "COLA",
+    " COLA",
+    " COCA",
+    " CC ",
+    " CCO ",
+    " CCZ ",
+    " CCZERO ",
     "TONICA",
-    "TÔNICA",
-    "SCHWEPPES",
+    " SCHW",
     "FANTA",
+    " FTA",
+    " FTLAR ",
+    " FYS ",
+    " H2O",
     "SPRITE",
+    " SPRZ ",
     "PEPSI",
     "SUKITA",
     "KUAT",
     "DOLLY",
-    "SPRITE",
-    "ITUBAINA",
-    "H2OH",
-    "LIMONADA",
-    "COCA"
+    "TUBAINA",
+    "LARANJINHA",
+    "LIMONADA"
    ],
    "palavras_excluir": [
     "SUCO",
     "CHA ",
     "AGUA DE COCO",
-    "LEITE"
+    "LEITE",
+    "CHOCO",
+    "LACTE",
+    " LACT ",
+    "WHEY"
    ]
   },
   {
@@ -5208,30 +5378,41 @@
    "fundamento": "RICMS/SC-01, Anexo 1-A, Seção IV (texto oficial da SEF/SC, versão de 25/06/2026)",
    "palavras": [
     "REFRI",
+    " REFR ",
     "SODA",
     "GUARANA",
-    "GUARANÁ",
-    "COLA",
+    " COLA",
+    " COCA",
+    " CC ",
+    " CCO ",
+    " CCZ ",
+    " CCZERO ",
     "TONICA",
-    "TÔNICA",
-    "SCHWEPPES",
+    " SCHW",
     "FANTA",
+    " FTA",
+    " FTLAR ",
+    " FYS ",
+    " H2O",
     "SPRITE",
+    " SPRZ ",
     "PEPSI",
     "SUKITA",
     "KUAT",
     "DOLLY",
-    "SPRITE",
-    "ITUBAINA",
-    "H2OH",
-    "LIMONADA",
-    "COCA"
+    "TUBAINA",
+    "LARANJINHA",
+    "LIMONADA"
    ],
    "palavras_excluir": [
     "SUCO",
     "CHA ",
     "AGUA DE COCO",
-    "LEITE"
+    "LEITE",
+    "CHOCO",
+    "LACTE",
+    " LACT ",
+    "WHEY"
    ]
   },
   {
@@ -5248,30 +5429,41 @@
    "fundamento": "RICMS/SC-01, Anexo 1-A, Seção IV (texto oficial da SEF/SC, versão de 25/06/2026)",
    "palavras": [
     "REFRI",
+    " REFR ",
     "SODA",
     "GUARANA",
-    "GUARANÁ",
-    "COLA",
+    " COLA",
+    " COCA",
+    " CC ",
+    " CCO ",
+    " CCZ ",
+    " CCZERO ",
     "TONICA",
-    "TÔNICA",
-    "SCHWEPPES",
+    " SCHW",
     "FANTA",
+    " FTA",
+    " FTLAR ",
+    " FYS ",
+    " H2O",
     "SPRITE",
+    " SPRZ ",
     "PEPSI",
     "SUKITA",
     "KUAT",
     "DOLLY",
-    "SPRITE",
-    "ITUBAINA",
-    "H2OH",
-    "LIMONADA",
-    "COCA"
+    "TUBAINA",
+    "LARANJINHA",
+    "LIMONADA"
    ],
    "palavras_excluir": [
     "SUCO",
     "CHA ",
     "AGUA DE COCO",
-    "LEITE"
+    "LEITE",
+    "CHOCO",
+    "LACTE",
+    " LACT ",
+    "WHEY"
    ]
   },
   {
@@ -7842,7 +8034,17 @@
     ],
     "excluir": [
      "GRANO DURO",
-     "SEMOLA"
+     "TRIGO DURO",
+     "DURUM",
+     "PASTEL",
+     " DISCO ",
+     " DISCOS ",
+     "MASSA LASANHA",
+     "MASSA PARA LASANHA",
+     "MASSA P/ LASANHA",
+     "MASSA DE LASANHA",
+     "FRESCA",
+     "RECHEAD"
     ]
    },
    {
@@ -7850,7 +8052,10 @@
     "item": "Pão francês, de trigo ou de sal",
     "ncm_prefixos": [
      "19059090",
-     "19059010"
+     "19059010",
+     "19012010",
+     "19012020",
+     "19012090"
     ],
     "palavras": [
      "PAO FRANCES",
@@ -7858,6 +8063,13 @@
      "PAO DE TRIGO",
      "PAO FRANC",
      "CACETINHO"
+    ],
+    "excluir": [
+     "FOLHAD",
+     "DOCE",
+     "ALHO",
+     "QUEIJO",
+     "RECHEAD"
     ]
    },
    {
@@ -7911,6 +8123,14 @@
      "020630",
      "020641",
      "020649"
+    ],
+    "excluir": [
+     "TEMPERAD",
+     " TEMP ",
+     " TP ",
+     "MARINAD",
+     "RECHEAD",
+     "DO CEU"
     ]
    },
    {
@@ -7940,10 +8160,100 @@
     ],
     "palavras": [
      "PASTA",
+     "MASSA PAO",
+     "MASSA DE PAO",
+     "MASSA P/ PAO",
      "MASSA PARA",
      "PRE-MISTURA",
      "PREMISTURA",
      "PRE MISTURA"
+    ]
+   }
+  ]
+ },
+ "icms_isencao_consumidor": {
+  "uf": "SC",
+  "inicio": "2025-09-01",
+  "fim": "2026-12-31",
+  "vigencia": "De 01/09/2025 a 31/12/2026 (Lei SC 19.397/2025, prorrogada pela Lei SC 19.837/2026). Só na operação interna para consumidor final; nas demais continua a carga de 7% do art. 11-A.",
+  "excluir": [
+   "TEMPER",
+   "FERMENTO",
+   "MISTURA",
+   "PREPARAD",
+   "VITAMIN",
+   "PRONTO",
+   "COM ALHO",
+   "SABOR",
+   "CACHORRO",
+   "CAES",
+   "RACAO"
+  ],
+  "itens": [
+   {
+    "inciso": "XXXVI, a",
+    "item": "farinha de trigo ou de milho",
+    "ncm": [
+     "11010010",
+     "11022000"
+    ]
+   },
+   {
+    "inciso": "XXXVI, b",
+    "item": "farinha de mandioca",
+    "ncm": [
+     "11062000"
+    ]
+   },
+   {
+    "inciso": "XXXVI, c",
+    "item": "feijão preto",
+    "ncm": [
+     "07133319"
+    ],
+    "palavras": [
+     "PRETO"
+    ]
+   },
+   {
+    "inciso": "XXXVI, c",
+    "item": "feijão carioquinha",
+    "ncm": [
+     "07133399"
+    ],
+    "palavras": [
+     "CARIOC"
+    ]
+   },
+   {
+    "inciso": "XXXVI, d",
+    "item": "arroz polido, parboilizado ou integral",
+    "ncm": [
+     "10063021",
+     "10063011",
+     "10062010",
+     "10062020"
+    ],
+    "excluir": [
+     "ARBOREO",
+     "ARBORIO",
+     "CATETO",
+     "CARNAROLI",
+     "MOTI",
+     "VERMELHO",
+     "PRETO",
+     "BASMATI",
+     "JASMI"
+    ]
+   },
+   {
+    "inciso": "XXXVII",
+    "item": "farinha de arroz",
+    "ncm": [
+     "11029000"
+    ],
+    "palavras": [
+     "ARROZ"
     ]
    }
   ]

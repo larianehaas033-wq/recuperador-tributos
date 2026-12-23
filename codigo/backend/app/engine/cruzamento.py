@@ -597,9 +597,8 @@ def sugestao_credito(cfop_sped: str, cst_doc: str, ncm: str, data: str, descrica
         cesta = _regras().cesta_icms or {}
         for it in cesta.get("itens", []):
             if ncm and any(ncm.startswith(p) for p in it.get("ncm_prefixos", [])):
-                texto += (f" Produto da cesta básica de SC ({it['item']}), vendido com base reduzida (RICMS/SC-01, "
-                          "Anexo 2, art. 11-A): na apuração vale o estorno proporcional do crédito, se a lei de SC não "
-                          "permitir mantê-lo (STF, RE 635.688, Tema 299).")
+                texto += (f" Produto da cesta básica de SC ({it['item']}): se é vendido com a base reduzida para 7%, o crédito é "
+                          "proporcional, 58,333% do destacado (RICMS/SC, art. 30), e a diferença está certa.")
                 break
     except Exception:  # noqa: BLE001
         pass
