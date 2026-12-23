@@ -1,19 +1,21 @@
-"""Itens das compras iguais aos da nota autorizada na SEFAZ (Validar SPED).
+"""Itens das compras comparados com os da nota autorizada na SEFAZ (Validar SPED).
 
-Regra da Lariane (23/12/2026): o SPED tem de refletir a nota que está na SEFAZ, inclusive o produto, e o programa troca sozinho.
-Em cada nota de fornecedor com os itens na planilha do DF-e ou no XML:
+Regra da Lariane (23/12/2026, corrige a da 2.1.29): o produto do cliente (código, descrição, cadastro, unidade) fica como veio no
+SPED. O programa só confere se é o mesmo produto da nota (código de barras, NCM, nome, quantidade e valor) e mostra a diferença,
+que vira lista para o cliente corrigir no sistema dele. Sozinho, corrige só o valor do item, que tem de fechar com a nota.
+
+Para as notas que a pessoa escolher na tela (uma, várias ou todas), o item passa a ser o da nota:
 - C170, campo 04 (DESCR_COMPL): a descrição do item como está na nota (é para isso que o campo existe no Guia Prático);
 - produto: quando o código do SPED é de outro produto, o item passa para o cadastro certo: o que tem o mesmo código de barras,
   o que o mesmo produto do fornecedor já usa neste arquivo ou, sem nenhum, um cadastro novo com os dados da nota
   ("<8 dígitos do CNPJ>-<código do fornecedor>", sempre o mesmo, para não repetir o produto todo mês);
-- NCM: o 0200 acompanha a nota. Se as notas do mês discordam entre si, ou o cadastro serve ao inventário, só o item que discorda
-  vai para um cadastro próprio;
-- unidade, quantidade e valor do item: os da nota. A unidade que não é a do cadastro ganha a conversão (0220), com o fator que o
-  próprio SPED já usava.
-CFOP, CST e crédito seguem as outras regras do programa, que olham o produto já certo.
+- NCM: o 0200 acompanha a nota. Se outra nota do mês usa o cadastro com outro NCM, ou o cadastro serve ao inventário, só o item
+  que discorda vai para um cadastro próprio;
+- unidade e quantidade: as da nota. A unidade que não é a do cadastro ganha a conversão (0220), com o fator que o próprio SPED
+  já usava.
 
 O que veio no arquivo fica em DATA_DIR/itens_sefaz/<cnpj>_<AAAA-MM>.json. A cópia corrigida, quando volta para validar, é
-posta como veio e refeita: assim o resultado é o mesmo, a lista do que mudou continua completa e "manter como veio" funciona.
+posta como veio e refeita: assim o que as versões 2.1.29 e 2.1.30 trocaram sozinhas volta ao produto do cliente.
 """
 from __future__ import annotations
 
@@ -34,6 +36,7 @@ UNIDADES = {"UN": "UNIDADE", "UNID": "UNIDADE", "UND": "UNIDADE", "KG": "QUILO",
             "PT": "PACOTE", "FD": "FARDO", "DZ": "DUZIA", "L": "LITRO", "LITRO": "LITRO", "GF": "GARRAFA",
             "SC": "SACO", "BD": "BANDEJA", "DP": "DISPLAY", "RL": "ROLO", "MT": "METRO", "M": "METRO", "M3": "METRO CUBICO"}
 LIMITE = 400
+TROCAR = "usar_sefaz"
 
 
 # ------------------------------------------------------------------ memória
@@ -43,7 +46,7 @@ def _arq(cnpj: str, per: str) -> Path:
 
 
 def memoria(cnpj: str, per: str) -> dict:
-    vazia = dict(notas={}, desfeitas={}, cad={}, ncm={}, conv=[], novos=[], equiv={}, manter=[])
+    vazia = dict(notas={}, desfeitas={}, cad={}, ncm={}, conv=[], novos=[], equiv={}, trocar=[])
     try:
         return {**vazia, **json.loads(_arq(cnpj, per).read_text(encoding="utf-8"))}
     except (OSError, ValueError, TypeError):
@@ -57,8 +60,8 @@ def _gravar(cnpj: str, per: str, m: dict) -> None:
 
 
 def lembradas(cnpj: str, per: str) -> dict:
-    """Notas que a pessoa mandou manter como vieram, numa validação anterior do mesmo mês."""
-    return {PREFIXO + ch: dict(acao="manter") for ch in memoria(cnpj, per)["manter"]}
+    """Notas em que a pessoa escolheu usar os itens da SEFAZ, numa validação anterior do mesmo mês."""
+    return {PREFIXO + ch: dict(acao=TROCAR) for ch in memoria(cnpj, per)["trocar"]}
 
 
 def equivalentes(cnpj: str, per: str) -> dict:
@@ -68,7 +71,7 @@ def equivalentes(cnpj: str, per: str) -> dict:
 
 
 def conferir(ref: str, e: dict) -> str | None:
-    ok = (e or {}).get("acao") in ("manter", "corrigir") and re.fullmatch(r"[0-9A-Z]{44}", ref[len(PREFIXO):])
+    ok = (e or {}).get("acao") in (TROCAR, "manter", "corrigir") and re.fullmatch(r"[0-9A-Z]{44}", ref[len(PREFIXO):])
     return None if ok else "Itens da SEFAZ: decisão desconhecida."
 
 
@@ -125,21 +128,37 @@ def _fq(v: float, dec: int) -> str:
 class ItensSefaz:
     """Usado pela validação antes das outras regras (aplicar) e depois delas (fim), com as notas de sefaz_sped.Sefaz."""
 
-    def __init__(self, sefaz, escolhas: dict):
-        self.s, self.escolhas = sefaz, escolhas
-        self.manter = {k[len(PREFIXO):] for k, e in escolhas.items() if k.startswith(PREFIXO) and e.get("acao") == "manter"}
-        self.velha = memoria(sefaz.cnpj, sefaz.per)
-        v = self.velha
-        # o que veio das notas desfeitas na tela continua guardado: uma cópia corrigida antes ainda pode voltar para validar
-        self.m = dict(notas={}, desfeitas={ch: n for ch, n in {**v["desfeitas"], **v["notas"]}.items() if ch in self.manter},
-                      cad=dict(v["cad"]), ncm=dict(v["ncm"]), conv=list(v["conv"]), novos=list(v["novos"]), equiv={}, manter=sorted(self.manter))
+    def __init__(self, sefaz, escolhas: dict, simular: bool = False):
+        """simular: troca todas as notas numa cópia do arquivo, sem gravar nada, só para saber o que está diferente."""
+        self.s, self.escolhas, self.simular = sefaz, escolhas, simular
+        for k in [k for k, e in escolhas.items() if k.startswith(PREFIXO) and e.get("acao") != TROCAR]:
+            del escolhas[k]                    # "manter como veio" das versões 2.1.29 e 2.1.30: agora é o normal
+        self.trocar = {k[len(PREFIXO):] for k in escolhas if k.startswith(PREFIXO)}
+        self.velha = v = memoria(sefaz.cnpj, sefaz.per)
+        # o que veio em cada nota continua guardado: uma cópia trocada antes, por qualquer versão, ainda pode voltar para validar
+        self.antigas = self._juntar(v["desfeitas"], v["notas"])
+        self.m = dict(notas={}, desfeitas=self.antigas, cad=dict(v["cad"]),
+                      ncm=dict(v["ncm"]), conv=list(v["conv"]), novos=list(v["novos"]), equiv={}, trocar=sorted(self.trocar))
         self.fica: dict[str, str] = {}         # código -> NCM que o cadastro terá no fim
         self.ncm: dict[str, dict] = {}         # código -> item da nota que dá o NCM novo do cadastro
         self.registros: dict[str, dict] = {}   # chave -> dados da nota para a lista
         self.sem_par: list[dict] = []          # nota cujos itens não correspondem um a um
         self.sem_itens: list[dict] = []        # nota sem planilha nem XML
-        self.avisos_un = 0
         self._completar_gtin()
+
+    @staticmethod
+    def _juntar(a: dict, b: dict) -> dict:
+        """Itens guardados de duas validações: campo -> [o que veio, todos os valores que o programa já pôs no lugar]."""
+        out = {}
+        for ch in {**a, **b}:
+            ia, ib = ((x.get(ch) or {}).get("itens") or {} for x in (a, b))
+            out[ch] = dict(itens={n: {c: list(dict.fromkeys([*ib.get(n, {}).get(c, ())[:1], *ia.get(n, {}).get(c, ()), *ib.get(n, {}).get(c, ())]))
+                                      for c in CAMPOS_ITEM if c in ia.get(n, {}) or c in ib.get(n, {})} for n in {**ia, **ib}})
+        return out
+
+    def _guardar(self) -> None:
+        if not self.simular:
+            _gravar(self.s.cnpj, self.s.per, self.m)
 
     # -------------------------------------------------------------- código de barras das planilhas já importadas
     def _completar_gtin(self) -> None:
@@ -167,7 +186,7 @@ class ItensSefaz:
 
     # -------------------------------------------------------------- volta a cópia corrigida ao que veio do sistema
     def restaurar(self, L) -> None:
-        m, c170 = dict(self.velha, notas={**self.velha["desfeitas"], **self.velha["notas"]}), {}
+        m, c170 = dict(self.velha, notas=self.antigas), {}
         if not m["notas"]:
             return
         for i, filhos in documentos(L):
@@ -175,20 +194,24 @@ class ItensSefaz:
             if ch in m["notas"]:
                 for j in filhos:
                     if L[j][0] == "C170" and g(L[j], 2) in m["notas"][ch]["itens"]:
-                        c170[ch, g(L[j], 2)] = (L[j], [L[k] for k in filhos if L[k][0] == "C197"])
-        igual = lambda k: g(c170[k][0], 4) and g(c170[k][0], 4).strip() == (  # noqa: E731
-            m["notas"][k[0]]["itens"][k[1]].get("compl") or ["", ""])[1].strip()
+                        c170[ch, g(L[j], 2)] = (L[j], [L[k] for k in filhos if L[k][0] == "C197"], L[i])
+
+        def igual(k) -> bool:                   # o item está como o programa deixou; a descrição da nota é a marca mais segura
+            q = m["notas"][k[0]]["itens"][k[1]]
+            q = {"compl": q["compl"]} if "compl" in q else q
+            return any(v and g(c170[k][0], CAMPOS_ITEM[c]).strip() == v.strip() for c, p in q.items() for v in p[1:])
         if not any(igual(k) for k in c170):
             return                              # é um arquivo novo do sistema do cliente, não a nossa cópia
-        for (ch, n), (r, ajustes) in c170.items():
+        for (ch, n), (r, ajustes, c) in c170.items():
             for campo, par in m["notas"][ch]["itens"][n].items():
-                antes, depois = par if campo in CAMPOS_ITEM else ("", None)
-                if depois is not None and g(r, CAMPOS_ITEM[campo]).strip() == depois.strip():
+                antes, depois = par[0], g(r, CAMPOS_ITEM[campo])
+                if depois.strip() in [v.strip() for v in par[1:]]:
                     self._por(r, CAMPOS_ITEM[campo], antes)
                     if campo == "cod":
                         for a in ajustes:
                             if g(a, 4) == depois:
                                 self._por(a, 4, antes)
+                        self._decisoes(c, depois, antes, ())
         tem, usados = self._cadastro(L), {g(r, 3) for r in L if r[0] == "C170"} | self._fixos(L)
         for cod, (antes, depois) in m["ncm"].items():
             p = tem.get(cod)
@@ -254,9 +277,18 @@ class ItensSefaz:
                     vl=num(g(c, 12)))
 
     def aplicar(self, L, so: set | None = None) -> None:
-        """so = chaves das notas a tratar (as que o programa acabou de lançar); sem ele, o arquivo todo."""
+        """so = chaves das notas que o programa acabou de lançar: já são da SEFAZ, então só entram na comparação."""
         if so is None:
             self.restaurar(L)
+        if not self.simular:
+            if so is None:
+                self.sim = ItensSefaz(self.s, json.loads(json.dumps(self.escolhas)), simular=True)
+            self.sim._tratar([list(r) for r in L], so)
+            if so is not None:
+                return
+        self._tratar(L, so)
+
+    def _tratar(self, L, so: set | None) -> None:
         self.L, self.fixos = L, self._fixos(L)
         self.cad, self.eans, self.conv = self._cadastro(L), defaultdict(set), defaultdict(dict)
         atual = ""
@@ -274,18 +306,22 @@ class ItensSefaz:
         self.novos, self.novas_conv = {}, defaultdict(list)
 
         pares = []                              # (C100, C170, C197 da nota, nota, item da nota, código certo é o do SPED?)
-        intocadas = set()                       # códigos de notas mantidas como vieram: o NCM do cadastro continua valendo
+        intocadas = set()                       # códigos de notas que ficam como vieram: o NCM do cadastro continua valendo
         for c, c170, ajustes, x in list(self._notas(L, so)):
-            if x["chave"] in self.manter:
-                intocadas |= {g(r, 3) for r in c170}
-                self.registros[x["chave"]] = dict(self._dados(L, c, x), manter=True)
-                continue
             itens = {self._n(i["num_item"]): i for i in self.s.itens(x["chave"])}
             if len(itens) != len(c170) or {self._n(g(r, 2)) for r in c170} != set(itens):
                 self.sem_par.append(self._dados(L, c, x))
                 intocadas |= {g(r, 3) for r in c170}
                 continue
-            self.registros[x["chave"]] = dict(self._dados(L, c, x), manter=False)
+            self.registros[x["chave"]] = self._dados(L, c, x)
+            if not self.simular and x["chave"] not in self.trocar:
+                intocadas |= {g(r, 3) for r in c170}
+                for r in c170:
+                    i, antes = itens[self._n(g(r, 2))], g(r, 7)
+                    self._valor(r, i)
+                    if g(r, 7) != antes:
+                        self.m["notas"].setdefault(x["chave"], dict(itens={}))["itens"][g(r, 2)] = dict(vl=[antes, g(r, 7)])
+                continue
             for r in c170:
                 i, p = itens[self._n(g(r, 2))], self.cad.get(g(r, 3))
                 ok = bool(p) and mesmo_produto(g(p, 3), g(p, 8), self.eans[g(r, 3)], i)
@@ -299,7 +335,7 @@ class ItensSefaz:
         for c, r, ajustes, x, i, ok in pares:
             self._item(c, r, ajustes, x, i, ok, da_nota[id(c)])
         self._inserir(L)
-        _gravar(self.s.cnpj, self.s.per, self.m)
+        self._guardar()
 
     @staticmethod
     def _n(v) -> int | str:
@@ -365,7 +401,6 @@ class ItensSefaz:
         return re.sub(r"[|\s]+", " ", t or "").strip()
 
     def _item(self, c, r, ajustes, x, i, ok, da_nota) -> None:
-        from .sefaz_sped import Sefaz
         antes = {k: g(r, n) for k, n in CAMPOS_ITEM.items()}
         velho, un, p = antes["cod"], _un(i["unidade"]) or antes["un"], self.cad.get(antes["cod"])
         texto = self._texto(i["descricao"])
@@ -386,16 +421,11 @@ class ItensSefaz:
                         self._por(a, 4, cod)
                 self._decisoes(c, velho, cod, da_nota)
             p = self.novos.get(cod) or self.cad.get(cod)
-        if q > 0 and un and p is not None:
-            if un == antes["un"] or self._converter(g(r, 3), p, antes, un, self._razao(q0, q), velho):
-                self._por(r, 6, un)
-                if abs(q0 - q) > 0.0005:
-                    self._por(r, 5, _fq(q, 5))
-            else:
-                self.avisos_un += 1
-        if not Sefaz._mesmo_valor(num(antes["vl"]), i) and not Sefaz._mesmo_valor(num(antes["vl"]) - num(g(r, 8)), i) \
-                and abs(num(antes["vl"]) - v + (i["vl_desc"] or 0.0)) > 0.05:
-            self._por(r, 7, f"{v:.2f}".replace(".", ","))
+        if q > 0 and un and p is not None and (un == antes["un"] or self._converter(g(r, 3), p, antes, un, self._razao(q0, q), velho)):
+            self._por(r, 6, un)
+            if abs(q0 - q) > 0.0005:
+                self._por(r, 5, _fq(q, 5))
+        self._valor(r, i)
         dif = {k: [antes[k], g(r, n)] for k, n in CAMPOS_ITEM.items() if antes[k] != g(r, n)}
         if not dif:
             return
@@ -404,6 +434,13 @@ class ItensSefaz:
                            if velho in self.cad else "", descr=g(self.cad.get(velho), 3) if velho in self.cad else "",
                            vl=v, outro=ok is False and g(r, 3) != velho)
         nota["itens"][g(r, 2)] = dif
+
+    def _valor(self, r, i) -> None:
+        """Valor do item igual ao da nota (aceita o valor já com o desconto)."""
+        from .sefaz_sped import Sefaz
+        vl, v = num(g(r, 7)), i["vl_item"] or 0.0
+        if not Sefaz._mesmo_valor(vl, i) and not Sefaz._mesmo_valor(vl - num(g(r, 8)), i) and abs(vl - v + (i["vl_desc"] or 0.0)) > 0.05:
+            self._por(r, 7, f"{v:.2f}".replace(".", ","))
 
     def _guardar_cadastro(self, cod: str) -> None:
         if cod in self.m["cad"]:
@@ -517,7 +554,7 @@ class ItensSefaz:
                 self._por(r, n, v)
             self.m["ncm"][cod] = [antes, [g(r, n) for n in CAMPOS_NCM]]
             c.mudou("SEFAZ_NCM", r, f"COD_NCM ({cod})", antes[0], f"{i['ncm']} (como na nota da SEFAZ)")
-        _gravar(self.s.cnpj, self.s.per, self.m)
+        self._guardar()
 
     def registrar(self, c) -> None:
         """O que mudou, no relatório da validação (uma linha por item; descrição e unidade, uma linha por nota)."""
@@ -537,7 +574,7 @@ class ItensSefaz:
 
     # -------------------------------------------------------------- tela e Excel
     def linhas(self) -> list[dict]:
-        """Um registro por item que mudou de produto, NCM, quantidade, valor ou unidade."""
+        """Um registro por item com produto, NCM, quantidade, valor ou unidade diferente da nota (na simulação)."""
         out = []
         for ch, n in self.m["notas"].items():
             d = self.registros[ch]
@@ -552,22 +589,24 @@ class ItensSefaz:
         return out
 
     def quadro(self) -> dict:
-        ls = self.linhas()
-        notas = {}
+        s, notas = self.sim, {}
+        ls = s.linhas()
         for x in ls:
-            if x["tipos"] == ["un"]:
+            x["trocada"] = x["chave"] in self.trocar
+            if x["tipos"] == ["un"] and not x["trocada"]:
                 continue
-            n = notas.setdefault(x["chave"], dict(ref=PREFIXO + x["chave"], manter=False, itens=[], **{
-                k: self.registros[x["chave"]][k] for k in ("chave", "numero", "nome", "data", "vl")}))
+            n = notas.setdefault(x["chave"], dict(ref=PREFIXO + x["chave"], trocada=x["trocada"], itens=[], **{
+                k: s.registros[x["chave"]][k] for k in ("chave", "numero", "nome", "data", "vl")}))
             n["itens"].append(x)
-        mantidas = [dict(ref=PREFIXO + ch, itens=[], **d) for ch, d in self.registros.items() if d["manter"]]
-        conta = lambda t: dict(itens=sum(t in x["tipos"] for x in ls), notas=len({x["chave"] for x in ls if t in x["tipos"]}))  # noqa: E731
-        return dict(sem_gtin=self.sem_gtin, notas=(mantidas + sorted(notas.values(), key=lambda n: (-sum("produto" in x["tipos"] for x in n["itens"]),
-                                                                            n["data"], n["numero"])))[:LIMITE],
-                    conferidas=len(self.registros), produto=conta("produto"), ncm=conta("ncm"),
-                    valor=dict(itens=sum("qtd" in x["tipos"] or "vl" in x["tipos"] for x in ls),
-                               notas=len({x["chave"] for x in ls if "qtd" in x["tipos"] or "vl" in x["tipos"]})), un=conta("un"),
-                    unidade_mantida=self.avisos_un, sem_par=self.sem_par, sem_itens=self._sem_repetir(), cliente=self.cliente(ls), linhas=ls)
+        for ch in self.trocar - set(notas):     # escolhida, mas só a descrição era diferente
+            if ch in s.registros:
+                notas[ch] = dict(ref=PREFIXO + ch, trocada=True, itens=[], **s.registros[ch])
+        conta = lambda *t: dict(itens=sum(any(k in x["tipos"] for k in t) for x in ls),  # noqa: E731
+                                notas=len({x["chave"] for x in ls if any(k in x["tipos"] for k in t)}))
+        ordem = lambda n: (-sum("produto" in x["tipos"] for x in n["itens"]), n["data"], n["numero"])  # noqa: E731
+        return dict(sem_gtin=self.sem_gtin, notas=sorted(notas.values(), key=ordem)[:LIMITE], conferidas=len(s.registros),
+                    trocadas=len(self.trocar & set(s.registros)), produto=conta("produto"), ncm=conta("ncm"), qtd=conta("qtd"),
+                    valor=conta("vl"), un=conta("un"), sem_par=s.sem_par, sem_itens=s._sem_repetir(), cliente=s.cliente(ls), linhas=ls)
 
     def _sem_repetir(self) -> list[dict]:
         return list({x["chave"] or x["numero"]: x for x in self.sem_itens}.values())

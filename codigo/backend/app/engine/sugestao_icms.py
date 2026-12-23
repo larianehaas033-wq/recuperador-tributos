@@ -15,15 +15,27 @@ Na entrada, o CST e o destaque seguem a nota do fornecedor: a sugestão só apon
 """
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
-from .comum import norm
+from .comum import contem, norm, termo
 from .consulta_ncm import cesta_sc
 
 # Anexo 2, art. 2º, I (hortifrutícolas em estado natural, frutas frescas), II (ovos) e LXXVI (maçã e pera)
 HORTIFRUTI = ("0701", "0702", "07031", "0704", "0705", "0706", "0707", "0708", "0709", "0714", "09101100",
               "0803", "0804", "0805", "08061", "0807", "0808", "0809", "0810", "0603", "04072")
 FORA_HORTIFRUTI = ("070320",)            # alho não está na lista do inciso I
+# Art. 2º, § 9º: alcança cortado, descascado, embalado ou resfriado; não alcança cozido, congelado, seco nem com adição
+NAO_NATURAL = tuple(termo(t) for t in (
+    "CONGEL", " CONG ", " IQF ", " SECA ", " SECO ", " SECAS ", " SECOS ", " PASSA ", " PASSAS ", "DESIDRAT", "CRISTALIZ",
+    "COZID", "TOSTAD", "TEMPERAD", " EM PO "))
+# Produto da lista do inciso I que costuma vir com NCM de outro produto, ou cujo NCM também tem o que não é isento:
+# prefixo do NCM -> palavras que mostram o produto fresco, palavras que o descartam e o NCM certo do cadastro
+HORTI_DESCRICAO = {
+    "071220": (("CEBOLA",), ("FRIT", " PO ", "FLOC", "CRISP", "GRANUL", "MOID", "TRITURAD", "CREME", "SOPA", "TEMPER"), "0703.10.19"),
+    "100590": (("MILHO VERDE",), ("LATA", "CONSERVA", "SEMENTE", "PIPOCA", "SACHE"), "0709.99.19"),
+    "070390": (("TEMPERO VERDE", "CHEIRO VERDE", "CEBOLINHA", "CEBOLETE", " SALSA ", "SALSINHA"), (), ""),
+}
 UF_12 = {"PR", "RS", "SP", "RJ", "MG"}     # de SC para Sul e Sudeste (menos ES): 12%; demais destinos: 7%
 ORIGEM_4 = {"1", "2", "3", "8"}            # importado (Resolução do Senado 13/2012): 4%
 CEST_SEM_ICMS = {"40", "41", "50", "60"}
@@ -55,6 +67,22 @@ def _base():
         from ..rules.loader import carregar
         _BASE = carregar()
     return _BASE
+
+
+def hortifruti(ncm: str, descricao: str) -> dict | None:
+    """Hortifrutícola, fruta fresca ou ovo isento (Anexo 2, art. 2º, I, II e LXXVI, e § 9º), pelo NCM e pela descrição.
+    ncm_certo vem preenchido quando o NCM do cadastro é de outro produto (ex.: cebola fresca com NCM de cebola seca)."""
+    desc = norm(descricao)
+    if contem(desc, NAO_NATURAL):
+        return None
+    if ncm.startswith(HORTIFRUTI) and not ncm.startswith(FORA_HORTIFRUTI):
+        return dict(ncm_certo="")
+    for pre, (palavras, fora, certo) in HORTI_DESCRICAO.items():
+        if ncm.startswith(pre) and contem(desc, tuple(map(termo, palavras))) and not contem(desc, tuple(map(termo, fora))):
+            if pre == "071220" and re.search(r"\d ?(G|GR|GRS|GRAMAS)\b", desc):
+                return None                               # embalagem em gramas: é a cebola seca, de tempero
+            return dict(ncm_certo=certo)
+    return None
 
 
 def reducao(base, ncm: str, data_iso: str | None, uf: str = "SC") -> dict | None:
@@ -156,11 +184,14 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         if interna:
             return fim("60", 0.0, 0.0, f"Produto com ST em SC ({st.get('segmento', '')}, CEST {st.get('cest', '')}): "
                                          "ICMS já retido, sem destaque próprio (CST 60). " + st.get("fundamento", ""))
-    if ncm.startswith(HORTIFRUTI) and not ncm.startswith(FORA_HORTIFRUTI):
+    horti = hortifruti(ncm, desc)
+    if horti:
         oq = "ovos" if ncm.startswith("0407") else "maçã/pera" if ncm.startswith("0808") else "hortifrutícola/fruta fresca"
         disp = "II" if oq == "ovos" else "LXXVI" if oq == "maçã/pera" else "I"
         conferir.append("Vale para o produto em estado natural (pode estar lavado, cortado, embalado ou resfriado); "
                         "não vale se for para industrialização.")
+        if horti["ncm_certo"]:
+            conferir.append(f"O NCM {ncm} do cadastro é de outro produto; o do produto fresco é {horti['ncm_certo']}.")
         cb = {"I": "SC810027", "II": "SC810028", "LXXVI": "SC810091"}[disp]
         return fim("40", 0.0, 0.0, f"Isento: {oq} (RICMS/SC-01, Anexo 2, art. 2º, {disp}; cBenef {cb}).")
     for b in beneficios(ncm, data_iso)[:2]:
@@ -243,7 +274,7 @@ def classificar(ncm: str, descricao: str, cfop: str, data_iso: str | None, uf_em
     interna = str(cfop or "")[:1] in ("1", "5")
     if interna and base.na_st(uf_emp, ncm, data_iso, descricao):
         return "st"
-    if ncm.startswith(HORTIFRUTI) and not ncm.startswith(FORA_HORTIFRUTI):
+    if hortifruti(ncm, descricao):
         return "isento"
     if consumidor and str(cfop)[:1] == "5" and (isento_consumidor(base, ncm, descricao, data_iso, uf_emp) or {}).get("certo"):
         return "isento"

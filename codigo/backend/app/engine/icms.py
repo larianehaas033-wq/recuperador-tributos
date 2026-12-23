@@ -289,12 +289,12 @@ class MotorIcms:
             if r.get("uf") != self.uf or not ncm or not any(ncm.startswith(p) for p in r["ncm_prefixos"]):
                 continue
             palavras = tuple(termo(x) for x in r.get("palavras", []))
+            fora = contem(desc, tuple(termo(x) for x in r.get("palavras_excluir", [])))
             fps = _fps(desc) if r.get("fps_minimo") else None
             if fps is not None:  # o FPS informado decide (protetor solar x bronzeador), não o nome do produto
                 if fps < r["fps_minimo"]:
                     continue
-            elif palavras and not (contem(desc, palavras)
-                                   and not contem(desc, tuple(termo(x) for x in r.get("palavras_excluir", [])))):
+            elif fora or (palavras and not contem(desc, palavras)):
                 continue
             n = (1 if palavras else 0, max(len(p) for p in r["ncm_prefixos"] if ncm.startswith(p)))
             if n > nota:

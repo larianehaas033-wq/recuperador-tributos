@@ -225,11 +225,9 @@ def test_credito_maior_que_o_da_nota(base):
     assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00"
     outro = [x.replace("|C170|1|", "|C170|7|") for x in L]                   # itens renumerados: acha pelo valor
     assert e110(rodar(linhas=outro)[1])[1] == "36,00"
-    outro = [x.replace("|200,00|0|0|000|1102|", "|190,00|0|0|000|1102|") for x in L]    # itens diferentes: só avisa
+    outro = [x.replace("|200,00|0|0|000|1102|", "|190,00|0|0|000|1102|") for x in L]    # o valor do item fica o da nota
     assert outro != L
-    q, B, _ = rodar({"PRODUTOS#" + K_ENT: dict(acao="manter")}, linhas=outro)
-    assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00" and q["pendentes"] == 0
-    q, B, _ = rodar(linhas=outro)                                                       # sem o "manter", o item fica o da nota
+    q, B, _ = rodar(linhas=outro)
     assert not q["credito"] and e110(B)[1] == "36,00" and nota(B, K_ENT)[1][6] == "200,00"
 
 
@@ -782,3 +780,59 @@ def test_texto_da_nota_que_nega_o_credito_vence_o_csosn(base, tmp_path):
     q, B, _ = base[1]()
     assert not _simples(B)[1] and q["simples"]["n"] == 0 and e110(B)[1] == "0,00"
     assert [x["definitivo"] for x in q["simples"]["possiveis"]] == [True] and not q["credito"]
+
+
+def test_compra_de_produto_isento_na_venda_fica_sem_credito(base):
+    """RICMS/SC, art. 35, II: farinha, feijão e arroz isentos na venda a consumidor; sai sozinho, com desfazer."""
+    xml, rodar = base
+    feijao = [x.replace("FEIJAO 1KG", "FEIJAO PRETO 1KG") for x in montar()]
+    xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(it(100, cod="P2", desc="FEIJAO PRETO 1KG", ncm="07133319"), qtd=10)])
+    xml("falta", K_FALTA, EMP, CLI, "2026-11-12", [dict(it(30, 0.0, cod="P2", desc="FEIJAO PRETO 1KG", ncm="07133319"), cst="040", bc=0)])
+
+    def itens(B):
+        return [(r[9][1:], r[14]) for r in nota(B, K_ENT) if r[0] == "C170"]
+    q, B, r = rodar(linhas=feijao)
+    # o arroz foi vendido com débito no mês e mantém o crédito; o feijão não
+    assert itens(B) == [("00", "24,00"), ("90", "0")] and r["isento_credito"]["icms"] == 12.0
+    assert [(z["motivo"], z["icms"]) for z in q["icms_mes"]["creditos"]["grupos"]] == [("isento", -12.0)]
+    copia = ["|" + "|".join(x) + "|" for x in B]
+    assert rodar(linhas=copia)[1] == B                                              # a cópia não muda de novo
+    assert conferir_escolhas({"ISC#": {"acao": "x"}}) and conferir_escolhas({"ISC#": {"acao": "manter"}}) is None
+    for linhas in (feijao, copia):                                                   # desfazer, no original e na cópia
+        _, B2, r = rodar({"ISC#": {"acao": "manter"}}, linhas=linhas)
+        assert itens(B2) == [("00", "24,00"), ("00", "12,00")] and r["isento_credito"]["acao"] == "manter"
+    assert itens(rodar({"ISC#": {"acao": "tirar"}}, linhas=feijao)[1])[1] == ("90", "0")
+
+
+def test_credito_proporcional_da_compra_cheia_vendida_a_7(base):
+    """RICMS/SC, art. 30: compra de produto da cesta vendido só a 7% fica com 58,333% do destacado."""
+    xml, rodar = base
+    P2 = dict(cod="P2", desc="MACARRAO PARAFUSO 1KG", ncm="19021900")
+    linhas = [x.replace("FEIJAO 1KG", "MACARRAO PARAFUSO 1KG").replace("|07133319|", "|19021900|") for x in montar()]
+    xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(it(100, **P2), qtd=10)])
+
+    def venda(*itens):
+        xml("falta", K_FALTA, EMP, CLI, "2026-11-12", list(itens))
+
+    def itens(B):
+        return [(r[9][1:], r[12], r[14]) for r in nota(B, K_ENT) if r[0] == "C170"]
+    v7 = dict(it(120, **P2), cst="020", bc=70, icms=8.4)
+    inteiro, prop = ("00", "100,00", "12,00"), ("20", "58,33", "7,00")
+    venda(v7)
+    q, B, r = rodar(linhas=linhas)
+    assert itens(B) == [("00", "200,00", "24,00"), prop] and r["depois"]["erros"] == 0
+    assert r["proporcional_credito"]["icms"] == 5.0 and r["proporcional_credito"]["notas"] == ["10"]
+    assert [(z["motivo"], z["icms"]) for z in q["icms_mes"]["creditos"]["grupos"]] == [("proporcional", -5.0)]
+    copia = linhas_de(B)
+    _, B2, r = rodar(linhas=copia)
+    assert B2 == B and r["proporcional_credito"]["icms"] == 5.0                      # a cópia não é reduzida de novo
+    assert conferir_escolhas({"PRC#": {"acao": "x"}}) and conferir_escolhas({"PRC#": {"acao": "manter"}}) is None
+    for L in (linhas, copia):
+        assert itens(rodar({"PRC#": {"acao": "manter"}}, linhas=L)[1])[1] == inteiro
+    rodar({"PRC#": {"acao": "tirar"}}, linhas=linhas)
+    venda(v7, dict(it(120, **P2)))                                                   # vendido também sem redução: inteiro
+    assert itens(rodar(linhas=linhas)[1])[1] == inteiro
+    venda(v7)
+    xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(it(100, **P2), qtd=10, cst="020", bc=58.33, icms=7.0)])
+    _, B, _ = rodar(linhas=linhas)                                                   # a compra que já veio a 7% também reduz
+    assert itens(B)[1] == ("20", "34,03", "4,08") and rodar(linhas=linhas_de(B))[1] == B

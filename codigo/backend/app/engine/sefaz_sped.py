@@ -29,6 +29,7 @@ from . import cruzamento as cz
 from .validador_sped import (CAMPOS, CANC, COD_UF, cnpj_ok, cpf_ok, data, documentos, g, municipios, num)
 
 PREFIXO = "SEFAZ#"
+PROPORCIONAL = "crédito proporcional: a venda tem base reduzida para 7% (RICMS/SC, art. 30)"
 ACOES = {"lancar", "mes_seguinte", "nao_lancar", "manter", "tirar", "credito_nota", "virar_saida"}
 DIAS_FIM = 5                    # nota emitida nos últimos dias do mês: a entrada costuma ser no mês seguinte
 TOL, TOL_DOC = 0.011, 0.05
@@ -183,6 +184,8 @@ class _Lancador(aj.Corretor):
 # ------------------------------------------------------------------ cruzamento
 class Sefaz:
     def __init__(self, L, con, emp: int, escolhas: dict):
+        self.compra_isenta = lambda r: False      # trocado pela regra do Corretor (ver correcao_validacao.compra_isenta)
+        self.compra_reduzida = lambda r, i: 1.0   # idem (ver correcao_validacao.compra_reduzida)
         self.con, self.emp = con, emp
         self.cnpj, self.per = g(L[0], 7), periodo(L)
         self.fim = f"{self.per}-{calendar.monthrange(int(self.per[:4]), int(self.per[5:]))[1]:02d}"
@@ -710,7 +713,7 @@ class Sefaz:
         itens em seguida."""
         from .correcao_validacao import _s
         antes = g(d[0], 12)
-        if not self.produtos_sped or x["chave"] in self.produtos_sped.manter or x["vl"] <= 0 or abs(num(antes) - x["vl"]) <= TOL_DOC:
+        if not self.produtos_sped or x["vl"] <= 0 or abs(num(antes) - x["vl"]) <= TOL_DOC:
             return d
         _s(d[0], 12, fv(x["vl"]))
         c.mudou("SEFAZ_VALOR", d[0], "VL_DOC", antes, fv(x["vl"]) + " (como na nota da SEFAZ)", nd)
@@ -807,16 +810,21 @@ class Sefaz:
         """Bem emprestado: entrou em x908/x909, ou em x949 por escolha da pessoa e o fornecedor mandou em x908."""
         return g(r, 11)[1:] in aj.COMODATO_SUF or g(r, 11)[1:] == "949" and (i["cfop"] or "")[1:] == "908"
 
-    @staticmethod
-    def _porque_sem_credito(r, i) -> str:
+    def _porque_sem_credito(self, r, i) -> str:
         """Por que o item fica sem o crédito destacado ('' = leva o crédito)."""
-        if Sefaz._comodato(r, i):
+        if self._comodato(r, i):
             return "comodato"
         if g(r, 11)[1:] in aj.SEM_CREDITO_SUF:
             return "uso e consumo ou ativo"
         if cz._tem_st(i["cst_icms"]) or g(r, 11)[1:] in ("401", "403") or g(r, 10)[-2:] == "60":
             return "mercadoria com ST"
+        if self.compra_isenta(r):
+            return "venda isenta"
         return ""
+
+    def _porque_menor(self, r, i) -> str:
+        """Por que o crédito do item é menor que o destacado: sem crédito nenhum ou proporcional ('' = não devia ser)."""
+        return self._porque_sem_credito(r, i) or ("venda com base reduzida" if self.compra_reduzida(r, i) < 1 else "")
 
     def _acertar_credito(self, c, d, x, nd, sozinho=False):
         """Deixa o crédito dos itens como na nota do fornecedor. Confirmado na tela, só baixa o que está a mais; sozinho,
@@ -841,6 +849,8 @@ class Sefaz:
                 al = round(icms / bc * 100, 2) if bc else 0.0
             if comodato and num(g(r, 15)) > TOL:
                 bc = al = icms = 0.0                                        # bem emprestado não dá crédito
+            fator = 1.0 if sn or comodato else self.compra_reduzida(r, i)   # venda com base reduzida: crédito proporcional
+            bc, icms = (round(v * fator, 2) if fator < 1 else v for v in (bc, icms))
             sobe = icms - num(g(r, 15)) > TOL
             if abs(num(g(r, 15)) - icms) <= TOL or sobe and (
                     not sozinho or g(r, 3) in uso or self._porque_sem_credito(r, i) not in (
@@ -849,18 +859,20 @@ class Sefaz:
             if sozinho and not sobe and not comodato and self._incompleto(i):
                 continue
             cst = i["cst_icms"] or ""
+            if fator < 1 and re.fullmatch(r"\d{3}", cst):
+                cst = cst[0] + "20"
             if comodato:
                 _s(r, 10, aj.cst_comodato(g(r, 10)))
             elif sobe and re.fullmatch(r"\d{3}", cst) and g(r, 10)[-2:] != cst[-2:]:
                 _s(r, 10, (g(r, 10)[:1] or "0") + cst[-2:])                 # crédito pede o CST tributado da nota
-            elif sozinho and re.fullmatch(r"\d(00|20|51)", cst) and g(r, 10)[-2:] in ("00", "20", "51"):
+            elif (sozinho or fator < 1) and re.fullmatch(r"\d(00|20|51)", cst) and g(r, 10)[-2:] in ("00", "20", "51"):
                 _s(r, 10, cst)                                              # base e alíquota da nota pedem o CST dela
             antes = f"BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
             for n, v in ((13, bc), (14, al), (15, icms)):
                 _s(r, n, fv(v))
             c.mudou("SEFAZ_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
                     f"BC {fv(bc)} {fv(al)}% ICMS {fv(icms)} ("
-                    f"{'comodato: sem crédito' if comodato else 'crédito igual ao destacado na nota'}"
+                    f"{'comodato: sem crédito' if comodato else PROPORCIONAL if fator < 1 else 'crédito igual ao destacado na nota'}"
                     f"{'' if sozinho else ', confirmado na tela'})", nd)
         if sozinho and not por_num:
             self._acertar_ipi(c, d, x, xi, nd)
@@ -886,8 +898,10 @@ class Sefaz:
         """Por que o crédito da nota ficou menor que o destacado."""
         d = credito_simples.no_item(d)
         xi = self._par_itens(d, x) or {}
-        pq = {self._porque_sem_credito(r, xi[id(r)]) for r in d if id(r) in xi
+        pq = {self._porque_menor(r, xi[id(r)]) for r in d if id(r) in xi
               and self._destacado(xi[id(r)]) - num(g(r, 15)) > TOL} - {""}
+        if pq == {"venda com base reduzida"}:
+            return f"C{PROPORCIONAL[1:]}."
         if pq:
             return f"Sem crédito em itens de {' e '.join(sorted(pq))}."
         if any(r[0] == "C170" and g(r, 11)[1:] in aj.SEM_CREDITO_SUF for r in d):
@@ -1052,7 +1066,10 @@ class Sefaz:
 
 
     # -------------------------------------------------------------- ICMS do mês: esperado, débitos, créditos e guia
-    MOTIVOS_CREDITO = (("st", "compras com ST, sem crédito"), ("uso", "uso e consumo, ativo ou comodato, sem crédito"),
+    MOTIVOS_CREDITO = (("st", "compras com ST, sem crédito"),
+                       ("isento", "farinha, feijão e arroz isentos na venda, sem crédito"),
+                       ("proporcional", "crédito proporcional da compra vendida com base reduzida (cesta básica, 7%)"),
+                       ("uso", "uso e consumo, ativo ou comodato, sem crédito"),
                        ("mes_seguinte", "prováveis notas do mês seguinte"), ("outro_mes", "já estão no SPED de outro mês"),
                        ("de_outro_mes", "emitidas em outro mês e lançadas neste"),
                        ("faltando", "na SEFAZ e fora do SPED, para decidir"), ("fora", "ficam fora: venda desfeita ou decisão sua"),
@@ -1084,13 +1101,14 @@ class Sefaz:
         if abs(falta) <= TOL:
             return {}
         d = credito_simples.no_item(d)
-        cod = {"uso e consumo ou ativo": "uso", "comodato": "uso", "mercadoria com ST": "st", "": "diferenca"}
+        cod = {"uso e consumo ou ativo": "uso", "comodato": "uso", "mercadoria com ST": "st", "venda isenta": "isento",
+               "venda com base reduzida": "proporcional", "": "diferenca"}
         c170 = [r for r in d if r[0] == "C170"]
         xi, out = self._par_itens(d, x), defaultdict(float)
         for r in c170 if xi else ():
             v = self._destacado(xi[id(r)]) - num(g(r, 15))
             if abs(v) > TOL:
-                out[cod[self._porque_sem_credito(r, xi[id(r)])]] += v
+                out[cod[self._porque_menor(r, xi[id(r)])]] += v
         resto = round(falta - sum(out.values()), 2)
         if abs(resto) > TOL:
             motivos = {cod[self._porque_sem_credito(r, dict(cst_icms=""))] for r in c170}

@@ -135,7 +135,7 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
             <tr key={x.num} className="border-t border-line">
               <td className="num py-1">{x.num}</td>
               <td className="max-w-[260px]"><div className="truncate" title={x.descricao}>{x.cod} · {x.descricao}</div>
-                {x.no_sped && <div className="truncate text-warn" title={x.no_sped}>no SPED veio: {x.no_sped}</div>}</td>
+                {x.na_nota && <div className="truncate text-warn" title={x.na_nota}>na nota da SEFAZ: {x.na_nota}</div>}</td>
               <td className="num">{br(n2(x.vl_item) - n2(x.vl_desc))}</td>
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cst} onChange={(ev) => muda(i, 'cst', ev.target.value)} /></td>
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cfop} onChange={(ev) => muda(i, 'cfop', ev.target.value)} /></td>
@@ -480,7 +480,7 @@ function Informacoes({ conferidos = [] }) {
 
 function CorrecoesManuais({ lote, pendentes, conferidos = [], automaticos = [], escolhas, setEscolhas, aplicar, rodando }) {
   const [aberta, setAberta] = useState(null)
-  const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#') && !k.startsWith('SEFAZ#') && !k.startsWith('STC#'))
+  const minhas = Object.keys(escolhas).filter((k) => !k.includes('#UC|') && !k.startsWith('UCF#') && !k.startsWith('SEFAZ#') && !k.startsWith('STC#') && !k.startsWith('ISC#'))
   const itens = pendentes.filter((p) => (p.ref && p.acoes) || p.ref_nota)
   if (!itens.length && !automaticos.length && !minhas.length) return null
   const muda = (ref, e) => setEscolhas((x) => {
@@ -1018,21 +1018,28 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   )
 }
 
-// Itens das compras igualados à nota da SEFAZ: produto, NCM, unidade, quantidade e valor, com desfazer por nota
+// Itens das compras comparados com a nota da SEFAZ. O produto do cliente fica; trocar pelo da nota é escolha, de uma nota ou de várias
 function ItensDaSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   const [aberto, setAberto] = useState('')
   const [todas, setTodas] = useState(false)
+  const [marcadas, setMarcadas] = useState([])
   if (!q || (!q.conferidas && !q.sem_itens.length)) return null
-  const mudadas = q.notas.filter((n) => (escolhas[n.ref]?.acao === 'manter') !== !!n.manter)
+  const usar = (n) => escolhas[n.ref]?.acao === 'usar_sefaz'
+  const mudadas = q.notas.filter((n) => usar(n) !== !!n.trocada)
   const lista = todas ? q.notas : q.notas.slice(0, 20)
-  const troca = (n, manter) => setEscolhas((x) => {
-    const y = { ...x }
-    if (manter) y[n.ref] = { acao: 'manter' }
-    else delete y[n.ref]
-    return y
-  })
+  const refs = q.notas.map((n) => n.ref)
+  const sel = marcadas.filter((k) => refs.includes(k))
+  const marca = (k) => setMarcadas(sel.includes(k) ? sel.filter((x) => x !== k) : [...sel, k])
+  const troca = (quais, daNota) => {
+    setEscolhas((x) => {
+      const y = { ...x }
+      quais.forEach((k) => { if (daNota) y[k] = { acao: 'usar_sefaz' }; else delete y[k] })
+      return y
+    })
+    setMarcadas([])
+  }
   const lado = (cod, desc, ncm) => <>{desc || 'sem cadastro'}<div className="num text-muted">{[cod, ncm && `NCM ${ncm}`].filter(Boolean).join(' · ')}</div></>
-  const outros = (x) => [x.qtd && `quantidade ${x.qtd[0]} → ${x.qtd[1]}`, x.valor && `valor ${x.valor[0]} → ${x.valor[1]}`, x.un && `unidade ${x.un[0]} → ${x.un[1]}`].filter(Boolean).join('; ')
+  const outros = (x) => [x.qtd && `quantidade ${x.qtd[0]} → ${x.qtd[1]}`, x.valor && `valor ${x.valor[0]} → ${x.valor[1]} (corrigido)`, x.un && `unidade ${x.un[0]} → ${x.un[1]}`].filter(Boolean).join('; ')
   const semNota = (rot, l) => l.length > 0 && (
     <div className="mt-3 border-t border-line pt-2">
       <button className="text-left font-semibold text-navy" onClick={() => setAberto(aberto === rot ? '' : rot)}>{aberto === rot ? '▾' : '▸'} {rot} ({l.length})</button>
@@ -1041,36 +1048,42 @@ function ItensDaSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   )
   return (
     <div className="rounded-xl border border-line bg-white p-4 text-xs">
-      <div className="mb-1 text-base font-semibold text-navy">Itens das compras iguais aos da SEFAZ</div>
-      <div className="mb-2 text-muted">{q.conferidas} nota(s) conferidas item a item. O programa trocou sozinho o que estava diferente: {q.produto.itens} item(ns) em outro produto ({q.produto.notas} notas),
-        {' '}{q.ncm.itens} com outro NCM ({q.ncm.notas} notas), {q.valor.itens} com quantidade ou valor diferente e {q.un.itens} com outra unidade. Todo item leva a descrição da nota.
-        {q.unidade_mantida > 0 && ` Em ${q.unidade_mantida} item(ns) a unidade ficou a do SPED: a nota diz UN para uma caixa ou fardo, e trocar mudaria a quantidade em estoque.`}
-        {' '}A lista para o cliente corrigir os produtos no sistema dele está no Excel, na aba "Produtos para o cliente".</div>
+      <div className="mb-1 text-base font-semibold text-navy">Itens das compras: SPED x SEFAZ</div>
+      <div className="mb-2 text-muted">{q.conferidas} nota(s) conferidas item a item. O produto do cliente fica como está no SPED. Diferenças encontradas: {q.produto.itens} item(ns) que parecem ser outro produto ({q.produto.notas} notas),
+        {' '}{q.ncm.itens} com outro NCM ({q.ncm.notas} notas) e {q.qtd.itens} com outra quantidade. {q.valor.itens > 0 && `O valor de ${q.valor.itens} item(ns) foi corrigido para o da nota. `}
+        A lista para o cliente corrigir no sistema dele está no Excel, na aba "Produtos para o cliente".</div>
       {q.sem_gtin && q.conferidas > 0 && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2"><b>Falta o código de barras.</b> A planilha de itens das NF-e foi importada numa versão antiga, que não guardava o código de barras. Importe a mesma planilha de novo e clique em "Validar de novo": o programa acerta melhor quando o produto é o mesmo com outro nome.</div>}
+      {q.notas.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-navy-50 px-3 py-2">
+        <label className="flex items-center gap-2 font-semibold"><input type="checkbox" className="accent-navy" checked={sel.length === refs.length} onChange={() => setMarcadas(sel.length === refs.length ? [] : refs)} />Selecionar todas ({refs.length})</label>
+        <span className="text-muted">{sel.length} selecionada(s)</span>
+        <button className="btn-ghost ml-auto" disabled={!sel.length} onClick={() => troca(sel, false)}>Manter o produto do cliente</button>
+        <button className="btn-ghost" disabled={!sel.length} onClick={() => troca(sel, true)}>Usar o item da nota</button>
+      </div>}
       {lista.length > 0 && <TabelaRolavel>
         <table className="w-full min-w-[900px]">
-          <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Itens que mudaram</th><th>Decisão</th></tr></thead>
+          <thead><tr className="bg-navy-50 text-left text-muted"><th className="w-8 px-3 py-1.5" /><th>Nota</th><th>Itens diferentes</th><th>No SPED</th></tr></thead>
           <tbody>{lista.map((n) => (<Fragment key={n.ref}>
             <tr className="border-t border-line">
-              <td className="px-3 py-1.5"><span className="num font-semibold">{n.numero}</span> · {dataBr(n.data)} · {n.nome}</td>
-              <td>{n.itens.length > 0 ? <button className="font-semibold text-navy underline" onClick={() => setAberto(aberto === n.ref ? '' : n.ref)}>{aberto === n.ref ? 'Fechar' : `Ver ${n.itens.length} item(ns)`}</button> : 'mantida como veio'}</td>
-              <td className="pr-3"><select className="input !w-64 text-xs" value={escolhas[n.ref]?.acao === 'manter' ? 'manter' : ''} onChange={(ev) => troca(n, ev.target.value === 'manter')}>
-                <option value="">Itens como na SEFAZ</option><option value="manter">Desfazer: itens como vieram no SPED</option></select></td>
+              <td className="px-3 py-1.5"><input type="checkbox" className="accent-navy" aria-label={`Selecionar a nota ${n.numero}`} checked={sel.includes(n.ref)} onChange={() => marca(n.ref)} /></td>
+              <td><span className="num font-semibold">{n.numero}</span> · {dataBr(n.data)} · {n.nome}</td>
+              <td>{n.itens.length > 0 ? <button className="font-semibold text-navy underline" onClick={() => setAberto(aberto === n.ref ? '' : n.ref)}>{aberto === n.ref ? 'Fechar' : `Ver ${n.itens.length} item(ns)`}</button> : 'só a descrição'}</td>
+              <td className="pr-3"><select className="input !w-64 text-xs" value={usar(n) ? 'usar_sefaz' : ''} onChange={(ev) => troca([n.ref], ev.target.value === 'usar_sefaz')}>
+                <option value="">Produto do cliente</option><option value="usar_sefaz">Item como na nota da SEFAZ</option></select></td>
             </tr>
-            {aberto === n.ref && <tr><td colSpan={3} className="px-3 pb-2">
-              <table className="w-full"><thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Veio no SPED</th><th>Na nota da SEFAZ</th><th>Também mudou</th><th className="text-right">Valor</th></tr></thead>
+            {aberto === n.ref && <tr><td colSpan={4} className="px-3 pb-2">
+              <table className="w-full"><thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>No SPED do cliente</th><th>Na nota da SEFAZ</th><th>Também é diferente</th><th className="text-right">Valor</th></tr></thead>
                 <tbody>{n.itens.map((x) => (
                   <tr key={x.item} className="border-t border-line align-top"><td className="num py-1">{x.item}</td><td className="pr-3">{lado(x.cod_sped, x.descr, x.ncm)}</td>
-                    <td className="pr-3">{lado(x.novo || x.cod_sped, x.xdescr, x.xncm)}</td><td className="pr-3 text-muted">{outros(x)}</td><td className="num text-right">{br(x.vl)}</td></tr>
+                    <td className="pr-3">{lado(x.xcod, x.xdescr, x.xncm)}</td><td className="pr-3 text-muted">{outros(x)}</td><td className="num text-right">{br(x.vl)}</td></tr>
                 ))}</tbody></table>
             </td></tr>}
           </Fragment>))}</tbody>
         </table>
       </TabelaRolavel>}
       {q.notas.length > 20 && <button className="mt-2 font-semibold text-navy underline" onClick={() => setTodas(!todas)}>{todas ? 'Mostrar só as primeiras' : `Mostrar todas as ${q.notas.length} notas`}</button>}
-      {semNota('Compras sem os itens da SEFAZ, que ficaram como vieram', q.sem_itens)}
-      {semNota('Notas com quantidade de itens diferente da SEFAZ, que ficaram como vieram', q.sem_par)}
-      {mudadas.length > 0 && <div className="mt-3 flex"><button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button></div>}
+      {semNota('Compras sem os itens da SEFAZ, não conferidas', q.sem_itens)}
+      {semNota('Notas com quantidade de itens diferente da SEFAZ, não conferidas', q.sem_par)}
+      {mudadas.length > 0 && <div className="mt-3 flex items-center"><span className="font-semibold">{mudadas.length} nota(s) para mudar</span><button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button></div>}
     </div>
   )
 }
@@ -1097,6 +1110,41 @@ function CreditoSt({ q, escolhas, setEscolhas, aplicar, rodando }) {
           <option value="manter">Desfazer: deixar o crédito como veio</option>
         </select>
         <button className="btn-gold ml-auto" disabled={rodando || !mudou} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
+      </div>
+    </div>
+  )
+}
+
+// Crédito de compra que o programa tira ou reduz sozinho, com desfazer: farinha, feijão e arroz isentos na venda a
+// consumidor final, e compra sem redução de produto da cesta básica vendido a 7%
+const CREDITO_ISENTO = {
+  titulo: 'Crédito de ICMS em farinha, feijão e arroz isentos', feito: 'Sem crédito (como o programa fez)',
+  lei: 'A venda desses produtos a consumidor final é isenta (RICMS/SC, Anexo 2, art. 1º, XXXVI e XXXVII), e a compra para essa revenda não dá crédito (art. 35, II). Desfaça se a mercadoria foi usada em produto com saída tributada, como pão.',
+}
+const CREDITO_PROPORCIONAL = {
+  titulo: 'Crédito proporcional nas compras vendidas a 7%', feito: 'Crédito proporcional (como o programa fez)',
+  lei: 'A empresa vende estes produtos com a base reduzida da cesta básica (RICMS/SC, Anexo 2, art. 11-A). O crédito é proporcional à redução (Lei 10.297/96, art. 23, e RICMS/SC, art. 30): fica 58,333% do destacado, também na compra que já veio a 7%. Se a SEF responder que essa compra não reduz de novo, desfaça aqui.',
+}
+function CreditoAutomatico({ q, texto, escolhas, setEscolhas, aplicar, rodando }) {
+  if (!q || (!q.itens && q.acao !== 'manter')) return null
+  const atual = q.acao === 'manter' ? 'manter' : 'tirar'
+  const acao = escolhas[q.ref]?.acao || atual
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="mb-1 font-semibold text-navy">{texto.titulo}</div>
+      <div className="mb-2 space-y-1 text-xs text-muted">
+        <div>{texto.lei}</div>
+        {atual === 'manter'
+          ? <div>O crédito dessas compras foi mantido por decisão sua.</div>
+          : <div>{q.itens} item(ns) de {q.notas.length} nota(s), <b>{br(q.icms)}</b> de crédito que o programa tirou sozinho. Notas: {q.notas.join(', ')}.</div>}
+        <div>A resposta vale para todas as notas e para os próximos meses desta empresa.</div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <select className="input !w-96 text-xs" value={acao} onChange={(ev) => setEscolhas((x) => ({ ...x, [q.ref]: { acao: ev.target.value } }))}>
+          <option value="tirar">{texto.feito}</option>
+          <option value="manter">Desfazer: deixar o crédito como veio</option>
+        </select>
+        <button className="btn-gold ml-auto" disabled={rodando || acao === atual} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
       </div>
     </div>
   )
@@ -1204,6 +1252,8 @@ export default function ValidarSped() {
           <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <ItensDaSefaz q={res.sefaz?.produtos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
+          <CreditoAutomatico q={res.isento_credito} texto={CREDITO_ISENTO} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
+          <CreditoAutomatico q={res.proporcional_credito} texto={CREDITO_PROPORCIONAL} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <Informacoes conferidos={res.conferidos} />

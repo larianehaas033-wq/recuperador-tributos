@@ -181,6 +181,26 @@ def vendas_com_debito(L_in, con=None, emp: int | None = None) -> dict:
     return saldo
 
 
+def carga_das_vendas(L, con=None, emp: int | None = None) -> dict:
+    """Produto -> (menor, maior) carga de ICMS, em %, das vendas do mês nas notas da SEFAZ (ICMS sobre o valor do item).
+    Item de poucos centavos não conta: o arredondamento distorce a carga."""
+    if not L or L[0][0] != "0000" or con is None or emp is None:
+        return {}
+    try:
+        out = {x["c"]: (x["a"], x["b"]) for x in con.execute(
+            "SELECT c, min(k) a, max(k) b FROM (SELECT i.cod_item c, 100.0*sum(coalesce(i.vl_icms,0))/sum(i.vl_item-coalesce(i.vl_desc,0)) k "
+            "FROM itens_nota i JOIN notas_fiscais n ON n.id=i.nota_id WHERE i.empresa_id=? AND i.origem='XML' AND n.ind_emit='0' "
+            "AND n.ind_oper='1' AND coalesce(n.cancelada,0)=0 AND i.periodo=? AND substr(i.cfop,2,1) IN ('1','4') AND "
+            "substr(i.cfop,2) NOT IN ('151','152') AND i.vl_item-coalesce(i.vl_desc,0)>=1 GROUP BY i.cod_item, i.cst_icms, i.aliq_icms) "
+            "GROUP BY c", (emp, mes_do_arquivo(L)))}
+    except Exception:
+        return {}
+    for novo, velho in _equivalentes(L).items():
+        if novo not in out and velho in out:
+            out[novo] = out[velho]
+    return out
+
+
 def _equivalentes(L) -> dict:
     from .itens_sefaz import equivalentes
     return equivalentes(g(L[0], 7), mes_do_arquivo(L))

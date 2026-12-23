@@ -591,8 +591,8 @@ def sugestao_credito(cfop_sped: str, cst_doc: str, ncm: str, data: str, descrica
     from .sugestao_icms import isento_consumidor
     isen = isento_consumidor(_regras(), ncm or "", descricao or "", data)
     if isen and isen["certo"]:
-        return "PODE_LANCAR", (texto + f" Atenção: a venda deste produto a consumidor final é isenta ({isen['fundamento']}), e o "
-                               "RICMS/SC, art. 35, II, veda o crédito da compra para essa revenda. Confira com a contadora.")
+        return "VEDADO", (f"Produto isento na venda a consumidor final ({isen['fundamento']}): a compra para essa revenda não dá "
+                          "crédito (RICMS/SC, art. 35, II).")
     try:
         cesta = _regras().cesta_icms or {}
         for it in cesta.get("itens", []):

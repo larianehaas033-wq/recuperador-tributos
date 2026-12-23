@@ -643,13 +643,13 @@ def cesta_sc(base_regras, ncm: str, descricao: str, uf: str = "SC") -> dict | No
     cfg = getattr(base_regras, "cesta_icms", None) or {}
     if not cfg or (uf or "SC").upper() != cfg.get("uf") or len(ncm or "") != 8:
         return None
-    desc = f" {norm(descricao)} "
+    desc = norm(descricao)
     for it in cfg.get("itens", []):
         if not any(ncm.startswith(p) for p in it["ncm_prefixos"]):
             continue
-        if it.get("palavras") and not any(f" {norm(w)}" in desc or norm(w) in desc for w in it["palavras"]):
+        if it.get("palavras") and not contem(desc, tuple(map(termo, it["palavras"]))):
             continue
-        if any(norm(w) in desc for w in it.get("excluir", [])):
+        if contem(desc, tuple(map(termo, it.get("excluir", [])))):
             continue
         return {"item": it["item"], "inciso": it["inciso"], "carga": cfg.get("carga", 7.0),
                 "fundamento": f"RICMS/SC-01, Anexo 2, art. 11-A, {it['inciso']}", "vigencia": cfg.get("vigencia", "")}

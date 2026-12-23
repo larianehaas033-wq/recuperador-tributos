@@ -193,3 +193,50 @@ def test_credito_de_compra_com_st(tmp_path):
         "E1": ("1403", "1,20"), "E2": ("1403", "1,20"), "E3": ("1403", "1,20"), "E4": ("1910", "1,20")}
     r, B, _ = rodar(tmp_path, L)                                             # o desfazer vale para as próximas validações
     assert r["st_credito"]["acao"] == "manter" and itens(B)["E1"][2] == "1,20"
+
+
+def test_desfazer_credito_de_produto_isento_na_copia_sem_a_nota_na_sefaz(tmp_path):
+    """O que saiu fica guardado: dá para desfazer na cópia corrigida, também sem as planilhas da SEFAZ."""
+    from app.engine.correcao_validacao import Corretor
+    from app.engine.validador_sped import g
+    c = Corretor([["0000", "020", "0", "01112026", "30112026", "X", "11222333000181", "", "SC"],
+                  ["0200", "F", "FARINHA DE TRIGO 1KG", "", "", "UN", "00", "11010010"]], None, None, {})
+    c.vendas_icms, c._ref = {"F": -3}, "N1"
+    nf = ["C100", "0", "1", "PA", "55", "00", "1", "10", ""]
+    item = ["C170", "1", "F", "", "1", "UN", "100", "0", "0", "000", "1102", "1", "100", "12", "12"]
+    d = [list(nf), list(item)]
+    c._credito_isento(d, "0", "1", "10")
+    assert [g(d[1], n) for n in (10, 13, 14, 15)] == ["090", "0", "0", "0"] and [v for _, v in c.isento_itens.values()] == [12.0]
+    c.isento_itens = {}
+    c._credito_isento(d, "0", "1", "10")
+    assert len(c.isento_itens) == 1 and g(d[1], 15) == "0"          # a cópia continua mostrando o que saiu
+    c.isento_acao = "manter"
+    c._credito_isento(d, "0", "1", "10")
+    assert d[1] == item
+
+
+def test_credito_proporcional_sem_a_nota_na_sefaz(tmp_path):
+    """Compra que não está nas planilhas do mês: reduz pelo item do SPED, uma vez só, e dá para desfazer na cópia."""
+    from app.engine.correcao_validacao import Corretor
+    c = Corretor([["0000", "020", "0", "01112026", "30112026", "X", "11222333000181", "", "SC"],
+                  ["0200", "M", "MACARRAO PARAFUSO 1KG", "", "", "UN", "00", "19021900"]], None, None, {})
+    c.vendas_carga, c._ref, c._nd = {"M": (6.9, 7.0)}, "N1", "10"
+    nf = ["C100", "0", "1", "PA", "55", "00", "1", "10", ""]
+    item = ["C170", "1", "M", "", "1", "UN", "100", "0", "0", "500", "2102", "1", "100,00", "12,00", "12,00"]
+    d = [list(nf), list(item)]
+    for _ in range(2):
+        c.proporcional_itens = {}
+        c._credito_proporcional(d, "0", "1", "10")
+        assert [d[1][n - 1] for n in (10, 13, 14, 15)] == ["590", "58,33", "12,00", "7,00"]
+        assert list(c.proporcional_itens.values()) == [("10", 5.0)]
+    c.proporcional_acao = "manter"
+    c._credito_proporcional(d, "0", "1", "10")
+    assert d[1] == item
+    # a compra que já veio a 7% também reduz, e a cópia reduzida não muda mais, mesmo sem o valor guardado
+    c.proporcional_acao, c.proporcional_mem, c.proporcional_itens = "", {}, {}
+    d = [list(nf), item[:9] + ["020", "1102", "1", "58,33", "12,00", "7,00"]]
+    c._credito_proporcional(d, "0", "1", "10")
+    assert [d[1][n - 1] for n in (10, 13, 14, 15)] == ["020", "34,03", "12,00", "4,08"]
+    antes, c.proporcional_mem, c.proporcional_itens = list(d[1]), {}, {}
+    c._credito_proporcional(d, "0", "1", "10")
+    assert d[1] == antes

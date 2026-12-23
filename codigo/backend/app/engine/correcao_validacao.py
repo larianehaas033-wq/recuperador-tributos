@@ -92,16 +92,15 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
     ncm = {g(r, 2): g(r, 8) for r in L if r[0] == "0200"}
     c170 = [L[j] for j in filhos if L[j][0] == "C170"]
     if c170:
-        da_nota = _itens_da_compra(con, empresa_id, c, len(c170), g(L[0], 7), L)
+        da_nota = _itens_da_compra(con, empresa_id, c, len(c170))
 
-        def produto(r):                        # a compra mostra o produto da nota da SEFAZ, que é o que vai no arquivo corrigido
-            x, d0 = da_nota.get(g(r, 2).lstrip("0")), desc.get(g(r, 3), "")
+        def produto(r):                        # o produto do cliente, com o da nota da SEFAZ ao lado quando é diferente
+            x, d0, n0 = da_nota.get(g(r, 2).lstrip("0")), desc.get(g(r, 3), ""), ncm.get(g(r, 3), "")
             if not x:
-                return dict(ncm=ncm.get(g(r, 3), ""), descricao=d0)
+                return dict(ncm=n0, descricao=d0)
             from .itens_sefaz import semelhanca
-            outro = semelhanca(d0, x["descricao"]) < 0.5 or ncm.get(g(r, 3), "") != (x["ncm"] or "")
-            return dict(ncm=x["ncm"] or "", descricao=x["descricao"] or d0,
-                        no_sped=f"{d0 or g(r, 3)} (NCM {ncm.get(g(r, 3), '')})" if outro else "")
+            outro = semelhanca(d0, x["descricao"]) < 0.5 or n0 != (x["ncm"] or "")
+            return dict(ncm=n0, descricao=d0, na_nota=f"{x['descricao']} (NCM {x['ncm'] or ''})" if outro else "")
         return _com_sugestao(L, c, dict(fonte="SPED", sefaz=bool(da_nota), nota=g(c, 8), itens=[dict(produto(r),
             num=g(r, 2), cod=g(r, 3), cfop=g(r, 11), cst=g(r, 10),
             vl_item=num(g(r, 7)), vl_desc=num(g(r, 8)), bc=num(g(r, 13)), aliq=num(g(r, 14)), icms=num(g(r, 15)),
@@ -121,13 +120,9 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
     return _com_sugestao(L, c, dict(fonte="XML", nota=g(c, 8), itens=[item_do_xml(x) for x in rs]))
 
 
-def _itens_da_compra(con, empresa_id, c, n: int, cnpj: str, L) -> dict:
-    """Itens da nota do fornecedor na SEFAZ, por número, quando são os mesmos do SPED e a pessoa não mandou manter o que veio."""
+def _itens_da_compra(con, empresa_id, c, n: int) -> dict:
+    """Itens da nota do fornecedor na SEFAZ, por número, quando são os mesmos do SPED."""
     if con is None or empresa_id is None or g(c, 2) != "0" or g(c, 3) != "1" or not g(c, 9):
-        return {}
-    from .itens_sefaz import PREFIXO, lembradas
-    from .sefaz_sped import periodo
-    if PREFIXO + g(c, 9) in lembradas(cnpj, periodo(L)):
         return {}
     rs = con.execute("SELECT num_item, descricao, ncm FROM itens_nota WHERE empresa_id=? AND origem='XML' AND chave=?",
                      (empresa_id, g(c, 9))).fetchall()
@@ -333,6 +328,10 @@ ACOES_TELA = {"desfazer", "cod_rec", "chave", "cancelada", "inutilizada", "cst_s
 
 ST_CREDITO = "STC#"                       # decisão da tela sobre o crédito das compras com ST; vale para os próximos meses
 
+PROPORCIONAL_CREDITO = "PRC#"             # o mesmo, para as compras sem redução de produto vendido com base reduzida (7%)
+ISENTO_CREDITO = "ISC#"                   # o mesmo, para as compras de farinha, feijão e arroz isentos na venda a consumidor
+SUF_REVENDA = {"102", "117", "118", "403", "910"}   # compra para revenda e bonificação
+
 
 def conferir_escolhas(escolhas: dict) -> str | None:
     """Confere as escolhas da tela antes de rodar: devolve a mensagem do primeiro problema (None = tudo certo)."""
@@ -350,9 +349,9 @@ def conferir_escolhas(escolhas: dict) -> str | None:
             if prob:
                 return prob
             continue
-        if ref == ST_CREDITO:
+        if ref in (ST_CREDITO, ISENTO_CREDITO, PROPORCIONAL_CREDITO):
             if acao not in ("tirar", "manter"):
-                return "Crédito de ICMS com ST: escolha desconhecida."
+                return "Crédito de ICMS das compras: escolha desconhecida."
             continue
         if ref.startswith("UCF#") or "#UC|" in ref:
             from .uso_consumo import conferir
@@ -437,6 +436,13 @@ class Corretor:
                 self.uso[_sem_part(k.split("#", 1)[0])].append((k.split("#UC|", 1)[1], e))
         self.st_acao = ""                        # "manter" = a tela pediu para deixar o crédito das compras com ST
         self.st_itens, self.st_troca = {}, {}    # item -> (nota, ICMS): sem crédito, e 1.403 -> 1.102
+        self.isento_acao = ""                    # "manter" = deixar o crédito das compras de produto isento na venda
+        self.proporcional_acao = ""
+        self.proporcional_itens: dict = {}       # (nota, item) -> (número da nota, ICMS que deixou de ser crédito)
+        self.proporcional_mem: dict = {}         # "nota|item" -> CST, base, alíquota e ICMS da nota, e o ICMS que ficou
+        self.vendas_carga: dict = {}             # produto -> (menor, maior) carga de ICMS das vendas do mês
+        self.isento_itens: dict = {}             # item -> (nota, ICMS) que ficou sem crédito
+        self.isento_mem: dict = {}               # "nota|item" -> CST, base, alíquota e ICMS que saíram, para desfazer na cópia
         self.vendas_icms: dict = {}              # produto -> vendas com débito menos vendas sem débito
         self.aplicadas: set[str] = set()
         self.conferidos: list[dict] = []
@@ -444,7 +450,7 @@ class Corretor:
         self.guardados = itens_guardados(g(L[0], 7)) if L else {}
         self.itens_tirados: dict = {}             # chave -> itens do C170 tirado da NF-e própria (guardados no fim)
         self.tela_ok: set[tuple] = set()       # (código, nota) que o usuário decidiu manter: não volta como pendência        # pendências que o usuário marcou na tela como já resolvidas fora do SPED
-        self._ref = ""
+        self._ref = self._nd = ""
         self.log: list[dict] = []
         self.pendente: list[dict] = []
         self.deb0, self.cred0 = self._icms()
@@ -977,7 +983,7 @@ class Corretor:
         c = d[0]
         nd = g(c, 8)
         ref = ref_nota(c)
-        self._ref = ref
+        self._ref, self._nd = ref, nd
         if ref in self.escolhas and ref not in self.aplicadas:
             self.aplicadas.add(ref)
             d = self._escolha(d, self.escolhas[ref])
@@ -1060,6 +1066,8 @@ class Corretor:
         self._itens(d, oper, nd)
         self._uso_consumo(d, oper, emit, nd)
         self._credito_st(d, oper, emit, nd)
+        self._credito_isento(d, oper, emit, nd)
+        self._credito_proporcional(d, oper, emit, nd)
         self._cfop_uf(d, oper, nd)
         if self.simples and oper == "0" and emit == "1" and mod == "55":
             d = self._credito_simples(d, nd)
@@ -1239,6 +1247,106 @@ class Corretor:
             for n in (13, 14, 15):
                 _s(r, n, "0")
             self.mudou("ST_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes, f"CST {g(r, 10)} sem crédito (compra com ST)", nd)
+
+    def compra_isenta(self, r) -> bool:
+        """Item de compra para revenda cujo produto é isento na venda a consumidor final em SC (farinha, feijão preto e
+        carioquinha, arroz) e que saiu sem débito no mês. Mais vendido com débito do que sem: o crédito compensa esse débito
+        e fica. Sem venda no mês: vale o que a empresa faz, e só conta como isento se ela tem vendas sem débito."""
+        from .sugestao_icms import _base, isento_consumidor
+        if self.isento_acao == "manter" or g(r, 11)[1:] not in SUF_REVENDA:
+            return False
+        saldo = self.vendas_icms.get(g(r, 3), 0)
+        if saldo > 0 or not saldo and not any(v < 0 for v in self.vendas_icms.values()):
+            return False
+        ncm, desc = self._ncm_0200().get(g(r, 3), ("", ""))
+        fim = data(g(self.L[0], 5))
+        return bool((isento_consumidor(_base(), ncm, desc, fim.isoformat() if fim else None, g(self.L[0], 9)) or {}).get("certo"))
+
+    def compra_reduzida(self, r, i) -> float:
+        """Parte do ICMS destacado que vira crédito: 1 (inteiro) ou, na compra para revenda de produto da cesta básica de SC
+        que a empresa vendeu no mês só com a carga de 7%, 58,333% (Lei 10.297/96, art. 23; RICMS/SC-01, art. 30, e Anexo 2,
+        art. 11-A). Vale também para a compra que já veio com a base reduzida (CST x20): decisão da usuária em 23/12/2026,
+        com consulta à SEF. Produto sem venda no mês, ou vendido também sem redução, fica inteiro."""
+        from .consulta_ncm import cesta_sc
+        from .sugestao_icms import _base
+        uf = g(self.L[0], 9)
+        if g(r, 11)[1:] not in SUF_REVENDA or not re.fullmatch(r"\d[02]0", i["cst_icms"] or "") or not i["vl_icms"]:
+            return 1.0
+        carga = self.vendas_carga.get(g(r, 3))
+        if not carga or carga[0] <= 0 or carga[1] > 7.2:
+            return 1.0
+        ncm, desc = self._ncm_0200().get(g(r, 3), ("", ""))
+        if not cesta_sc(_base(), ncm, desc, uf) or i["descricao"] and not cesta_sc(_base(), ncm, i["descricao"], uf):
+            return 1.0
+        k = (self.nota_sem_part(), g(r, 2))
+        fator = 1 - float((_base().cesta_icms or {}).get("reducao_base", 41.667)) / 100
+        self.proporcional_itens[k] = (self._nd, round(i["vl_icms"] - round(i["vl_icms"] * fator, 2), 2))
+        return 1.0 if self.proporcional_acao == "manter" else fator
+
+    def _credito_proporcional(self, d, oper, emit, nd):
+        """O mesmo crédito proporcional nas compras que não estão nas planilhas da SEFAZ do mês (ex.: emitida no mês anterior),
+        pelo próprio item do SPED. O valor de antes fica guardado e a carga do item mostra se já foi reduzido: a cópia
+        corrigida não é reduzida outra vez."""
+        chave = g(d[0], 9)
+        if oper != "0" or emit != "1" or any(t == "ITENS" for t, _ in self._escolhas_da_nota()) or self.sefaz and (
+                self.sefaz.esc.get(chave) or {}).get("acao") in ("manter", "credito_nota"):
+            return
+        for r in d:
+            if r[0] != "C170":
+                continue
+            k = f"{self.nota_sem_part()}|{g(r, 2)}|{g(r, 3)}"
+            velho = self.proporcional_mem.get(k)
+            antes = f"CST {g(r, 10)} BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
+            if velho and g(r, 10) == velho[5] and abs(num(g(r, 15)) - num(velho[4])) < 0.005:      # cópia já corrigida
+                self.proporcional_itens[self.nota_sem_part(), g(r, 2)] = (nd, round(num(velho[3]) - num(velho[4]), 2))
+                if self.proporcional_acao == "manter":
+                    for n, v in zip((10, 13, 14, 15), velho):
+                        _s(r, n, v)
+                    self.mudou("PROPORCIONAL_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes, f"ICMS {g(r, 15)} (desfeito na tela)", nd)
+                continue
+            if (self.nota_sem_part(), g(r, 2)) in self.proporcional_itens:
+                continue                                   # já veio certo da nota da SEFAZ
+            merc = num(g(r, 7)) - num(g(r, 8))
+            if g(r, 10)[1:] == "20" and not 6.5 < num(g(r, 15)) / (merc or 1) * 100 < 7.6:
+                continue                                   # já reduzido, ou carga que não é a da cesta
+            fator = self.compra_reduzida(r, dict(cst_icms=g(r, 10), vl_icms=num(g(r, 15)), descricao=""))
+            if fator >= 1:
+                continue
+            novo = [g(r, 10)[0] + ("20" if g(r, 10)[1:] == "20" else "90"), fv(num(g(r, 13)) * fator), g(r, 14), fv(num(g(r, 15)) * fator)]
+            self.proporcional_mem[k] = [g(r, n) for n in (10, 13, 14, 15)] + [novo[3], novo[0]]
+            for n, v in zip((10, 13, 14, 15), novo):
+                _s(r, n, v)
+            self.mudou("PROPORCIONAL_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
+                       f"CST {novo[0]} BC {novo[1]} {novo[2]}% ICMS {novo[3]} (a venda tem base reduzida para 7%: RICMS/SC, art. 30)", nd)
+
+    def _credito_isento(self, d, oper, emit, nd):
+        """Compra para revenda com venda isenta não dá crédito (RICMS/SC-01, art. 35, II). Decisão da Lariane (23/12/2026):
+        o programa tira sozinho, com desfazer na tela."""
+        if oper != "0" or emit != "1":
+            return
+        for r in d:
+            if r[0] != "C170":
+                continue
+            k = f"{self.nota_sem_part()}|{g(r, 2)}|{g(r, 3)}"
+            velho = self.isento_mem.get(k)
+            antes = f"CST {g(r, 10)} BC {g(r, 13)} {g(r, 14)}% ICMS {g(r, 15)}"
+            if num(g(r, 15)) <= 0:                             # cópia já corrigida
+                if velho and self.isento_acao == "manter" and g(r, 10)[1:] == "90" and g(r, 11)[1:] in SUF_REVENDA:
+                    for n, v in zip((10, 13, 14, 15), velho):
+                        _s(r, n, v)
+                    self.mudou("ISENTO_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes, f"ICMS {g(r, 15)} (desfeito na tela)", nd)
+                elif velho and self.compra_isenta(r):
+                    self.isento_itens.setdefault(k, (nd, num(velho[3])))
+                continue
+            if not self.compra_isenta(r):
+                continue
+            self.isento_itens[k] = (nd, num(g(r, 15)))
+            self.isento_mem[k] = [g(r, n) for n in (10, 13, 14, 15)]
+            _s(r, 10, g(r, 10).zfill(3)[0] + "90")
+            for n in (13, 14, 15):
+                _s(r, n, "0")
+            self.mudou("ISENTO_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
+                       f"CST {g(r, 10)} sem crédito (a venda a consumidor final é isenta)", nd)
 
     def _cfop_uf(self, d, oper, nd):
         """CFOP trocado de UF: 5.xxx/1.xxx com participante de outra UF, ou 6.xxx/2.xxx com participante da mesma UF.
@@ -1906,15 +2014,15 @@ class Corretor:
         self.L[:] = novo
 
 
-def _st_lembrado(cnpj: str, escolhas: dict) -> str:
-    """A decisão da empresa sobre o crédito das compras com ST: a da tela, ou a guardada de uma validação anterior."""
+def _credito_lembrado(cnpj: str, escolhas: dict, ref: str, nome: str) -> str:
+    """A decisão da empresa sobre o crédito de um tipo de compra (com ST ou de produto isento na venda): a da tela, ou a guardada de uma validação anterior."""
     from .uso_consumo import carregar, gravar
     mem = carregar(cnpj)
-    acao = (escolhas.get(ST_CREDITO) or {}).get("acao")
-    if acao and acao != mem.get("st_credito"):
-        mem["st_credito"] = acao
+    acao = (escolhas.get(ref) or {}).get("acao")
+    if acao and acao != mem.get(nome):
+        mem[nome] = acao
         gravar(cnpj, mem)
-    return acao or mem.get("st_credito") or ""
+    return acao or mem.get(nome) or ""
 
 
 def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None = None,
@@ -1933,19 +2041,34 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         from . import sefaz_sped
         from .itens_sefaz import ItensSefaz
         sefaz = sefaz_sped.abrir(L, con, empresa_id, escolhas)
-        if sefaz:                              # primeiro o produto certo em cada compra: as outras regras olham para ele
+        if sefaz:                              # primeiro compara o produto de cada compra com o da nota
             sefaz.produtos_sped = ItensSefaz(sefaz, escolhas)
             sefaz.produtos_sped.aplicar(L)
     L0 = [list(r) for r in L]                  # o Corretor muda L no lugar
     automaticas(L0, escolhas, con, empresa_id)
     c = Corretor(L, con, empresa_id, escolhas, sefaz)
-    c.st_acao = _st_lembrado(g(L[0], 7) if L else "", escolhas)
+    c.st_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, ST_CREDITO, "st_credito")
+    c.isento_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, ISENTO_CREDITO, "isento_credito")
+    c.proporcional_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, PROPORCIONAL_CREDITO, "proporcional_credito")
+    from .uso_consumo import carga_das_vendas, carregar, gravar
+    c.isento_mem = dict(carregar(g(L[0], 7) if L else "").get("isento_itens") or {})
+    isento_mem0 = dict(c.isento_mem)
+    c.proporcional_mem = dict(carregar(g(L[0], 7) if L else "").get("proporcional_itens") or {})
+    proporcional_mem0 = dict(c.proporcional_mem)
+    c.vendas_carga = carga_das_vendas(L0, con, empresa_id)
     c.vendas_icms = vendas_com_debito(L0, con, empresa_id)
+    if sefaz:
+        sefaz.compra_isenta = c.compra_isenta
+        sefaz.compra_reduzida = c.compra_reduzida
     for _ in range(3):                         # uma correção pode revelar outra (ex.: C190 refeito -> C100)
         n = len(c.log)
         c.executar()
         if len(c.log) == n:
             break
+    if c.isento_mem != isento_mem0:
+        gravar(g(L[0], 7), dict(carregar(g(L[0], 7)), isento_itens=c.isento_mem))
+    if c.proporcional_mem != proporcional_mem0:
+        gravar(g(L[0], 7), dict(carregar(g(L[0], 7)), proporcional_itens=c.proporcional_mem))
     if sefaz:
         sefaz.produtos_sped.registrar(c)
     depois = validar_linhas(c.L)
@@ -1990,6 +2113,12 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
                 st_credito=dict(ref=ST_CREDITO, acao=c.st_acao, **{pre + campo: v for pre, q in (
                     ("", c.st_itens), ("troca_", c.st_troca)) for campo, v in (
                     ("itens", len(q)), ("notas", len({k[:2] for k in q})), ("icms", round(sum(v for _, v in q.values()), 2)))}),
+                isento_credito=dict(ref=ISENTO_CREDITO, acao=c.isento_acao, itens=len(c.isento_itens),
+                                    notas=sorted({n for n, _ in c.isento_itens.values()}),
+                                    icms=round(sum(v for _, v in c.isento_itens.values()), 2)),
+                proporcional_credito=dict(ref=PROPORCIONAL_CREDITO, acao=c.proporcional_acao, itens=len(c.proporcional_itens),
+                                          notas=sorted({n for n, _ in c.proporcional_itens.values()}),
+                                          icms=round(sum(v for _, v in c.proporcional_itens.values()), 2)),
                 automaticos=c.automaticos, sefaz=quadro, sefaz_notas=sefaz,
                 comparacao=comparar(antes, depois), linhas=(L0, c.L))
 
@@ -2113,18 +2242,19 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
                       ", ".join(x["notas"])])
         w.auto_filter.ref = w.dimensions
     if pr.get("linhas"):
-        w = wb.create_sheet("Itens iguais à SEFAZ")
-        aba(w, ["Nota", "Emissão", "Fornecedor", "Item", "O que mudou", "Produto que veio", "Código que veio", "NCM que veio", "Produto da nota",
-                "Código no SPED", "NCM da nota", "Quantidade", "Unidade", "Valor do item"],
-            [12, 12, 36, 7, 26, 40, 16, 12, 48, 26, 12, 22, 16, 14])
+        w = wb.create_sheet("Itens x SEFAZ")
+        aba(w, ["Nota", "Emissão", "Fornecedor", "Item", "O que está diferente", "Produto no SPED", "Código no SPED", "NCM no SPED",
+                "Produto na nota", "NCM na nota", "Quantidade (SPED → nota)", "Unidade (SPED → nota)", "Valor do item", "Situação"],
+            [12, 12, 36, 7, 26, 40, 16, 12, 48, 12, 22, 20, 14, 34])
         nomes = dict(produto="produto", ncm="NCM", qtd="quantidade", vl="valor", un="unidade")
         muda = lambda v: f"{v[0]} → {v[1]}" if v else ""  # noqa: E731
         for x in pr["linhas"]:
             w.append([x["nota"], _br(x["data"]), x["fornecedor"], x["item"], ", ".join(nomes[t] for t in x["tipos"]), x["descr"], x["cod_sped"],
-                      x["ncm"], x["xdescr"], x["novo"] or x["cod_sped"], x["xncm"], muda(x["qtd"]), muda(x["un"]), x["vl"]])
+                      x["ncm"], x["xdescr"], x["xncm"], muda(x["qtd"]), muda(x["un"]), x["vl"],
+                      "item da nota (escolhido na tela)" if x["trocada"] else "produto do cliente mantido"])
         for x in pr["sem_itens"] + pr["sem_par"]:
-            w.append([x["numero"], _br(x["data"]), x["nome"], "", "nada: sem os itens na SEFAZ" if x in pr["sem_itens"] else
-                      "nada: quantidade de itens diferente", "", "", "", "", "", "", "", "", x["vl"]])
+            w.append([x["numero"], _br(x["data"]), x["nome"], "", "não conferida: sem os itens na SEFAZ" if x in
+                      pr["sem_itens"] else "não conferida: quantidade de itens diferente", "", "", "", "", "", "", "", x["vl"], ""])
         w.auto_filter.ref = w.dimensions
     im = (r.get("sefaz") or {}).get("icms_mes") or {}
     if im.get("creditos"):
@@ -2213,7 +2343,8 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
                 conferidos=r.get("conferidos", [])[:300], apuracao=r.get("apuracao"),
                 automaticos=r.get("automaticos", [])[:300], uso_consumo=r.get("uso_consumo"),
-                sefaz=sefaz, st_credito=r.get("st_credito"),
+                sefaz=sefaz, st_credito=r.get("st_credito"), isento_credito=r.get("isento_credito"),
+                proporcional_credito=r.get("proporcional_credito"),
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)
