@@ -1,12 +1,13 @@
 {
-  "versao": "2.1.33",
+  "versao": "2.1.34",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.33.zip",
-  "sha256": "4a0ce6847f403b2c0039a2794ce550563d1502c0538608b2d4fe9a09adc02ff9",
+  "pacote": "atualizacoes/sistema-2.1.34.zip",
+  "sha256": "811ebdc934a5740be3afe39ed0a0156a5597bffe89c33379c1749a16a85293de",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.23.1",
   "notas": [
-    "Nota para o próprio CNPJ com CFOP 6.xxx dentro de SC vira 5.xxx sempre, mesmo que a cópia corrigida já não tenha os itens. O ICMS da nota não muda. Antes, a nota podia ficar fora da apuração no Domínio.",
-    "O Validar SPED também confere o CFOP x UF nas notas só com resumo (C190)."
+    "Pronto para o SPED de 2027 (leiaute 021): o C197 e o E111 ganham o campo IND_BENEFICIO e o programa não apaga mais esse campo. No crédito do Simples o programa preenche 0; nos outros ajustes avisa para você escolher.",
+    "Nota de redução de valores (situação 09 e 10, de 2027) conferida pela regra nova; em arquivo de 2026 avisa que a situação é a 08.",
+    "Saídas extemporâneas (situação 01, 07 e 10) ficam fora do total de débitos, como manda o Guia Prático."
   ]
 }
