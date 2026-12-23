@@ -19,7 +19,7 @@ from app.importador import importar  # noqa: E402
 from app.main import app  # noqa: E402
 from tests import fixtures as fx  # noqa: E402
 
-CNPJ = "16966629000120"
+CNPJ = "74555667000197"
 
 
 def _sped(path: Path) -> Path:

@@ -109,7 +109,7 @@ CASOS = [
     ("04069030", "QUEIJO PARMESAO RALADO 50G", "06", "200003"),
     ("04069090", "QUEIJO CHEDDAR FATIADO", "01", "000001"),
     ("04061010", "QUEIJO MINAS FRESCAL KG", "06", "200003"),
-    # ---------------- casos reais do supermercado Eliana Dalsenter (análise de 17/11/2026)
+    # ---------------- casos reais de um supermercado (análise de 17/11/2026)
     ("04011010", "LEITE TIROL UHT DESNATADO 1L C/TAMPA", "06", "200003"),
     ("04029900", "LEITE COND.MOCA 395G TP", "01", "000001"),
     ("04022130", "NATA AURORA 280G", "01", "000001"),
