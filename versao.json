@@ -1,15 +1,13 @@
 {
-  "versao": "2.1.25",
+  "versao": "2.1.26",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.25.zip",
-  "sha256": "87f5c8064b3c49134475c32629706c0192ceff90f849869761626dba0ba30ef6",
+  "pacote": "atualizacoes/sistema-2.1.26.zip",
+  "sha256": "d882c12896638e7f2a4bd30a104f37a021605a6f6fe42395ba86959cf68b3ced",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.22.1",
   "notas": [
-    "Crédito de fornecedor do Simples separado da nota (C197, SC10000099), com a lista para a DCIP na tela e no Excel",
-    "O XML da nota do Simples é lido também nas informações complementares: valor do crédito ou 'não gera direito a crédito'",
-    "O arquivo, o resultado e as decisões do Validar SPED continuam na tela ao trocar de aba, com botão para excluir",
-    "ICMS do mês: notas em ordem de data, com os itens e a decisão na própria nota",
-    "Venda desfeita pelo fornecedor sai da lista sozinha, comodato entra sem crédito e a mensagem ao cliente ficou mais clara"
+    "Nota do fornecedor que desfaz ou troca uma compra vai como saída com a situação 08; a tela avisa que a advertência do PVA é esperada",
+    "Bem em comodato: ao lançar, dá para escolher x908 ou x949, sempre sem crédito",
+    "'Ver a lista' da DCIP desce até a lista, sem sair da tela"
   ]
 }
