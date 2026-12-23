@@ -1085,9 +1085,14 @@ def validar_sped_nota(lote: str, ref: str):
     if len(arqs) != 1:
         raise HTTPException(404, "Validação não encontrada: escolha o arquivo e valide de novo.")
     L = campos(ler(arqs[0])[0])
+    feito, L1 = _saida_validada(arqs[0].name), []
+    if feito.is_file():
+        L1 = campos(ler(feito)[0])
+        if not L1 or any(g(L1[0], n) != g(L[0], n) for n in (4, 5, 7)):                # outro arquivo com o mesmo nome (outra empresa ou outro mês)
+            L1 = []
     with db.tx() as con:
         emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(L[0], 7),)).fetchone()
-        return cv.itens_da_nota(L, ref, con, emp["id"] if emp else None)
+        return cv.itens_como_ficou(L, L1, ref, con, emp["id"] if emp else None)
 
 
 @app.get("/api/validar-sped/{lote}/nota-sefaz")
@@ -1111,6 +1116,12 @@ def validar_sped_nota_sefaz(lote: str, chave: str):
 _re_nome = __import__("re").compile(r"((_validado|_validacao)(\s*\(\d+\))?)+$")
 
 
+def _saida_validada(nome: str) -> Path:
+    """Arquivo corrigido que a validação grava para o arquivo recebido (sem "_validado_validado (3)" no nome)."""
+    base = _re_nome.sub("", Path(nome).stem) or Path(nome).stem
+    return config.DATA_DIR / "relatorios" / f"{base}_validado.txt"
+
+
 def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress, da_tela: bool = False):
     from .engine import correcao_validacao as cv
     from .engine import itens_sefaz, sefaz_sped, uso_consumo
@@ -1122,9 +1133,8 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
     if not z or z[0] != "0000":
         raise ValueError("O arquivo não é uma EFD ICMS/IPI (a primeira linha tem de ser o registro 0000).")
     progress("Validando e corrigindo", 0.4)
-    pasta = config.DATA_DIR / "relatorios"
-    base_nome = _re_nome.sub("", Path(nome).stem) or Path(nome).stem     # sem "_validado_validado (3)"
-    saida = pasta / f"{base_nome}_validado.txt"
+    saida = _saida_validada(nome)
+    pasta = saida.parent
     # código de receita do E116 informado na tela num mês: fica lembrado para os próximos meses da empresa
     lembrar = config.DATA_DIR / "codigos_receita.json"
     try:
@@ -1153,7 +1163,7 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
     sefaz_sped.guardar(r["linhas"][1], escolhas, r["sefaz_notas"])
     cv.guardar_escolhas(L0, {k: e for k, e in escolhas.items() if not k.startswith("E116#")})
     progress("Arquivo corrigido gravado; gerando o relatório em Excel", 0.9)
-    x = cv.gerar_excel(r, f"{base_nome}.txt", pasta)
+    x = cv.gerar_excel(r, f"{saida.stem.removesuffix('_validado')}.txt", pasta)
     out = cv.resumo_api(r, x, saida if corrigir else None)
     copias.guardar([entrada], [saida, x] if corrigir else [x])
     out["lote"] = destino.name

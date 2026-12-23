@@ -120,6 +120,33 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
     return _com_sugestao(L, c, dict(fonte="XML", nota=g(c, 8), itens=[item_do_xml(x) for x in rs]))
 
 
+def itens_como_ficou(L0, L1, ref: str, con=None, empresa_id: int | None = None) -> dict:
+    """Itens da nota como ficaram no arquivo corrigido (L1), com o que veio no arquivo recebido (L0) em 'antes' quando é
+    diferente. Nota que saiu do arquivo corrigido, ou com os itens em outra ordem: vale o recebido."""
+    de = itens_da_nota(L0, ref, con, empresa_id)
+    para = itens_da_nota(L1, ref, con, empresa_id) if L1 else dict(itens=[])
+    k = lambda x: str(x["num"]).lstrip("0")  # noqa: E731
+    velhos = {k(x): x for x in de["itens"]}
+    if not velhos or len(velhos) != len(de["itens"]) or sorted(velhos) != sorted(map(k, para["itens"])):
+        return dict(de, corrigido=False)
+    c190 = set()
+    if para["fonte"] != "SPED":                    # NF-e própria não leva C170: o que ficou no arquivo é o C190
+        i100 = next((i for i, _ in documentos(L1) if _sem_part(ref_nota(L1[i])) == _sem_part(ref)), None)
+        c190 = {(g(L1[j], 2), g(L1[j], 3), round(num(g(L1[j], 4)), 2)) for i, f in documentos(L1) if i == i100 for j in f
+                if L1[j][0] == "C190"}
+    for x in para["itens"]:
+        s, al = x.get("sugestao") or {}, round(x["aliq"], 2)
+        if s.get("cst") and c190 and (x["cst"], x["cfop"], al) not in c190:
+            uf = {"5": "6", "6": "5"}.get(s["cfop"][:1], "") + s["cfop"][1:]      # CFOP que o programa trocou de UF
+            cf = next((n for n in (s["cfop"], uf) if (s["cst"], n, al) in c190), None)
+            if cf:
+                x.update(cst=s["cst"], cfop=cf, sugestao=dict(s, cfop=cf, ok=True))
+        v = velhos[k(x)]
+        if any(x[n] != v[n] for n in ("cst", "cfop", "bc", "aliq", "icms")):
+            x["antes"] = {n: v[n] for n in ("cst", "cfop", "bc", "aliq", "icms")}
+    return dict(para, corrigido=True)
+
+
 def _itens_da_compra(con, empresa_id, c, n: int) -> dict:
     """Itens da nota do fornecedor na SEFAZ, por número, quando são os mesmos do SPED."""
     if con is None or empresa_id is None or g(c, 2) != "0" or g(c, 3) != "1" or not g(c, 9):
@@ -287,6 +314,8 @@ def icms_da_nota_vale(x: dict, sug: dict, de_terceiro: bool = False) -> dict:
         novo = novo[0] + {"20": "00", "70": "10"}[novo[1:]]   # base cheia: sem redução
     elif novo[1:] in ("00", "10") and 0 < bc < valor - 0.01 and cst[1:] in ("20", "70"):
         novo = cst                                     # a nota reduziu a base: o CST com redução fica
+    if de_terceiro and (cst[1:] in ("51", "61") or cst[1:] == "90" and 0 < bc < valor - 0.01 and novo[1:] in ("00", "20")):
+        novo = cst                                     # diferimento, combustível monofásico e crédito proporcional: já é o certo
     if novo[1:] != str(sug.get("cst") or cst).zfill(3)[1:] and str(sug.get("cfop") or "")[1:] in ("102", "403", "405"):
         sug = dict(sug, cfop=x.get("cfop"))            # CST travado pelo ICMS da nota: o CFOP de ST ou sem ST acompanha
     if novo[0] != cst[0] and cst[0] in "012345678":
@@ -1069,6 +1098,7 @@ class Corretor:
         self._credito_st(d, oper, emit, nd)
         self._credito_isento(d, oper, emit, nd)
         self._credito_proporcional(d, oper, emit, nd)
+        self._cst_compra_st(d, oper, emit, nd)
         self._cfop_uf(d, oper, nd)
         if self.simples and oper == "0" and emit == "1" and mod == "55":
             d = self._credito_simples(d, nd)
@@ -1320,6 +1350,23 @@ class Corretor:
                 _s(r, n, v)
             self.mudou("PROPORCIONAL_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
                        f"CST {novo[0]} BC {novo[1]} {novo[2]}% ICMS {novo[3]} (a venda tem base reduzida para 7%: RICMS/SC, art. 30)", nd)
+
+    def _cst_compra_st(self, d, oper, emit, nd):
+        """Compra de mercadoria da lista de ST de SC em x403, sem ICMS: o CST é x60 (imposto já retido), não x90."""
+        dt = data(g(d[0], 10))
+        if oper != "0" or emit != "1" or g(self.L[0], 9) != "SC" or not dt or any(
+                t == "ITENS" for t, _ in self._escolhas_da_nota()):
+            return
+        from .sugestao_icms import _base
+        for r in d:
+            if (r[0] != "C170" or g(r, 11) != "1403" or g(r, 10).zfill(3)[1:] != "90"
+                    or any(num(g(r, n)) for n in (13, 14, 15, 16, 18))):
+                continue
+            ncm, desc = self._ncm_0200().get(g(r, 3), ("", ""))
+            if ncm and _base().na_st("SC", ncm, dt.isoformat(), desc):
+                antes, novo = g(r, 10), g(r, 10).zfill(3)[0] + "60"
+                _s(r, 10, novo)
+                self.mudou("CST_COMPRA_ST", r, f"CST_ICMS (item {g(r, 2)}, {g(r, 3)})", antes, f"{novo} (mercadoria com ST em SC)", nd)
 
     def _credito_isento(self, d, oper, emit, nd):
         """Compra para revenda com venda isenta não dá crédito (RICMS/SC-01, art. 35, II). Decisão da Lariane (23/12/2026):

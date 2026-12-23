@@ -841,3 +841,23 @@ def test_credito_proporcional_da_compra_que_ja_veio_a_7(base):
     _, B, r = rodar(linhas=linhas)
     assert [(x[9], x[12], x[14]) for x in nota(B, K_ENT) if x[0] == "C170"][1] == ("020", "34,03", "4,08")
     assert r["depois"]["erros"] == 0 and rodar(linhas=linhas_de(B))[1] == B
+
+
+def test_itens_mostram_como_ficou_com_o_original_ao_lado():
+    from app.engine.correcao_validacao import icms_da_nota_vale, itens_como_ficou
+    c = "C100|0|1|F1|55|00|1|77|{}|10112026|10112026|100,00".format("4" * 44).split("|")
+    i1 = "C170|1|A||1|UN|60,00|0|0|{}|1102|1102|{}|{}|{}|0|0|0".split("|")
+    i2 = "C170|2|B||1|UN|40,00|0|0|000|1102|1102|40,00|12,00|4,80|0|0|0".split("|")
+    cab = [["0000"] + [""] * 7 + ["SC"], ["0200", "A", "FARINHA"], ["0200", "B", "BISCOITO"]]
+    item = lambda *v: [x if x != "{}" else v2.pop(0) for v2 in [list(v)] for x in i1]  # noqa: E731
+    L0 = cab + [c, item("000", "60,00", "12,00", "7,20"), i2]
+    L1 = cab + [c, item("090", "0", "0", "0"), i2]
+    d = itens_como_ficou(L0, L1, "0|1|F1|55|1|77")
+    a, b = d["itens"]
+    assert d["corrigido"] and a["cst"] == "090" and a["icms"] == 0 and a["antes"]["cst"] == "000" and a["antes"]["icms"] == 7.2
+    assert "antes" not in b
+    assert itens_como_ficou(L0, [], "0|1|F1|55|1|77")["itens"][0]["cst"] == "000"          # sem arquivo corrigido
+    # monofásico, diferimento e crédito proporcional não recebem sugestão de outro CST
+    for cst, novo, bc in (("061", "060", 0), ("151", "100", 100), ("590", "500", 58.33)):
+        x = dict(cst=cst, cfop="1102", aliq=12.0 if bc else 0, bc=bc, icms=bc * .12, vl_item=100, vl_desc=0)
+        assert icms_da_nota_vale(x, dict(cst=novo, cfop="1102", aliq=x["aliq"], bc=bc, icms=x["icms"]), de_terceiro=True)["ok"]

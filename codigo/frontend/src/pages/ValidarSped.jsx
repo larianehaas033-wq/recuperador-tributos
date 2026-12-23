@@ -115,9 +115,14 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
     && (x.sugestao.ok || Math.abs(n2(x.bc) - x.sugestao.bc) < 0.05)
   const comSug = (x) => (temSug(x) && !x.sugestao.ok ? { ...x, cst: x.sugestao.cst, cfop: x.sugestao.cfop || x.cfop, aliq: br(x.sugestao.aliq), bc: br(x.sugestao.bc), icms: br(x.sugestao.icms) } : x)
   const usarSug = (i) => setLista((l) => l.map((x, j) => (j === i ? comSug(x) : x)))
+  const veio = (x, k, f = (v) => v) => x.antes && x.antes[k] !== dados.itens.find((y) => y.num === x.num)?.[k]
+    && <div className="num pl-1.5 text-muted line-through" title="Como veio no arquivo">{f(x.antes[k]) || '-'}</div>
   const pendSug = lista.filter((x) => temSug(x) && !aceita(x)).length
   return (
     <div>
+      <div className="mb-2 text-xs font-semibold text-navy">{dados.corrigido
+        ? 'Assim ficou no SPED corrigido. Não precisa mexer: altere só se o programa tiver errado. O valor que veio no arquivo aparece embaixo, riscado.'
+        : 'Os valores abaixo são os do arquivo recebido, antes do que o programa corrigiu.'}</div>
       <div className="mb-2 text-xs text-muted">
         {dados.fonte === 'SPED_ORIGINAL'
           ? 'Itens do C170 do SPED original, guardados pelo programa quando tirou o C170 da NF-e própria (o PVA não aceita C170 nela). Servem para refazer o C190, o C100 e o E110. '
@@ -138,11 +143,11 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
                 {x.na_nota && <div className="truncate text-warn" title={x.na_nota}>na nota da SEFAZ: {x.na_nota}</div>}</td>
               <td className="num pr-2">{x.ncm || '-'}</td>
               <td className="num">{br(n2(x.vl_item) - n2(x.vl_desc))}</td>
-              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cst} onChange={(ev) => muda(i, 'cst', ev.target.value)} /></td>
-              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cfop} onChange={(ev) => muda(i, 'cfop', ev.target.value)} /></td>
-              <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.bc} onChange={(ev) => muda(i, 'bc', ev.target.value)} /></td>
-              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.aliq} onChange={(ev) => muda(i, 'aliq', ev.target.value)} /></td>
-              <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.icms} onChange={(ev) => muda(i, 'icms', ev.target.value)} /></td>
+              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cst} onChange={(ev) => muda(i, 'cst', ev.target.value)} />{veio(x, 'cst')}</td>
+              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cfop} onChange={(ev) => muda(i, 'cfop', ev.target.value)} />{veio(x, 'cfop')}</td>
+              <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.bc} onChange={(ev) => muda(i, 'bc', ev.target.value)} />{veio(x, 'bc', br)}</td>
+              <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.aliq} onChange={(ev) => muda(i, 'aliq', ev.target.value)} />{veio(x, 'aliq', br)}</td>
+              <td><input className="input num !w-24 !px-1.5 !py-1 text-xs" value={x.icms} onChange={(ev) => muda(i, 'icms', ev.target.value)} />{veio(x, 'icms', br)}</td>
               <td className="max-w-[300px] pl-2">
                 {temSug(x) ? (
                   <div title={`${x.sugestao.motivo} ${x.sugestao.conferir || ''}`}>
@@ -254,7 +259,6 @@ function NotaAberta({ n, lote, q, dec, escolhas, setEscolhas, marcar }) {
       {x?.erro && <div className="font-semibold text-bad">Não foi lançada: {x.erro.motivo}</div>}
       {x?.erro?.falta_part && d.cadastro(x)}
       {editavel ? <>
-        <div className="text-muted">Os valores abaixo são os do arquivo recebido, antes do que o programa corrigiu.</div>
         <ItensDaNota lote={lote} refNota={n.ref_nota} salvo={escolhas[kItens]}
           usar={(lista) => { marcar(); setEscolhas((y) => { const z = { ...y }; if (lista) z[kItens] = { acao: 'itens', itens: lista }; else delete z[kItens]; return z }) }} />
         {escolhas[kItens] && <div className="font-semibold text-ok">Itens ajustados.</div>}
