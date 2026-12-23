@@ -16,13 +16,13 @@ from collections import Counter, defaultdict
 from . import ajuste_sped as aj
 from . import cruzamento as cz
 from .comum import norm
-from .sugestao_icms import CEST_SEM_ICMS, _base, classificar, sugerir
+from .sugestao_icms import CEST_SEM_ICMS, _base, classificar, isento_consumidor, sugerir
 from .validador_sped import CANC, documentos, g, num
 
 VENDA = cz.CFOP_SAIDA_VENDA | cz.CFOP_SAIDA_ST
 CST_ST = {"10", "30", "60", "70"}
 # palavras que tiram a certeza da cesta básica: o benefício é da carne sem tempero e da massa seca
-CESTA_DUVIDA = ("TEMPERAD", "PASTEL", "RECHEAD", "LASANHA", "MARINAD")
+CESTA_DUVIDA = ("TEMPERAD", "PASTEL", "RECHEAD", "LASANHA", "MARINAD", "CACHORRO")
 TOL = 0.011
 LIMITE = 400
 
@@ -235,6 +235,10 @@ class Avaliacao:
         if cst[1:] in ("40", "41") and novo == "00":
             return "menor", dif, (f"Saiu isento, mas o NCM {ncm} não é de produto isento: corrigir o NCM do cadastro, se for "
                                   f"produto in natura, ou tributar a {sug['aliq']:g}%."), False
+        isen = isento_consumidor(self.base, ncm, i["descricao"], self.data) if cst[1:] == "40" and cfop[0] == "5" else None
+        if isen:                                            # NCM da isenção, mas a descrição não diz qual é o produto
+            return "menor", dif, (f"Confirmar qual é o produto: neste NCM, SC só isenta {isen['item']}, sem adição de outros "
+                                  "produtos. Se for ele, está certo; se não, CST x20, alíquota de 12% com base reduzida (carga de 7%)."), False
         como = f"CST {cst[0]}{novo}, alíquota de {sug['aliq']:g}%"
         return "menor", dif, como + (f" com base reduzida (carga de {sug['icms'] / 10:.0f}%)." if novo == "20" else "."), False
 

@@ -306,3 +306,31 @@ def test_codigo_de_receita_sc_sugerido_pelo_vencimento():
     assert sugerir_cod_rec_sc("1473", "10112026", "31102026") is None
     assert sugerir_cod_rec_sc("1449", "10012027", "31122026")[0] == "144910014"
     assert "10111" in CLASSES_VENCIDAS_SC
+
+
+def test_cesta_isenta_so_na_venda_a_consumidor_final():
+    """Anexo 2, art. 1º, XXXVI e XXXVII: isento só para consumidor final; para contribuinte segue a carga de 7%."""
+    from app.engine.sugestao_icms import classificar, sugerir
+
+    def cst(ncm, desc, dia="2026-11-10", cons=False, antes="040", cfop="5102"):
+        s = sugerir(dict(ncm=ncm, descricao=desc, cst=antes, cfop=cfop, vl_item=100, aliq=0), "SC", "SC", dia, contribuinte=cons)
+        return s["cst"][1:], s["ok"], s["conferir"]
+    for ncm, desc in (("11010010", "FARINHA DE TRIGO TIPO1 5KG"), ("11022000", "FUBA 1K FINO"), ("11062000", "FARINHA MAND. FINA"),
+                      ("07133319", "FEIJAO PRETO 1KG"), ("07133399", "FEIJAO CARIOCA 1KG"), ("10062010", "ARROZ PARBOILIZADO 1KG"),
+                      ("10063021", "ARROZ BRANCO 5KG"), ("11029000", "FARINHA DE ARROZ 1KG")):
+        assert cst(ncm, desc)[:2] == ("40", True), desc
+        assert cst(ncm, desc, cons=True)[0] == "20"                                    # venda a contribuinte: 7%
+        assert cst(ncm, desc, dia="2025-08-31")[0] == cst(ncm, desc, dia="2027-01-01")[0] == "20"      # fora da vigência
+    # mesmo NCM, produto que a lei não cita: continua nos 7%, com aviso
+    for ncm, desc in (("07133319", "FEIJAO VERMELHO KG"), ("07133399", "FEIJAO"), ("10063021", "ARROZ ARBOREO 1KG"),
+                      ("10062010", "ARROZ 5KG CACHORRO"), ("11062000", "FARINHA DE MANDIOCA TEMPERADA")):
+        novo, ok, aviso = cst(ncm, desc)
+        assert novo == "20" and not ok and "só o que a lei cita" in aviso, desc
+    # destinatário não identificado: o isento fica como está, o tributado continua com a sugestão de 7%
+    assert cst("11010010", "FARINHA DE TRIGO", cons=None)[0] == "40"
+    assert cst("11010010", "FARINHA DE TRIGO", cons=None, antes="000")[0] == "20"
+    # compra: segue a nota do fornecedor, com o aviso do crédito
+    novo, _, aviso = cst("11010010", "FARINHA DE TRIGO", cons=None, antes="000", cfop="1102")
+    assert novo == "20" and "art. 35, II" in aviso
+    assert classificar("11010010", "FARINHA DE TRIGO", "5102", "2026-11-10", consumidor=True) == "isento"
+    assert classificar("11010010", "FARINHA DE TRIGO", "5102", "2026-11-10") == "cesta"

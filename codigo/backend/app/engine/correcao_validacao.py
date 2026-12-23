@@ -1376,7 +1376,7 @@ class Corretor:
         self._ultima_classe = None
         if not itens or any(not n for n, _ in itens):
             return ("", "O programa não achou o NCM dos produtos desta nota (importe o XML para ele conferir sozinho).")
-        cls = [classificar(n, dsc, cfop, dt, uf) for n, dsc in itens]
+        cls = [classificar(n, dsc, cfop, dt, uf, consumidor=g(c, 5) == "65") for n, dsc in itens]
         self._ultima_classe = set(cls) if all(cls) else None
         if not all(cls):
             return ("", "")
@@ -1498,7 +1498,7 @@ class Corretor:
                 novo, motivo = "90", ("Entrada sem destaque de ICMS (sem crédito): CST 90 (outras) com alíquota zero; o "
                                       "crédito não muda.")
         elif cls == {"isento"}:
-            novo, motivo = "40", "Todos os produtos do grupo são isentos pela regra de SC (Anexo 2, art. 2º): CST 40."
+            novo, motivo = "40", "Todos os produtos do grupo são isentos pela regra de SC (Anexo 2, arts. 1º e 2º): CST 40."
         elif cls == {"st"}:
             novo, motivo = "60", "Todos os produtos do grupo têm ST em SC (Anexo 1-A): CST 60, sem ICMS próprio."
         esc = self.escolhas.get(k, {})

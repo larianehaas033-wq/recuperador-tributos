@@ -1,6 +1,6 @@
 {
- "versao": "2026.12.22.1",
- "publicado_em": "2026-12-22",
+ "versao": "2026.12.23.1",
+ "publicado_em": "2026-12-23",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -7946,6 +7946,22 @@
      "PRE MISTURA"
     ]
    }
+  ]
+ },
+ "icms_isencao_consumidor": {
+  "uf": "SC",
+  "inicio": "2025-09-01",
+  "fim": "2026-12-31",
+  "vigencia": "De 01/09/2025 a 31/12/2026 (Lei SC 19.397/2025, prorrogada pela Lei SC 19.837/2026). Só na operação interna para consumidor final; nas demais continua a carga de 7% do art. 11-A.",
+  "excluir": ["TEMPER", "FERMENTO", "MISTURA", "PREPARAD", "VITAMIN", "PRONTO", "COM ALHO", "SABOR", "CACHORRO", "CAES", "RACAO"],
+  "itens": [
+   {"inciso": "XXXVI, a", "item": "farinha de trigo ou de milho", "ncm": ["11010010", "11022000"]},
+   {"inciso": "XXXVI, b", "item": "farinha de mandioca", "ncm": ["11062000"]},
+   {"inciso": "XXXVI, c", "item": "feijão preto", "ncm": ["07133319"], "palavras": ["PRETO"]},
+   {"inciso": "XXXVI, c", "item": "feijão carioquinha", "ncm": ["07133399"], "palavras": ["CARIOC"]},
+   {"inciso": "XXXVI, d", "item": "arroz polido, parboilizado ou integral", "ncm": ["10063021", "10063011", "10062010", "10062020"],
+    "excluir": ["ARBOREO", "ARBORIO", "CATETO", "CARNAROLI", "MOTI", "VERMELHO", "PRETO", "BASMATI", "JASMI"]},
+   {"inciso": "XXXVII", "item": "farinha de arroz", "ncm": ["11029000"], "palavras": ["ARROZ"]}
   ]
  },
  "icms_reducao_carga": [

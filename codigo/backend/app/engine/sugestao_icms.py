@@ -6,8 +6,10 @@ Ordem de análise de cada item (empresa de SC):
   2. Hortifrutícola em estado natural, frutas frescas, maçã/pera e ovos -> CST x40, isento
      (RICMS/SC-01, Anexo 2, art. 2º, I, II e LXXVI). Não vale para produto destinado à industrialização,
      nem para amêndoa, avelã, castanha e noz (§ 1º).
-  3. Cesta básica de SC em operação interna -> CST x20, base reduzida para carga de 7% (Anexo 2, art. 11-A).
-  4. Demais: CST x00, alíquota interna do produto (17% ou a do NCM) ou a interestadual
+  3. Farinhas, feijão preto e carioquinha e arroz, na venda interna a consumidor final -> CST x40, isento até 31/12/2026
+     (Anexo 2, art. 1º, XXXVI e XXXVII). Para quem não é consumidor final continua a carga de 7% do item seguinte.
+  4. Cesta básica de SC em operação interna -> CST x20, base reduzida para carga de 7% (Anexo 2, art. 11-A).
+  5. Demais: CST x00, alíquota interna do produto (17% ou a do NCM) ou a interestadual
      (4% importado; 12% para Sul/Sudeste menos ES; 7% para os demais).
 Na entrada, o CST e o destaque seguem a nota do fornecedor: a sugestão só aponta isento/ST, sem trocar a alíquota.
 """
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from .comum import norm
 from .consulta_ncm import cesta_sc
 
 # Anexo 2, art. 2º, I (hortifrutícolas em estado natural, frutas frescas), II (ovos) e LXXVI (maçã e pera)
@@ -65,6 +68,21 @@ def reducao(base, ncm: str, data_iso: str | None, uf: str = "SC") -> dict | None
         if n and (not melhor or n > melhor[0]):
             melhor = (n, r)
     return melhor[1] if melhor else None
+
+
+def isento_consumidor(base, ncm: str, descricao: str, data_iso: str | None, uf: str = "SC") -> dict | None:
+    """Isenção da cesta básica na venda interna a consumidor final (Anexo 2, art. 1º, XXXVI e XXXVII), vigente na data.
+    certo=False: o NCM está na lei, mas a descrição não mostra o produto que ela cita (ex.: feijão sem dizer a cor)."""
+    cfg = getattr(base, "isencao_consumidor", None) or {}
+    if not cfg or uf != cfg["uf"] or not cfg["inicio"] <= (data_iso or "9999-12-31") <= cfg["fim"]:
+        return None
+    it = next((x for x in cfg["itens"] if ncm in x["ncm"]), None)
+    if it is None:
+        return None
+    desc = norm(descricao)
+    certo = (not it.get("palavras") or any(p in desc for p in it["palavras"])) and not any(
+        p in desc for p in cfg["excluir"] + it.get("excluir", []))
+    return dict(item=it["item"], certo=certo, fundamento=f"RICMS/SC-01, Anexo 2, art. 1º, {it['inciso']}", fim=cfg["fim"])
 
 
 def _aliq_interna(base, uf: str, ncm: str, desc: str) -> tuple[float, str]:
@@ -156,6 +174,18 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
         conferir.append("Entrada para uso, consumo ou ativo: o fornecedor de SC cobra 17% (art. 26, § 5º, II); "
                         "uso e consumo não dá crédito; ativo, pelo CIAP.")
     if interna:
+        isen = isento_consumidor(base, ncm, desc, data_iso, uf_emp)
+        # sem saber se o destinatário é consumidor final, o item que já saiu isento fica como está
+        if isen and isen["certo"] and not entrada and (contribuinte is False or contribuinte is None and cst[-2:] == "40"):
+            if contribuinte is None:
+                conferir.append("A isenção só vale na venda a consumidor final.")
+            return fim("40", 0.0, 0.0, f"Isento na venda a consumidor final: {isen['item']} ({isen['fundamento']}, até 31/12/2026).")
+        if isen and entrada and isen["certo"] and not uso:
+            conferir.append(f"A venda deste produto a consumidor final é isenta ({isen['fundamento']}): o RICMS/SC, art. 35, II, "
+                            "veda o crédito da compra para essa revenda.")
+        elif isen and not entrada and contribuinte is not True:
+            conferir.append(f"Na venda a consumidor final, é isento só o que a lei cita ({isen['item']}, sem adição de outros "
+                            f"produtos; {isen['fundamento']}): confira qual é o produto.")
         cesta = cesta_sc(base, ncm, desc, uf_emp)
         if cesta:
             if (data_iso or "") > "2031-12-31":
@@ -202,8 +232,10 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
     return fim("00", al, valor, f"Tributado: alíquota interestadual de {al:g}%, {why}.")
 
 
-def classificar(ncm: str, descricao: str, cfop: str, data_iso: str | None, uf_emp: str = "SC", base=None) -> str:
-    """Tratamento do produto pela regra de SC: 'st', 'isento', 'cesta' ou 'normal' ('' sem NCM ou fora de SC)."""
+def classificar(ncm: str, descricao: str, cfop: str, data_iso: str | None, uf_emp: str = "SC", base=None,
+                consumidor: bool = False) -> str:
+    """Tratamento do produto pela regra de SC: 'st', 'isento', 'cesta' ou 'normal' ('' sem NCM ou fora de SC).
+    consumidor=True: venda a consumidor final (NFC-e ou destinatário sem IE)."""
     base = base or _base()
     ncm = "".join(ch for ch in str(ncm or "") if ch.isdigit())
     if (uf_emp or "").upper() != "SC" or not ncm:
@@ -212,6 +244,8 @@ def classificar(ncm: str, descricao: str, cfop: str, data_iso: str | None, uf_em
     if interna and base.na_st(uf_emp, ncm, data_iso, descricao):
         return "st"
     if ncm.startswith(HORTIFRUTI) and not ncm.startswith(FORA_HORTIFRUTI):
+        return "isento"
+    if consumidor and str(cfop)[:1] == "5" and (isento_consumidor(base, ncm, descricao, data_iso, uf_emp) or {}).get("certo"):
         return "isento"
     if interna and cesta_sc(base, ncm, descricao, uf_emp):
         return "cesta"

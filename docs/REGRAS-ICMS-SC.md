@@ -11,6 +11,7 @@ Fontes (arquivos da SEF/SC entregues pelo usuário, guardados fora do repositór
 | Interestadual 12% (MG, PR, RJ, RS, SP), 7% (demais), 4% importado (art. 27) | `sugestao_icms.py` |
 | Isenção hortifrútis (Anexo 2, art. 2º, I, cBenef SC810027), ovos (II, SC810028), maçã e pera (LXXVI, SC810091) | `sugestao_icms.py` |
 | Cesta básica: carga de 7% (Anexo 2, art. 11-A, cBenef SC820030) | `regras_base.json` `icms_cesta_basica` |
+| Isento na venda interna a consumidor final, de 01/09/2025 a 31/12/2026: farinha de trigo/milho/mandioca/arroz, feijão preto e carioquinha, arroz polido/parboilizado/integral (Anexo 2, art. 1º, XXXVI e XXXVII; Leis 19.397/2025 e 19.837/2026). Feijão vermelho e arroz arbóreo, basmati etc. ficam nos 7%. Compra para essa revenda: crédito vedado (RICMS, art. 35, II), o programa só avisa | `regras_base.json` `icms_isencao_consumidor` |
 | ST de SC (Anexo 1-A) | `regras_base.json` `icms_st_incluidos` |
 | 581 cBenef com tipo, CST, dispositivo, NCMs citados no texto, condições e vigência | `rules/beneficios_sc.json` (gerado por `build/extrair_beneficios_sc.py`) |
 
