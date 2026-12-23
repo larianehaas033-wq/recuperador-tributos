@@ -1,15 +1,15 @@
 {
-  "versao": "2.1.24",
-  "publicado_em": "2026-12-22",
-  "pacote": "atualizacoes/sistema-2.1.24.zip",
-  "sha256": "d2031f754eef79745bc94d8ba37df4eabf223061e54faacffddd9c7a2595eacb",
+  "versao": "2.1.25",
+  "publicado_em": "2026-12-23",
+  "pacote": "atualizacoes/sistema-2.1.25.zip",
+  "sha256": "87f5c8064b3c49134475c32629706c0192ceff90f849869761626dba0ba30ef6",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.22.1",
   "notas": [
-    "ICMS do mês: o esperado pela SEFAZ é o ICMS das saídas (NF-e e NFC-e), e os créditos aparecem por motivo até a guia",
-    "CFOP e CST avaliados item por item: o programa corrige NF-e própria e compras, com desfazer, sem mudar o ICMS das saídas",
-    "Lista \"Para orientar o cliente\", na tela e no Excel, com o imposto pago a mais, a nota e como emitir certo",
-    "O programa aprende com os SPED de meses anteriores: tira a entrada em dobro e separa uso e consumo de revenda",
-    "PIS/COFINS até 28/02/2027 e CBS a partir de 01/03/2027 na análise, precificação e consulta de NCM"
+    "Crédito de fornecedor do Simples separado da nota (C197, SC10000099), com a lista para a DCIP na tela e no Excel",
+    "O XML da nota do Simples é lido também nas informações complementares: valor do crédito ou 'não gera direito a crédito'",
+    "O arquivo, o resultado e as decisões do Validar SPED continuam na tela ao trocar de aba, com botão para excluir",
+    "ICMS do mês: notas em ordem de data, com os itens e a decisão na própria nota",
+    "Venda desfeita pelo fornecedor sai da lista sozinha, comodato entra sem crédito e a mensagem ao cliente ficou mais clara"
   ]
 }
