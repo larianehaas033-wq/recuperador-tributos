@@ -105,6 +105,8 @@ def conferir(ref: str, e: dict) -> str | None:
             date.fromisoformat(str(e["data"]))
         except ValueError:
             return f"Nota {n}: data de entrada inválida."
+    if e.get("cfop") not in (None, "", "949"):
+        return f"Nota {n}: CFOP do comodato inválido."
     p = e.get("part")
     if p:
         if not str(p.get("nome") or "").strip() or not str(p.get("endereco") or "").strip():
@@ -524,7 +526,7 @@ class Sefaz:
                     procurou = True
                     _participantes_dos_importados(self.con, self.emp)
             antes = len(lan.nao)
-            nota = lan._nota_nova(dict(lan.xml[ch], ind_oper=f["oper"], espelho=x["espelho"]), dict(
+            nota = lan._nota_nova(dict(lan.xml[ch], ind_oper=f["oper"], espelho=x["espelho"], cfop_comodato=e.get("cfop")), dict(
                 titulo="Nota da SEFAZ que faltava", numero=x["numero"], chave=ch))
             if not nota:
                 falta = f["modelo"] == "55" and doc not in lan.part_por_cnpj
@@ -732,10 +734,17 @@ class Sefaz:
         return len(cst) != 3 or (cst[1:] in ("00", "10", "20", "70") and not i["vl_icms"])
 
     @staticmethod
+    def _comodato(r, i) -> bool:
+        """Bem emprestado: entrou em x908/x909, ou em x949 por escolha da pessoa e o fornecedor mandou em x908."""
+        return g(r, 11)[1:] in aj.COMODATO_SUF or g(r, 11)[1:] == "949" and (i["cfop"] or "")[1:] == "908"
+
+    @staticmethod
     def _porque_sem_credito(r, i) -> str:
         """Por que o item fica sem o crédito destacado ('' = leva o crédito)."""
+        if Sefaz._comodato(r, i):
+            return "comodato"
         if g(r, 11)[1:] in aj.SEM_CREDITO_SUF:
-            return "comodato" if g(r, 11)[1:] in aj.COMODATO_SUF else "uso e consumo ou ativo"
+            return "uso e consumo ou ativo"
         if cz._tem_st(i["cst_icms"]) or g(r, 11)[1:] in ("401", "403") or g(r, 10)[-2:] == "60":
             return "mercadoria com ST"
         return ""
@@ -755,7 +764,7 @@ class Sefaz:
             if i is None:
                 continue
             bc, al, icms = i["vl_bc_icms"] or 0.0, i["aliq_icms"] or 0.0, i["vl_icms"] or 0.0
-            comodato = g(r, 11)[1:] in aj.COMODATO_SUF
+            comodato = self._comodato(r, i)
             sn = len(i["cst_icms"] or "") == 4
             if sn:
                 icms = i["vl_cred_sn"] or 0.0

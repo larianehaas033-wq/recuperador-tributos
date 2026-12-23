@@ -832,6 +832,13 @@ function DecisaoNota({ q, dec, tipo, x, escolhas }) {
           onChange={(ev) => dec.muda({ [x.ref]: { ...e, data: ev.target.value } })} />
       </label>
     )}
+    {e.acao === 'lancar' && x.oper === '0' && (x.itens || []).some((i) => /^[56]908$/.test(i.cfop)) && (
+      <label className="mt-1 block text-muted">CFOP do comodato (sem crédito)
+        <select className="input ml-1 !w-52 !py-1 text-xs" value={e.cfop || ''} onChange={(ev) => dec.muda({ [x.ref]: { ...e, cfop: ev.target.value } })}>
+          <option value="">x908, entrada em comodato</option><option value="949">x949, outras entradas</option>
+        </select>
+      </label>
+    )}
   </>
 }
 

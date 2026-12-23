@@ -786,6 +786,8 @@ class Corretor:
             sem_cred = st or cfop[1:] in SEM_CREDITO_SUF
             if cfop[1:] in COMODATO_SUF:
                 cst = cst_comodato(cst)
+                if cfop[1:] == "908" and x.get("cfop_comodato") == "949":     # escolhido na tela: outras entradas
+                    cfop = cfop[0] + "949"
             simples = (x.get("crt_emit") or "") in ("1", "2", "4")
             icms = 0.0 if sem_cred else ((d.get("vl_cred_sn") or 0) if simples else (d["vl_icms"] or 0))
             bc = 0.0 if not icms else ((d["vl_item"] - (d["vl_desc"] or 0)) if simples else d["vl_bc_icms"])

@@ -545,6 +545,35 @@ def test_comodato_entra_sem_credito(base, cst):
     assert nota(B2, K_COMPRA) == n and e110(B2)[1] == "36,00"
 
 
+def test_comodato_em_outras_entradas_por_escolha(base):
+    """Bem em comodato lançado em 1.949: sem crédito, e o programa não volta para 1.908 nem devolve o crédito."""
+    xml, rodar = base
+    xml("como", K_COMPRA, FORN, EMP, "2026-11-12", [it(900, 17.0, "5908", cod="F1", desc="FREEZER 410LT", ncm="84183000")])
+    ref = sf.PREFIXO + K_COMPRA
+    q, B, r = rodar({ref: dict(acao="lancar", data="2026-11-14", cfop="949")})
+    n = nota(B, K_COMPRA)
+    assert [n[1][k] for k in (9, 10, 12, 14)] == ["090", "1949", "0", "0"] and n[-1][2] == "1949"
+    assert e110(B)[1] == "36,00" and r["depois"]["erros"] == 0
+    assert rodar(linhas=linhas_de(B), tela=False)[1] == B                                 # a cópia, com a decisão lembrada
+    sf._arq(EMP, "2026-11").unlink()
+    assert rodar(linhas=linhas_de(B))[1] == B                                            # e em outra instalação
+    B2 = rodar({ref: dict(acao="lancar", data="2026-11-14")}, linhas=linhas_de(B))[1]      # desfeito na tela
+    assert nota(B2, K_COMPRA)[1][10] == "1908" and e110(B2)[1] == "36,00"
+    assert "CFOP" in sf.conferir(ref, dict(acao="lancar", cfop="102"))
+
+
+def test_adiada_para_o_mes_seguinte_volta_nele(base):
+    xml, rodar = base
+    xml("jti", K_COMPRA, FORN, EMP, "2026-11-12", [it(50)])
+    q, B, _ = rodar({sf.PREFIXO + K_COMPRA: dict(acao="mes_seguinte")})
+    assert nota(B, K_COMPRA) is None and [x["numero"] for x in q["mes_seguinte"]] == [K_COMPRA[25:34].lstrip("0")] and q["pendentes"] == 0
+    xml("dez", chave(FORN, "55", 1, 999, 3).replace("422611", "422612", 1), FORN, EMP, "2026-12-03", [it(10)])
+    dez = [x.replace("01112026|30112026", "01122026|31122026") for x in montar()]
+    q, B, _ = rodar(linhas=dez)
+    x = next(x for x in q["mes_anterior"] if x["chave"] == K_COMPRA)
+    assert "Você marcou em 11/2026" in x["motivo"] and nota(B, K_COMPRA) is None
+
+
 def test_comodato_lancado_como_compra_perde_o_credito(base):
     xml, rodar = base
     xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200, cfop="5908", desc="FREEZER", ncm="84183000"), qtd=2),
