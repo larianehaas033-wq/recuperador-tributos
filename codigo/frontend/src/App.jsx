@@ -111,7 +111,8 @@ function Principal({ sessao }) {
   }
 
   useEffect(() => {
-    const f = () => setRota(lerRota())
+    // só "#/tela" troca de tela: um link para um ponto da própria página não pode levar ao painel
+    const f = () => { if (!window.location.hash || window.location.hash.startsWith('#/')) setRota(lerRota()) }
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])

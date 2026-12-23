@@ -322,7 +322,7 @@ function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, roda
           {igualado.length > 0 && <tr key="igu"><td colSpan={3} className="pb-1 pl-5 text-xs text-muted">Nesta conta o crédito do SPED já está igual ao destacado: {igualado.map((x) => `${x.n} nota(s) com crédito ${x.motivo.includes('maior') ? 'maior' : 'menor'} foram acertadas (${mais(x.credito)})`).join('; ')}.</td></tr>}
           {c.simples?.n > 0 && <>
             {linha('acn', 'Crédito das notas, no item', br(c.aceito - c.simples.icms))}
-            {linha('asn', `Crédito do Simples (DCIP): ${c.simples.n} nota(s), em ajuste separado`, br(c.simples.icms), { extra: <a className="text-xs font-semibold text-navy underline" href="#dcip">ver a lista</a> })}
+            {linha('asn', `Crédito do Simples (DCIP): ${c.simples.n} nota(s), em ajuste separado`, br(c.simples.icms), { extra: <button className="text-xs font-semibold text-navy underline" onClick={() => document.getElementById('dcip')?.scrollIntoView({ behavior: 'smooth' })}>ver a lista</button> })}
           </>}
           {linha('ace', 'Crédito aceito no SPED', br(c.aceito), { forte: true })}
         </> : linha('sem', 'As planilhas de entrada deste mês não foram importadas.', '')}
