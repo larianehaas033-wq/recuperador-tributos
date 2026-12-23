@@ -126,3 +126,11 @@ fora dos valores válidos.
 - Domínio: a página do leiaute de importação (suporte.dominioatendimento.com, código 6725) lê base, alíquota e ICMS do C197 quando
   o acumulador tem "Crédito na aquisição de empresa do Simples Nacional", mas cita o código SC10000034. Não confirmado com
   SC10000099. O E111 não foi achado nesse leiaute.
+
+## Troca de bem em comodato (2.1.29)
+- A nota de entrada do fornecedor só desfaz uma compra emitida ANTES dela (data; no mesmo dia e série, o número). A chave
+  referenciada, quando existe, vale mais que o valor igual.
+- Nota só de comodato (x908/x909) nunca é casada por valor: levar o bem velho e deixar o novo gera duas notas parecidas.
+- Retorno de comodato emitido pelo fornecedor fica fora do SPED do cliente (sem ICMS) e vira orientação: quem devolve, sendo
+  contribuinte, emite a nota em 5.909/6.909. Texto específico de SC sobre comodato não foi lido; a base é a regra geral de
+  devolução (RICMS/SC Anexo 6, art. 76, pela Lefisc) e a descrição do CFOP.

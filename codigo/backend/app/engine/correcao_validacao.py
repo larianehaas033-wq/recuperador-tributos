@@ -2049,7 +2049,7 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
                           ("Bate" if t["bate"] else "") if k == "dif" else ""])
         for rot, k in (("Falta lançar", "faltando"), (f"Provável nota de {sf['proximo']}", "mes_seguinte"),
                        ("Do mês anterior, provável entrada neste mês", "mes_anterior"), ("Já lançada em outro mês", "outro_mes"),
-                       ("Fica fora, decidido na tela", "fora"),
+                       ("Fica fora", "fora"),
                        ("Lançada pelo programa", "lancadas"), ("Nota de entrada do fornecedor lançada como entrada", "invertidas"),
                        ("Crédito maior que o da nota", "credito"), ("Crédito menor que o da nota", "menor"),
                        ("Nota própria diferente da SEFAZ", "proprias"), ("Situação de cancelamento diferente", "canceladas"),

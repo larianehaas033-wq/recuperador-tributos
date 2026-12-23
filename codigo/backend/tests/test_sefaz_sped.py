@@ -534,6 +534,35 @@ def test_compra_nao_lancada_que_o_fornecedor_desfez_sai_da_lista(base):
     assert nota(B, k_out)[0][1] == "0" and nota(B, K_DEV)[0][1] == "1" and e110(B)[:2] == ("93,40", "44,40")
 
 
+@pytest.mark.parametrize("n_retirada,cfop,cfop_ret,lista", [
+    (505, "5102", "1202", "faltando"),          # número menor no mesmo dia: não pode desfazer a venda
+    (530, "5102", "1202", "fora"),              # número maior: desfaz
+    (505, "5908", "1909", "faltando"),          # troca de freezer: levou o velho e deixou o novo
+    (530, "5908", "1909", "faltando"),          # a mesma troca, com a retirada emitida depois
+])
+def test_retirada_do_mesmo_valor_nao_desfaz_a_nota(base, n_retirada, cfop, cfop_ret, lista):
+    xml, rodar = base
+    k_ret, ref = chave(FORN, "55", 1, n_retirada, 6), sf.PREFIXO + K_COMPRA
+    with db.tx() as con:                                       # SPED de outubro lido: a decisão não depende de pergunta
+        emp = con.execute("SELECT id FROM empresas").fetchone()["id"]
+        con.execute("INSERT INTO arquivos_sped (empresa_id,tipo,nome,caminho,hash,finalidade,periodo_ini) VALUES "
+                    "(?,'EFD_ICMS_IPI','out','','out','original','2026-10-01')", (emp,))
+        a = con.execute("SELECT max(id) FROM arquivos_sped").fetchone()[0]
+        con.execute("INSERT INTO notas_fiscais (empresa_id,arquivo_id,origem,chave,modelo,numero,data,periodo,ind_oper,ind_emit,"
+                    "cnpj_part,vl_doc,vl_icms,cnpj_estab) VALUES (?,?,'SPED_ICMS',?,'55','1','2026-10-02','2026-10','0','1',?,9,1,?)",
+                    (emp, a, chave(FORN, "55", 1, 1, 2), FORN, EMP))
+    xml("nova", K_COMPRA, FORN, EMP, "2026-11-12", [it(900, cfop=cfop, cod="F1", desc="FREEZER 410LT", ncm="84183000")])
+    xml("ret", k_ret, FORN, EMP, "2026-11-12", [it(900, cfop=cfop_ret, cod="F1", desc="FREEZER 410LT", ncm="84183000")], tp="0")
+    q, B, _ = rodar()
+    assert "510" in [x["numero"] for x in q[lista]] and nota(B, k_ret) is None
+    if lista == "fora":
+        return
+    q, B, r = rodar({ref: dict(acao="lancar", data="2026-11-13")})
+    assert nota(B, K_COMPRA)[0][1] == "0" and nota(B, k_ret) is None and r["depois"]["erros"] == 0
+    B2 = rodar({ref: dict(acao="lancar", data="2026-11-13")}, linhas=linhas_de(B))[1]    # a cópia não traz a retirada como saída
+    assert nota(B2, K_COMPRA) == nota(B, K_COMPRA) and nota(B2, k_ret) is None
+
+
 @pytest.mark.parametrize("cst", ["000", "041"])
 def test_comodato_entra_sem_credito(base, cst):
     xml, rodar = base

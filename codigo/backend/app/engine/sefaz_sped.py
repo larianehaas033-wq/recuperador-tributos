@@ -320,14 +320,30 @@ class Sefaz:
                                 nome=self._nome(doc), vl=round(x["vl"], 2), icms=round(x["icms"], 2), acao=e.get("acao", ""), **f))
         return sorted(out, key=lambda z: (z["oper"] != "1", z["data"] or "", z["numero"].zfill(9)))
 
+    @staticmethod
+    def _antes(a: dict, b: dict) -> bool:
+        """A nota 'a' foi emitida antes da 'b' (mesmo emitente). No mesmo dia e na mesma série, vale o número."""
+        if a["data"] != b["data"]:
+            return a["data"] < b["data"]
+        n = [int(z["numero"]) if (z["numero"] or "").isdigit() else 0 for z in (a, b)]
+        return (a["serie"] or "").lstrip("0") != (b["serie"] or "").lstrip("0") or n[0] < n[1]
+
+    def _bem_emprestado(self, x: dict) -> bool:
+        """Só itens de comodato (x908/x909). O retorno de um bem emprestado não desfaz a remessa de outro."""
+        itens = self.itens(x["chave"]) if x["chave"] in self.notas else []
+        return bool(itens) and all((i["cfop"] or "")[1:] in ("908", "909") for i in itens)
+
     def _desfeita_por(self, x: dict) -> dict | None:
         """A nota de entrada do próprio fornecedor que desfaz esta compra não lançada, quando ela também fica fora."""
         if x["oper"] != "0" or x["ind_emit"] != "1":
             return None
+        emprestado = self._bem_emprestado(x)
         for y in self.notas.values():
-            if not y["espelho"] or y["cancelada"] or y["cnpj_part"] != x["cnpj_part"] or y["data"] < x["data"]:
+            if not y["espelho"] or y["cancelada"] or y["cnpj_part"] != x["cnpj_part"] or not self._antes(x, y):
                 continue
             ref = y.get("chave_ref") or ""
+            if not ref and emprestado:          # sem a referência, o mesmo valor pode ser a troca de um bem por outro
+                continue
             if ref != x["chave"] if ref else abs(y["vl"] - x["vl"]) > TOL_DOC or abs(y["icms"] - x["icms"]) > TOL_DOC:
                 continue
             acao = (self.esc.get(y["chave"]) or {}).get("acao")
@@ -346,15 +362,17 @@ class Sefaz:
             if g(c, 5) != "55" or g(c, 2) != "0" or g(c, 3) != "1" or g(c, 6) in CANC or g(c, 9) == x["chave"]:
                 continue
             if g(c, 9) != ref if ref else (doc.get(g(c, 4)) != x["cnpj_part"]
-                                           or (self.notas.get(g(c, 9)) or {}).get("espelho")):
+                                           or (self.notas.get(g(c, 9)) or {}).get("espelho")
+                                           or self._bem_emprestado(dict(chave=g(c, 9)))
+                                           or {g(L[j], 3)[1:] for j in filhos if L[j][0] == "C190"} == {"908"}):
                 continue
             t = self._totais([c, *(L[j] for j in filhos)])
             if not ref and (abs(t["vl"] - x["vl"]) > TOL_DOC or abs(t["icms"] - x["icms"]) > TOL_DOC):
                 continue
             dt = data(g(c, 10))
-            achadas.append(dict(chave=g(c, 9), numero=g(c, 8), data=dt.isoformat() if dt else "", icms=round(t["icms"], 2),
+            achadas.append(dict(chave=g(c, 9), numero=g(c, 8), serie=g(c, 7), data=dt.isoformat() if dt else "", icms=round(t["icms"], 2),
                                 vl=round(t["vl"], 2), referenciada=bool(ref)))
-        antes = [a for a in achadas if a["data"] <= x["data"]]
+        antes = [a for a in achadas if a["referenciada"] or self._antes(a, x)]
         if achadas:                                    # a última antes desta nota; sem ela, a primeira depois
             return max(antes, key=lambda a: a["data"]) if antes else min(achadas, key=lambda a: a["data"])
         if ref:
@@ -367,10 +385,11 @@ class Sefaz:
         """Mês do SPED anterior que tem a compra desfeita (mesmo fornecedor, valor e ICMS), quando a nota não a cita."""
         r = self.con.execute(
             "SELECT substr(a.periodo_ini,1,7) p FROM notas_fiscais n JOIN arquivos_sped a ON a.id=n.arquivo_id WHERE "
-            "n.empresa_id=? AND n.origem='SPED_ICMS' AND n.ind_oper='0' AND n.ind_emit='1' AND n.cnpj_part=? AND n.data<=? AND "
+            "n.empresa_id=? AND n.origem='SPED_ICMS' AND n.ind_oper='0' AND n.ind_emit='1' AND n.cnpj_part=? AND (n.data<? OR "
+            "n.data=? AND (ltrim(coalesce(n.serie,''),'0')<>ltrim(?,'0') OR CAST(n.numero AS INTEGER)<?)) AND "
             "substr(a.periodo_ini,1,7)<? AND abs(n.vl_doc-?)<=? AND abs(coalesce(n.vl_icms,0)-?)<=? AND n.chave<>? "
             "ORDER BY n.data DESC LIMIT 1",
-            (self.emp, x["cnpj_part"], x["data"], self.per, x["vl"], TOL_DOC, x["icms"], TOL_DOC, x["chave"])).fetchone()
+            (self.emp, x["cnpj_part"], x["data"], x["data"], x["serie"] or "", int(cz._num(x["numero"]) or 0), self.per, x["vl"], TOL_DOC, x["icms"], TOL_DOC, x["chave"])).fetchone()
         return r["p"] if r else ""
 
     def decidir_espelho(self, x: dict) -> tuple[str, str]:
@@ -379,9 +398,13 @@ class Sefaz:
         if x["chave"] in self.decididas:
             return self.decididas[x["chave"]]
         c, ref = self.compra_original(x, self.L0), x.get("chave_ref") or ""
-        aqui = c and c["vl"] is not None and c["data"] <= x["data"]
+        aqui = c and c["vl"] is not None and (c["referenciada"] or self._antes(c, x))
         mes = (f"20{ref[2:4]}-{ref[4:6]}" if ref else "")
-        if aqui and (c["icms"] > TOL or x["icms"] <= TOL):
+        if self._bem_emprestado(x):
+            r = ("fora", "É o retorno de um bem que estava em comodato, registrado pelo próprio fornecedor: não desfaz compra nem mexe "
+                         "no ICMS, então fica fora. Oriente o cliente: na próxima retirada, é ele quem emite a nota (CFOP 5.909 ou "
+                         "6.909).")
+        elif aqui and (c["icms"] > TOL or x["icms"] <= TOL):
             r = ("saida", f"A compra desfeita é a nota {c['numero']} de {_br(c['data'])}, lançada neste SPED com crédito de "
                           f"{fv(c['icms'])}: esta entra como saída e devolve o crédito.")
         elif aqui:
@@ -424,7 +447,7 @@ class Sefaz:
             return t + (f"A compra original é a nota {n}, " + (f"do SPED de {compra['mes']}: lance esta como saída para devolver o "
                         "crédito." if compra["mes"] else "que não está nos SPED lidos: se a mercadoria não entrou, deixe as duas "
                         "fora."))
-        if compra["data"] > x["data"]:
+        if not compra["referenciada"] and not self._antes(compra, x):
             return t + (f"A nota {n}, emitida depois ({_br(compra['data'])}) com o mesmo valor, está lançada: parece venda desfeita e "
                         "faturada de novo. Nesse caso esta fica fora, salvo se a primeira venda foi lançada em outro mês.")
         return t + (f"{'A compra original' if compra['referenciada'] else 'A compra parece'}{' é' if compra['referenciada'] else ' ser'} "
