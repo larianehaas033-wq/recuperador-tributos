@@ -25,7 +25,7 @@ from datetime import date
 from pathlib import Path
 
 from . import credito_simples
-from .validador_sped import (CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, MODELOS_C100, MODELOS_FILHO, NUMERICOS, PAI,
+from .validador_sped import (SIT_FORA_DEBITOS, campos_leiaute, CANC, CAMPOS, COD_UF, DATAS, DOCS_ICMS, MODELOS_C100, MODELOS_FILHO, NUMERICOS, PAI,
                              cest_existe, cod_rec_ok, nfe_propria_com_itens,
                              VERSAO_ANO, campos, chave_ok,
                              cnpj_ok, cpf_ok, cst_ok, data, documentos, g, gravar_sped, ler, municipios, num, validar_linhas)
@@ -501,8 +501,8 @@ class Corretor:
         deb = cred = 0.0
         for i100, filhos in documentos(self.L):
             c = self.L[i100]
-            if g(c, 6) in CANC:
-                continue
+            if g(c, 6) in CANC or (g(c, 2) == "1" and g(c, 6) in SIT_FORA_DEBITOS):
+                continue                              # saída extemporânea: fora do VL_TOT_DEBITOS (vai no DEB_ESP)
             for j in filhos:
                 r = self.L[j]
                 if r is not None and r[0] == "C190":
@@ -530,6 +530,8 @@ class Corretor:
             self.sefaz.lancar(self)
         self._notas()
         self._compactar()
+        if g(self.L[0], 2) >= "021":                   # C197 do Simples criado agora também leva o IND_BENEFICIO
+            self._ind_beneficio()
         if self.sefaz and self.sefaz.produtos_sped:
             self.sefaz.produtos_sped.fim(self)
         self._reclass_pares()
@@ -550,7 +552,7 @@ class Corretor:
                 if v != v.strip():
                     r[n] = v.strip()
                     self.mudou("CAMPO_ESPACO", r, f"campo {n + 1:02d}", v[-60:], "sem espaço no início e no fim")
-            esp = CAMPOS.get(reg)
+            esp = campos_leiaute(g(self.L[0], 2)).get(reg)
             if esp and len(r) > esp and not any(r[esp:]):
                 self.mudou("CAMPOS_QTD", r, "campos", len(r), esp)
                 del r[esp:]
@@ -586,6 +588,31 @@ class Corretor:
         if esp and g(z, 2) != esp:
             self.mudou("0000_VERSAO", z, "COD_VER", g(z, 2), esp)
             _s(z, 2, esp)
+        if g(z, 2) >= "021":
+            self._ind_beneficio()
+
+    def _ind_beneficio(self):
+        """Leiaute 021: o C197 e o E111 ganham o IND_BENEFICIO no fim. O campo vazio é criado; o crédito do fornecedor
+        do Simples (LC 123/2006, art. 23) não é benefício fiscal: vai 0. Os demais dependem do benefício e ficam para
+        decidir (o programa não escolhe)."""
+        for r in self.L:
+            n = {"C197": 9, "E111": 5}.get(r[0])
+            if not n:
+                continue
+            while len(r) < n:
+                r.append("")
+            if g(r, n):
+                continue
+            if r[0] == "C197" and g(r, 2) == credito_simples.COD:
+                _s(r, n, "0")
+                self.mudou("IND_BENEFICIO", r, f"IND_BENEFICIO ({g(r, 2)})", "(vazio)", "0 (crédito do Simples, não é benefício)")
+            elif r[0] == "E111" or g(r, 2)[2:3] != "9":
+                if not any(p["codigo"] == "IND_BENEFICIO" and p["valor"] == g(r, 2) for p in self.pendente):
+                    self.pendente.append(dict(
+                        codigo="IND_BENEFICIO", registro=r[0], campo="IND_BENEFICIO", valor=g(r, 2),
+                        motivo="Leiaute 021: informe se o ajuste é benefício fiscal (0 não é; 1 crédito presumido ou "
+                               "outorgado; 2 desconto por antecipação; 3 ampliação do prazo; 9 outra repercussão; LC "
+                               "214/2025, art. 385, V). Corrija no sistema ou no PVA."))
 
     def _cadastros_formato(self):
         for r in self.L:
@@ -2250,7 +2277,7 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
     ws.title = "Resumo"
     ws["A1"] = "Validação da EFD ICMS/IPI no padrão do PVA"
     ws["A1"].font = Font(bold=True, size=14, color=NAVY)
-    ws["A2"] = f"{original} · {date.today().strftime('%d/%m/%Y')} · regras do Guia Prático da EFD ICMS/IPI (leiaute 020)"
+    ws["A2"] = f"{original} · {date.today().strftime('%d/%m/%Y')} · regras do Guia Prático da EFD ICMS/IPI (leiautes 020 e 021)"
     a, d = r["antes"], r["depois"]
     linhas = [("Erros no arquivo recebido", a["erros"]), ("Advertências no arquivo recebido", a["advertencias"]),
               ("Alterações feitas pelo programa", len(r["mudancas"])), ("Erros depois da correção", d["erros"]),

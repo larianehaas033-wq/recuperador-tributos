@@ -1,4 +1,4 @@
-"""Pré-validação da EFD ICMS/IPI no padrão do PVA da Receita (Guia Prático da EFD ICMS/IPI 3.2.x, leiaute 020).
+"""Pré-validação da EFD ICMS/IPI no padrão do PVA da Receita (Guia Prático da EFD ICMS/IPI 3.2.x, leiautes 020 e 021).
 
 Não substitui o PVA: ele continua sendo o programa que valida, assina e transmite. Aqui ficam as regras de
 estrutura, cadastro, documento, soma e apuração do Guia Prático que fazem o PVA recusar o arquivo, para o erro
@@ -22,7 +22,7 @@ ERRO, ADV = "ERRO", "ADVERTÊNCIA"
 BLOCOS = "0BCDEGHK19"
 TOL = 0.011
 
-# quantidade de campos (contando o REG) no leiaute 020 — só os que o programa lê ou gera
+# quantidade de campos (contando o REG) no leiaute 020 — só os que o programa lê ou gera (021: CAMPOS_021, abaixo)
 CAMPOS = {
     "0000": 15, "0001": 2, "0002": 2, "0005": 10, "0015": 4, "0100": 14, "0150": 13, "0175": 4, "0190": 3,
     "0200": 13, "0205": 5, "0206": 2, "0210": 4, "0220": 4, "0221": 3, "0300": 7, "0305": 4, "0400": 3, "0450": 3,
@@ -32,6 +32,20 @@ CAMPOS = {
     "E001": 2, "E100": 3, "E110": 15, "E111": 4, "E112": 6, "E113": 9, "E115": 4, "E116": 10, "E990": 2,
     "H005": 4, "H010": 11, "H020": 4, "9001": 2, "9900": 3, "9990": 2, "9999": 2,
 }
+# leiaute 021 (períodos a partir de 01/2027, NT EFD ICMS/IPI 2026.001): campo novo IND_BENEFICIO no fim do C197 (09) e
+# do E111 (05), também no E220, C597, D197, D737 e 1921
+CAMPOS_021 = dict(CAMPOS, C197=9, E111=5)
+IND_BENEFICIO = {"0", "1", "2", "3", "9"}
+# saídas que ficam fora do VL_TOT_DEBITOS e vão para o DEB_ESP (Guia Prático, E110 campo 02): extemporânea (01),
+# complementar extemporânea (07) e, no 021, extemporânea de nota de redução (10)
+SIT_FORA_DEBITOS = {"01", "07", "10"}
+
+
+def campos_leiaute(ver: str) -> dict:
+    """Quantidade de campos por registro conforme o COD_VER do 0000."""
+    return CAMPOS_021 if (ver or "") >= "021" else CAMPOS
+
+
 # pai de cada registro filho (Guia Prático, hierarquia)
 PAI = {
     "0002": "0001", "0005": "0001", "0015": "0001", "0100": "0001", "0150": "0001", "0175": "0150", "0190": "0001",
@@ -224,6 +238,8 @@ class Validador:
         z = self.L[0]
         self.ini, self.fim = data(g(z, 4)), data(g(z, 5))
         self.cnpj, self.uf = g(z, 7), g(z, 9)
+        self.ver = g(z, 2)
+        self.campos = campos_leiaute(self.ver)
         self._estrutura()
         self._leiaute()
         self._abertura()
@@ -301,10 +317,10 @@ class Validador:
                 vistos.append(b)
                 bloco_atual = b
                 nivel, ultimo = {}, {}
-            esperado = CAMPOS.get(reg)
+            esperado = self.campos.get(reg)
             conta[reg].add(len(r))
             if esperado and len(r) != esperado:
-                self.add(ERRO, "CAMPOS_QTD", i, reg, "Quantidade de campos diferente do leiaute 020.", "", len(r))
+                self.add(ERRO, "CAMPOS_QTD", i, reg, f"Quantidade de campos diferente do leiaute {self.ver or '020'}.", "", len(r))
             pai = PAI.get(reg)
             if pai:
                 if pai not in nivel:
@@ -336,12 +352,29 @@ class Validador:
                 if v and data(v) is None:
                     self.add(ERRO, "FORMATO_DATA", i, reg, "Data inválida (formato ddmmaaaa).", f"campo {n:02d}", v)
         for reg, qs in conta.items():
-            if len(qs) > 1 and reg not in CAMPOS:
+            if len(qs) > 1 and reg not in self.campos:
                 self.add(ADV, "CAMPOS_VARIAM", 0, reg, "O mesmo registro aparece com quantidades de campos diferentes.")
         for b in BLOCOS:
             if b not in vistos and b not in "0":
                 self.add(ERRO, "BLOCO_FALTANDO", 0, f"{b}001", "Bloco obrigatório ausente (mesmo sem dados, vai X001 e "
                                                                "X990).", "", b)
+
+    def _ind_beneficio(self):
+        """Leiaute 021: IND_BENEFICIO (0, 1, 2, 3 ou 9). Obrigatório no E111; no C197, quando o 3º caractere do COD_AJ
+        não é 9 (Guia Prático 3.2.5). O valor depende do benefício: o programa não escolhe, só aponta."""
+        if (self.ver or "") < "021":
+            return
+        for i, r in enumerate(self.L, 1):
+            n = {"C197": 9, "E111": 5}.get(r[0])
+            if not n:
+                continue
+            v, cod = g(r, n), g(r, 2)
+            if v and v not in IND_BENEFICIO:
+                self.add(ERRO, "IND_BENEFICIO", i, r[0], "IND_BENEFICIO tem de ser 0, 1, 2, 3 ou 9.", "IND_BENEFICIO", v)
+            elif not v and (r[0] == "E111" or cod[2:3] != "9"):
+                self.add(ERRO, "IND_BENEFICIO_FALTA", i, r[0], "IND_BENEFICIO obrigatório (leiaute 021): 0 não compõe, "
+                         "1 crédito presumido ou outorgado, 2 desconto por antecipação, 3 ampliação do prazo, 9 outra "
+                         "repercussão (LC 214/2025, art. 385, V).", "COD_AJ", cod)
 
     def _abertura(self):
         z = self.L[0]
@@ -353,6 +386,7 @@ class Validador:
         esp = VERSAO_ANO.get(self.ini.year)
         if esp and g(z, 2) != esp:
             self.add(ERRO, "0000_VERSAO", 1, "0000", "Versão do leiaute não é a do ano do período.", "COD_VER", g(z, 2))
+        self._ind_beneficio()
         if g(z, 3) not in ("0", "1"):
             self.add(ERRO, "0000_COD_FIN", 1, "0000", "COD_FIN tem de ser 0 ou 1.", "COD_FIN", g(z, 3))
         if self.cnpj and not cnpj_ok(self.cnpj):
@@ -451,7 +485,7 @@ class Validador:
                         self.add(ERRO, "C190_RED_BC", j + 1, reg, "CST 20 ou 70 exige VL_RED_BC maior que zero.", "VL_RED_BC", "", nd)
                     if g(r, 12):
                         self.uso["0460"].add(g(r, 12))
-                    if sit not in CANC:
+                    if sit not in CANC and not (oper == "1" and sit in SIT_FORA_DEBITOS):
                         self.icms_c190["deb" if oper == "1" else "cred"] += num(g(r, 7))
                 elif reg == "C110":
                     self.uso["0450"].add(g(r, 2))
@@ -482,7 +516,7 @@ class Validador:
                              "filhos (itens, C190 etc.).",
                              "COD_SIT", sit, nd)
                 continue
-            if not g190 and g(c, 5) in MODELOS_C100:
+            if not g190 and g(c, 5) in MODELOS_C100 and sit not in ("09", "10"):
                 self.add(ERRO, "C100_SEM_C190", ln, "C100", "Nota sem registro C190.", "", "", nd)
             if g190:
                 for campo, n, k in (("VL_BC_ICMS", 21, 1), ("VL_ICMS", 22, 2), ("VL_BC_ICMS_ST", 23, 3),
@@ -522,6 +556,13 @@ class Validador:
             self.add(ERRO, "C100_MODELO", ln, "C100", "Modelo de documento inválido no C100.", "COD_MOD", mod, nd)
         if sit not in SIT:
             self.add(ERRO, "C100_SIT", ln, "C100", "Situação do documento inválida.", "COD_SIT", sit, nd)
+        elif sit in ("09", "10") and (self.ver or "") < "021":
+            self.add(ERRO, "C100_SIT_2027", ln, "C100", "Situação 09 e 10 (nota de redução de valores) só existe a partir "
+                     "do leiaute 021 (2027). Em 2026 essa nota vai com a situação 08.", "COD_SIT", sit, nd)
+        elif sit in ("09", "10") and oper != emit:
+            self.add(ERRO, "C100_SIT_REDUCAO_IND", ln, "C100", "Nota de redução de valores (situação 09 e 10): emissão "
+                     "própria é entrada (IND_OPER 0) e de terceiro é saída (IND_OPER 1) (Guia Prático, C100, Exceção 12).",
+                     "IND_OPER", f"{oper}/{emit}", nd)
         elif sit in ("04", "05") and self.ini and self.ini >= date(2023, 1, 1):
             self.add(ERRO, "C100_SIT_DESCONTINUADA", ln, "C100",
                      "Nota denegada (04) ou numeração inutilizada (05) não se escritura desde 01/2023: a situação foi "
