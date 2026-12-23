@@ -290,6 +290,9 @@ function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, roda
   })
   const etapa = (n, t) => <tr key={`e${n}`}><td colSpan={3} className="pb-1 pt-4 text-sm font-semibold text-navy">{n}. {t}</td></tr>
   const c = e.creditos, g = e.guia
+  const cf = c?.conferencia, num = (v) => v.toLocaleString('pt-BR')
+  const ent = (q.totais || []).find((t) => t.oper === '0' && t.modelo === 'NF-e')
+  const muda = (ent?.conta || []).filter((x) => ['fora', 'mes_seguinte', 'outro_mes', 'faltando', 'de_outro_mes', 'sem_sefaz'].includes(x.motivo))
   const igualado = efeitos.filter((x) => x.motivo.includes('igualado à nota'))
   return (
     <div className="rounded-xl border border-line bg-white p-4">
@@ -302,7 +305,7 @@ function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, roda
       <table className="w-full max-w-[980px] table-fixed text-sm"><colgroup><col /><col className="w-28" /><col className="w-52" /></colgroup><tbody>
         {etapa(1, 'Esperado pela SEFAZ: ICMS das saídas')}
         {e.tipos.map((t) => <Fragment key={t.modelo}>
-          {linha(t.modelo, `${t.modelo} (${t.n.toLocaleString('pt-BR')} notas)`, br(t.icms))}
+          {linha(t.modelo, `${t.modelo} de saída, emitidas pelo cliente (${t.n.toLocaleString('pt-BR')} notas)`, br(t.icms))}
           {t.planilhas.length > 1 && t.planilhas.map((p, i) => linha(`${t.modelo}${i}`, <span title={p.nome}>Planilha {i + 1}: {dia(p.de)} a {dia(p.ate)}, {p.n.toLocaleString('pt-BR')} notas</span>, br(p.icms), { sub: true }))}
         </Fragment>)}
         {linha('esp', 'Esperado pela SEFAZ', br(e.esperado), { forte: true })}
@@ -311,10 +314,23 @@ function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, roda
         {e.devolucoes.n > 0 && linha('dev', `Mais: devolução ou troca com o fornecedor (${e.devolucoes.n} nota(s)); devolve o crédito da compra`, mais(e.devolucoes.icms), { extra: abrir('dev') })}
         {lista('dev', e.devolucoes.notas)}
         {Math.abs(e.outros_debitos) > 0.01 && linha('odeb', 'Outros débitos e ajustes da apuração', mais(e.outros_debitos))}
-        {etapa(3, 'Créditos das entradas, para você avaliar')}
+        {etapa(3, 'Créditos das entradas (NF-e de compra), para você avaliar')}
         <tr key="nor"><td colSpan={3} className="pb-1 text-xs text-muted">É normal variar: a SEFAZ conta pela emissão, e o SPED, pela entrada da mercadoria.</td></tr>
         {c ? <>
-          {linha('dest', 'Destacado nas notas de compra (SEFAZ)', br(c.destacado))}
+          {cf && <tr key="conf"><td colSpan={3} className="pb-3">
+            <TabelaRolavel><table className="w-full min-w-[640px] text-xs">
+              <thead><tr className="bg-navy-50 text-muted"><th className="px-3 py-1.5 text-left">NF-e de entrada</th><th className="pr-3 text-right">Notas na SEFAZ</th><th className="pr-3 text-right">ICMS na SEFAZ</th><th className="pr-3 text-right">Notas no SPED</th><th className="pr-3 text-right">ICMS no SPED</th><th className="pr-3 text-right">Diferença</th></tr></thead>
+              <tbody>
+                {cf.planilhas.map((p, i) => <tr key={i} className="border-t border-line"><td className="px-3 py-1" title={p.nome}>Planilha {i + 1}: {dia(p.de)} a {dia(p.ate)}</td><td className="num pr-3 text-right">{num(p.n)}</td><td className="num pr-3 text-right">{br(p.icms)}</td><td className="num pr-3 text-right">{num(p.sped_n)}</td><td className="num pr-3 text-right">{br(p.sped_icms)}</td><td className="num pr-3 text-right">{mais(p.sped_icms - p.icms)}</td></tr>)}
+                {cf.planilhas.length > 0 && cf.outras.n > 0 && <tr className="border-t border-line"><td className="px-3 py-1">No SPED, de outro mês ou fora das planilhas</td><td className="num pr-3 text-right">0</td><td className="num pr-3 text-right">{br(0)}</td><td className="num pr-3 text-right">{num(cf.outras.n)}</td><td className="num pr-3 text-right">{br(cf.outras.icms)}</td><td className="num pr-3 text-right">{mais(cf.outras.icms)}</td></tr>}
+                <tr className="border-t border-line font-semibold"><td className="px-3 py-1">Total</td><td className="num pr-3 text-right">{num(cf.n)}</td><td className="num pr-3 text-right">{br(c.destacado)}</td><td className="num pr-3 text-right">{num(cf.sped_n)}</td><td className="num pr-3 text-right">{br(c.aceito)}</td><td className="num pr-3 text-right">{mais(c.aceito - c.destacado)}</td></tr>
+              </tbody>
+            </table></TabelaRolavel>
+            {cf.proprias > 0 && <div className="mt-1 text-xs text-muted">Inclui {num(cf.proprias)} nota(s) de entrada emitida(s) pelo próprio cliente.</div>}
+            {ent && muda.length > 0 && <div className="mt-1 text-xs text-muted">Quantidade: {num(ent.sefaz.n)} na SEFAZ{muda.map((x) => `; ${x.vl < 0 ? 'menos' : 'mais'} ${x.notas} ${x.texto}`).join('')}. No SPED: {num(ent.sped.n)}.</div>}
+            <div className="mt-1 text-xs text-muted">A diferença do ICMS, por motivo:</div>
+          </td></tr>}
+          {linha('dest', `Destacado nas NF-e de entrada da SEFAZ${ent ? ` (${ent.sefaz.n.toLocaleString('pt-BR')} notas)` : ''}`, br(c.destacado))}
           {c.grupos.map((q) => <Fragment key={q.motivo}>
             {linha(q.motivo, `${q.icms < 0 ? 'Menos' : 'Mais'}: ${q.n} ${q.texto}`, mais(q.icms), { extra: <>{['faltando', 'diferenca', 'outras'].includes(q.motivo) ? <span className="chip mr-2 bg-amber-50 text-warn">{q.motivo === 'faltando' ? 'para decidir' : 'conferir'}</span> : <span className="chip mr-2 bg-green-50 text-ok">explicado</span>}{abrir(q.motivo)}</> })}
             {lista(q.motivo, q.notas)}
@@ -324,7 +340,7 @@ function IcmsDoMes({ q, efeitos = [], lote, escolhas, setEscolhas, aplicar, roda
             {linha('acn', 'Crédito das notas, no item', br(c.aceito - c.simples.icms))}
             {linha('asn', `Crédito do Simples (DCIP): ${c.simples.n} nota(s), em ajuste separado`, br(c.simples.icms), { extra: <button className="text-xs font-semibold text-navy underline" onClick={() => document.getElementById('dcip')?.scrollIntoView({ behavior: 'smooth' })}>ver a lista</button> })}
           </>}
-          {linha('ace', 'Crédito aceito no SPED', br(c.aceito), { forte: true })}
+          {linha('ace', `Crédito aceito no SPED${ent ? ` (${ent.sped.n.toLocaleString('pt-BR')} NF-e de entrada)` : ''}`, br(c.aceito), { forte: true })}
         </> : linha('sem', 'As planilhas de entrada deste mês não foram importadas.', '')}
         {Math.abs(e.outros_creditos) > 0.01 && linha('ocre', c ? 'Outros créditos (energia, frete, ajustes)' : 'Créditos no SPED', mais(e.outros_creditos))}
         {etapa(4, 'Guia')}

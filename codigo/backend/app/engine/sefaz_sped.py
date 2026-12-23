@@ -981,8 +981,9 @@ class Sefaz:
                        ("simples", "crédito do Simples que a planilha não mostra (ver a lista da DCIP)"),
                        ("diferenca", "crédito do SPED diferente do destacado"), ("outras", "outras diferenças"))
 
-    def _planilhas(self, notas: list[dict]) -> list[dict]:
-        """ICMS das saídas por arquivo importado (com XML avulso seriam linhas demais: aí vai só o total)."""
+    def _planilhas(self, notas: list[dict], sped: dict | None = None) -> list[dict]:
+        """ICMS das notas por arquivo importado (com XML avulso seriam linhas demais: aí vai só o total). Com `sped`
+        (chave -> ICMS no arquivo), também quantas dessas notas estão no SPED e com quanto."""
         q = defaultdict(list)
         for x in notas:
             q[x["arquivo_id"]].append(x)
@@ -991,7 +992,13 @@ class Sefaz:
         nome = {r["id"]: r["nome"] for r in self.con.execute(
             f"SELECT id, nome FROM arquivos_sped WHERE id IN ({','.join('?' * len(q))})", tuple(q))}
         return sorted((dict(nome=nome.get(k) or "", de=min(x["data"] for x in v), ate=max(x["data"] for x in v), n=len(v),
-                            icms=round(sum(x["icms"] for x in v), 2)) for k, v in q.items()), key=lambda z: (z["de"], z["ate"]))
+                            icms=round(sum(x["icms"] for x in v), 2), **(self._no_sped(v, sped) if sped is not None else {}))
+                       for k, v in q.items()), key=lambda z: (z["de"], z["ate"]))
+
+    @staticmethod
+    def _no_sped(notas: list[dict], sped: dict) -> dict:
+        v = [sped[x["chave"]] for x in notas if x["chave"] in sped]
+        return dict(sped_n=len(v), sped_icms=round(sum(v), 2))
 
     def _falta_por_motivo(self, d, x) -> dict:
         """Crédito destacado que não foi para o SPED numa compra lançada, por motivo."""
@@ -1031,7 +1038,7 @@ class Sefaz:
         esp = round(sum(t["icms"] for t in tipos), 2)
 
         deb = devol = aceito = 0.0
-        devolucoes, lancadas, grupos = [], set(), defaultdict(list)
+        devolucoes, lancadas, grupos, n_sped = [], {}, defaultdict(list), 0
         from .correcao_validacao import ref_nota
         doc = {g(r, 2): (g(r, 3), g(r, 5) or g(r, 6)) for r in L if r[0] == "0150"}
         for i, filhos in documentos(L):
@@ -1051,7 +1058,8 @@ class Sefaz:
                     devolucoes.append(nota)
                 continue
             aceito += v
-            lancadas.add(ch)
+            lancadas[ch] = v
+            n_sped += 1
             if x and x["periodo"] == self.per and not x["cancelada"] and x["oper"] == "0":
                 for m, f in self._falta_por_motivo(d, x).items():
                     if m == "diferenca" and f < 0 and self.simples and ch in self.simples.obs:
@@ -1072,7 +1080,12 @@ class Sefaz:
         ordem = lambda z: (z["data"] or "", z["numero"].zfill(9))  # noqa: E731 (data e, no mesmo dia, número)
         devolucoes.sort(key=ordem)
         destacado = round(sum(x["icms"] for x in entradas.values()), 2)
-        creditos = dict(destacado=destacado, aceito=aceito, grupos=[
+        da_sefaz = list(entradas.values())
+        nas = self._no_sped(da_sefaz, lancadas)
+        conf = dict(n=len(da_sefaz), proprias=sum(x["ind_emit"] == "0" for x in da_sefaz), sped_n=n_sped,
+                    planilhas=self._planilhas(da_sefaz, lancadas),
+                    outras=dict(n=n_sped - nas["sped_n"], icms=round(aceito - nas["sped_icms"], 2) + 0.0))
+        creditos = dict(destacado=destacado, aceito=aceito, conferencia=conf, grupos=[
             dict(motivo=m, texto=t, n=len(grupos[m]), icms=round(sum(z["icms"] for z in grupos[m]), 2),
                  notas=sorted(grupos[m], key=ordem)) for m, t in self.MOTIVOS_CREDITO if grupos.get(m)], simples=q.get("simples"))
         dif = round(deb - esp, 2) + 0.0

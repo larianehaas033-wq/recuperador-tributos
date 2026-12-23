@@ -1,13 +1,13 @@
 {
-  "versao": "2.1.26",
+  "versao": "2.1.27",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.26.zip",
-  "sha256": "d882c12896638e7f2a4bd30a104f37a021605a6f6fe42395ba86959cf68b3ced",
+  "pacote": "atualizacoes/sistema-2.1.27.zip",
+  "sha256": "a2ab51d771cd58f7613e08aca2aaa3e44bc7a00546651b4a37ff11684dccbfef",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.22.1",
   "notas": [
-    "Nota do fornecedor que desfaz ou troca uma compra vai como saída com a situação 08; a tela avisa que a advertência do PVA é esperada",
-    "Bem em comodato: ao lançar, dá para escolher x908 ou x949, sempre sem crédito",
-    "'Ver a lista' da DCIP desce até a lista, sem sair da tela"
+    "ICMS do mês: conferência das NF-e de entrada por planilha, com a quantidade e o ICMS na SEFAZ e no SPED",
+    "Entradas: a diferença aparece explicada por motivo, na tela e no Excel",
+    "O esperado pela SEFAZ agora diz que as NF-e e NFC-e são as de saída, emitidas pelo cliente"
   ]
 }

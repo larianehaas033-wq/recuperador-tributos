@@ -2070,11 +2070,17 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
         w.append(["Débitos das saídas no SPED", "", "", "", im["debitos"]])
         for x in im["devolucoes"]["notas"]:
             w.append(["Débito de devolução ao fornecedor", x["numero"], x["data"], x["nome"], x["icms"]])
-        w.append(["Créditos destacados nas entradas (SEFAZ)", "", "", "", cr["destacado"]])
+        cf = cr["conferencia"]
+        for t in cf["planilhas"]:
+            quando = f"{_br(t['de'])} a {_br(t['ate'])}"
+            w.append([f"Entradas, planilha de {quando}: SEFAZ ({t['n']} notas)", "", "", "", t["icms"]])
+            w.append([f"Entradas, planilha de {quando}: no SPED ({t['sped_n']} notas)", "", "", "", t["sped_icms"]])
+        w.append([f"Entradas no SPED de outro mês ou fora das planilhas ({cf['outras']['n']} notas)", "", "", "", cf["outras"]["icms"]])
+        w.append([f"Créditos destacados nas entradas (SEFAZ, {cf['n']} notas)", "", "", "", cr["destacado"]])
         for q in cr["grupos"]:
             for x in q["notas"]:
                 w.append([f"Crédito: {q['texto']}", x["numero"], x["data"], x["nome"], x["icms"]])
-        w.append(["Créditos aceitos no SPED", "", "", "", cr["aceito"]])
+        w.append([f"Créditos aceitos no SPED ({cf['sped_n']} notas de entrada)", "", "", "", cr["aceito"]])
         if (sn := cr.get("simples") or {}).get("n"):
             w.append(["   destes, crédito das notas (C190)", "", "", "", round(cr["aceito"] - sn["icms"], 2)])
             w.append([f"   destes, crédito do Simples (DCIP), em C197 {sn['codigo']}", "", "", "", sn["icms"]])

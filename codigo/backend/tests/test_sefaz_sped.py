@@ -376,6 +376,11 @@ def test_icms_do_mes_esperado_creditos_e_guia(base):
     assert [(x["motivo"], x["n"], x["icms"]) for x in c["grupos"]] == [("mes_seguinte", 1, -8.4), ("faltando", 1, -6.0)]
     assert round(c["destacado"] + sum(x["icms"] for x in c["grupos"]), 2) == c["aceito"] == 36.0
     assert round(m["debitos"] + m["devolucoes"]["icms"] - c["aceito"], 2) == m["guia"]["a_recolher"] == 61.0
+    f = c["conferencia"]                                                    # entradas por planilha: SEFAZ e SPED
+    assert (f["n"] - f["sped_n"] + f["outras"]["n"], f["outras"]["icms"]) == (2, 0.0)
+    assert sum(p["n"] for p in f["planilhas"]) == f["n"] and sum(p["sped_n"] for p in f["planilhas"]) + f["outras"]["n"] == f["sped_n"]
+    assert round(sum(p["icms"] for p in f["planilhas"]), 2) == c["destacado"]
+    assert round(sum(p["sped_icms"] for p in f["planilhas"]) + f["outras"]["icms"], 2) == c["aceito"]
     # saída que ficou fora do SPED: débito abaixo do esperado
     xml("falta", K_FALTA, EMP, CLI, "2026-11-20", [it(100, 17.0)])
     m = rodar({sf.PREFIXO + K_FALTA: dict(acao="nao_lancar")})[0]["icms_mes"]
