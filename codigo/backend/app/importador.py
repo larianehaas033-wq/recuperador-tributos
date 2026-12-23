@@ -287,7 +287,7 @@ def _gravar_participantes(con, notas: list[dict]) -> None:
 
 
 def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_extra: list | None = None,
-                  rotulo: str = "XMLs") -> dict:
+                  rotulo: str = "XMLs", planilha: Path | None = None) -> dict:
     """Importa XMLs (arquivos, pastas, zip). Cada nota vai para a empresa cujo CNPJ (raiz) é emitente
     ou destinatário. Notas repetidas (mesma chave) são ignoradas. notas_extra: notas já lidas de outra fonte
     com a mesma estrutura (planilha de itens do DF-e)."""
@@ -370,7 +370,7 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                 cur = con.execute(
                     "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, finalidade) VALUES"
                     " (?,?,?,?,?,?)",
-                    (empresa_id, "XML_NFE", rotulo if rotulo != "XMLs" else "Lote de XMLs", ";".join(str(p) for p in paths)[:500],
+                    (empresa_id, "XML_NFE", rotulo if rotulo != "XMLs" else "Lote de XMLs", ";".join(str(p) for p in ([planilha] if planilha else paths))[:500],
                      f"{h}-{empresa_id}", "original"),
                 )
                 arquivos[empresa_id] = cur.lastrowid
@@ -450,7 +450,7 @@ def importar(paths: list[Path], progress: Progress | None = None) -> list[dict]:
     for p in planilhas:
         if eh_planilha_dfe(p):
             try:
-                resultados.append(importar_xmls([], notas_extra=ler_planilha_dfe(p), rotulo=p.name))
+                resultados.append(importar_xmls([], notas_extra=ler_planilha_dfe(p), rotulo=p.name, planilha=p))
                 resultados[-1]["tipo_fonte"] = "Planilha de itens do DF-e"
             except Exception as e:  # noqa: BLE001
                 resultados.append({"arquivo": p.name, "status": "ERRO", "motivo": str(e)})
