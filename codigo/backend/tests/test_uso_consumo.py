@@ -220,12 +220,12 @@ def test_credito_proporcional_sem_a_nota_na_sefaz(tmp_path):
     from app.engine.correcao_validacao import Corretor
     c = Corretor([["0000", "020", "0", "01112026", "30112026", "X", "11222333000181", "", "SC"],
                   ["0200", "M", "MACARRAO PARAFUSO 1KG", "", "", "UN", "00", "19021900"]], None, None, {})
-    c.vendas_carga, c._ref, c._nd = {"M": (6.9, 7.0)}, "N1", "10"
+    c.vendas_reduzidas, c._ref, c._nd = {"M": 0.99}, "N1", "10"
     nf = ["C100", "0", "1", "PA", "55", "00", "1", "10", ""]
     item = ["C170", "1", "M", "", "1", "UN", "100", "0", "0", "500", "2102", "1", "100,00", "12,00", "12,00"]
     d = [list(nf), list(item)]
     for _ in range(2):
-        c.proporcional_itens = {}
+        c.proporcional_itens, c.proporcional_vistos = {}, set()
         c._credito_proporcional(d, "0", "1", "10")
         assert [d[1][n - 1] for n in (10, 13, 14, 15)] == ["590", "58,33", "12,00", "7,00"]
         assert list(c.proporcional_itens.values()) == [("10", 5.0)]
@@ -233,10 +233,10 @@ def test_credito_proporcional_sem_a_nota_na_sefaz(tmp_path):
     c._credito_proporcional(d, "0", "1", "10")
     assert d[1] == item
     # a compra que já veio a 7% também reduz, e a cópia reduzida não muda mais, mesmo sem o valor guardado
-    c.proporcional_acao, c.proporcional_mem, c.proporcional_itens = "", {}, {}
+    c.proporcional_acao, c.proporcional_mem, c.proporcional_vistos = "", {}, set()
     d = [list(nf), item[:9] + ["020", "1102", "1", "58,33", "12,00", "7,00"]]
     c._credito_proporcional(d, "0", "1", "10")
     assert [d[1][n - 1] for n in (10, 13, 14, 15)] == ["020", "34,03", "12,00", "4,08"]
-    antes, c.proporcional_mem, c.proporcional_itens = list(d[1]), {}, {}
+    antes, c.proporcional_mem, c.proporcional_vistos = list(d[1]), {}, set()
     c._credito_proporcional(d, "0", "1", "10")
     assert d[1] == antes

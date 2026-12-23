@@ -181,20 +181,37 @@ def vendas_com_debito(L_in, con=None, emp: int | None = None) -> dict:
     return saldo
 
 
-def carga_das_vendas(L, con=None, emp: int | None = None) -> dict:
-    """Produto -> (menor, maior) carga de ICMS, em %, das vendas do mês nas notas da SEFAZ (ICMS sobre o valor do item).
-    Item de poucos centavos não conta: o arredondamento distorce a carga."""
+def parte_reduzida(L, con=None, emp: int | None = None, teto: float = 7.2) -> dict:
+    """Produto -> parte das vendas do mês (0 a 1, pelo valor) que saiu com carga de ICMS de até 7%, pelas notas da SEFAZ. Venda
+    sem ICMS conta como não reduzida. O produto desmembrado (só sai em 5.926, ex.: meia carcaça) segue as vendas dos produtos
+    que entraram em 1.926 com a mesma posição do NCM."""
     if not L or L[0][0] != "0000" or con is None or emp is None:
         return {}
+    vendas, pecas, desm = defaultdict(lambda: [0.0, 0.0]), defaultdict(set), {}
     try:
-        out = {x["c"]: (x["a"], x["b"]) for x in con.execute(
-            "SELECT c, min(k) a, max(k) b FROM (SELECT i.cod_item c, 100.0*sum(coalesce(i.vl_icms,0))/sum(i.vl_item-coalesce(i.vl_desc,0)) k "
-            "FROM itens_nota i JOIN notas_fiscais n ON n.id=i.nota_id WHERE i.empresa_id=? AND i.origem='XML' AND n.ind_emit='0' "
-            "AND n.ind_oper='1' AND coalesce(n.cancelada,0)=0 AND i.periodo=? AND substr(i.cfop,2,1) IN ('1','4') AND "
-            "substr(i.cfop,2) NOT IN ('151','152') AND i.vl_item-coalesce(i.vl_desc,0)>=1 GROUP BY i.cod_item, i.cst_icms, i.aliq_icms) "
-            "GROUP BY c", (emp, mes_do_arquivo(L)))}
+        rs = con.execute(
+            "SELECT i.cod_item c, substr(i.ncm,1,4) ncm, i.cfop, i.cst_icms, i.aliq_icms, sum(i.vl_item-coalesce(i.vl_desc,0)) v, "
+            "sum(coalesce(i.vl_icms,0)) icms FROM itens_nota i JOIN notas_fiscais n ON n.id=i.nota_id WHERE i.empresa_id=? AND "
+            "i.origem='XML' AND n.ind_emit='0' AND coalesce(n.cancelada,0)=0 AND i.periodo=? GROUP BY 1, 2, 3, 4, 5",
+            (emp, mes_do_arquivo(L))).fetchall()
     except Exception:
         return {}
+    for x in rs:
+        cfop, v = x["cfop"] or "", x["v"] or 0.0
+        if cfop[1:] == "926":
+            if cfop[:1] == "5":
+                desm[x["c"]] = x["ncm"]
+            else:
+                pecas[x["ncm"]].add(x["c"])
+        elif cfop[:1] in ("5", "6") and cfop[1:2] in ("1", "4") and cfop[1:] not in ("151", "152") and v > 0:
+            vendas[x["c"]][0] += v
+            vendas[x["c"]][1] += v if 0 < 100 * x["icms"] / v <= teto else 0.0
+    for c, ncm in desm.items():
+        if c not in vendas:
+            q = [vendas[p] for p in pecas[ncm] - {c} if p in vendas]
+            if q:
+                vendas[c] = [sum(z[n] for z in q) for n in (0, 1)]
+    out = {c: r / t for c, (t, r) in vendas.items() if t}
     for novo, velho in _equivalentes(L).items():
         if novo not in out and velho in out:
             out[novo] = out[velho]

@@ -811,17 +811,14 @@ def test_credito_proporcional_da_compra_cheia_vendida_a_7(base):
     linhas = [x.replace("FEIJAO 1KG", "MACARRAO PARAFUSO 1KG").replace("|07133319|", "|19021900|") for x in montar()]
     xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(it(100, **P2), qtd=10)])
 
-    def venda(*itens):
-        xml("falta", K_FALTA, EMP, CLI, "2026-11-12", list(itens))
-
     def itens(B):
         return [(r[9][1:], r[12], r[14]) for r in nota(B, K_ENT) if r[0] == "C170"]
     v7 = dict(it(120, **P2), cst="020", bc=70, icms=8.4)
     inteiro, prop = ("00", "100,00", "12,00"), ("20", "58,33", "7,00")
-    venda(v7)
+    xml("falta", K_FALTA, EMP, CLI, "2026-11-12", [v7])
     q, B, r = rodar(linhas=linhas)
     assert itens(B) == [("00", "200,00", "24,00"), prop] and r["depois"]["erros"] == 0
-    assert r["proporcional_credito"]["icms"] == 5.0 and r["proporcional_credito"]["notas"] == ["10"]
+    assert r["proporcional_credito"]["icms"] == 5.0 and r["proporcional_credito"]["notas"] == ["500"]
     assert [(z["motivo"], z["icms"]) for z in q["icms_mes"]["creditos"]["grupos"]] == [("proporcional", -5.0)]
     copia = linhas_de(B)
     _, B2, r = rodar(linhas=copia)
@@ -830,9 +827,17 @@ def test_credito_proporcional_da_compra_cheia_vendida_a_7(base):
     for L in (linhas, copia):
         assert itens(rodar({"PRC#": {"acao": "manter"}}, linhas=L)[1])[1] == inteiro
     rodar({"PRC#": {"acao": "tirar"}}, linhas=linhas)
-    venda(v7, dict(it(120, **P2)))                                                   # vendido também sem redução: inteiro
-    assert itens(rodar(linhas=linhas)[1])[1] == inteiro
-    venda(v7)
+    xml("outra", chave(EMP, "55", 1, 102, 7), EMP, CLI, "2026-11-13", [it(120, **P2)])
+    assert itens(rodar(linhas=linhas)[1])[1] == inteiro                              # vendido também sem redução: inteiro
+
+
+def test_credito_proporcional_da_compra_que_ja_veio_a_7(base):
+    """Decisão da usuária (23/12/2026): reduz também o crédito que já veio com a base reduzida; a cópia não muda."""
+    xml, rodar = base
+    P2 = dict(cod="P2", desc="MACARRAO PARAFUSO 1KG", ncm="19021900")
+    linhas = [x.replace("FEIJAO 1KG", "MACARRAO PARAFUSO 1KG").replace("|07133319|", "|19021900|") for x in montar()]
     xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(it(100, **P2), qtd=10, cst="020", bc=58.33, icms=7.0)])
-    _, B, _ = rodar(linhas=linhas)                                                   # a compra que já veio a 7% também reduz
-    assert itens(B)[1] == ("20", "34,03", "4,08") and rodar(linhas=linhas_de(B))[1] == B
+    xml("falta", K_FALTA, EMP, CLI, "2026-11-12", [dict(it(120, **P2), cst="020", bc=70, icms=8.4)])
+    _, B, r = rodar(linhas=linhas)
+    assert [(x[9], x[12], x[14]) for x in nota(B, K_ENT) if x[0] == "C170"][1] == ("020", "34,03", "4,08")
+    assert r["depois"]["erros"] == 0 and rodar(linhas=linhas_de(B))[1] == B

@@ -439,8 +439,9 @@ class Corretor:
         self.isento_acao = ""                    # "manter" = deixar o crédito das compras de produto isento na venda
         self.proporcional_acao = ""
         self.proporcional_itens: dict = {}       # (nota, item) -> (número da nota, ICMS que deixou de ser crédito)
+        self.proporcional_vistos: set = set()    # itens já comparados com a nota da SEFAZ
         self.proporcional_mem: dict = {}         # "nota|item" -> CST, base, alíquota e ICMS da nota, e o ICMS que ficou
-        self.vendas_carga: dict = {}             # produto -> (menor, maior) carga de ICMS das vendas do mês
+        self.vendas_reduzidas: dict = {}         # produto -> parte das vendas do mês com carga de 7%
         self.isento_itens: dict = {}             # item -> (nota, ICMS) que ficou sem crédito
         self.isento_mem: dict = {}               # "nota|item" -> CST, base, alíquota e ICMS que saíram, para desfazer na cópia
         self.vendas_icms: dict = {}              # produto -> vendas com débito menos vendas sem débito
@@ -1262,25 +1263,26 @@ class Corretor:
         fim = data(g(self.L[0], 5))
         return bool((isento_consumidor(_base(), ncm, desc, fim.isoformat() if fim else None, g(self.L[0], 9)) or {}).get("certo"))
 
-    def compra_reduzida(self, r, i) -> float:
+    def compra_reduzida(self, r, i, anotar: bool = False) -> float:
         """Parte do ICMS destacado que vira crédito: 1 (inteiro) ou, na compra para revenda de produto da cesta básica de SC
-        que a empresa vendeu no mês só com a carga de 7%, 58,333% (Lei 10.297/96, art. 23; RICMS/SC-01, art. 30, e Anexo 2,
+        que a empresa vendeu no mês com a carga de 7% (ao menos 90% do valor vendido), 58,333% (Lei 10.297/96, art. 23; RICMS/SC-01, art. 30, e Anexo 2,
         art. 11-A). Vale também para a compra que já veio com a base reduzida (CST x20): decisão da usuária em 23/12/2026,
-        com consulta à SEF. Produto sem venda no mês, ou vendido também sem redução, fica inteiro."""
+        com consulta à SEF. Produto sem venda no mês, ou vendido sem redução, fica inteiro."""
         from .consulta_ncm import cesta_sc
         from .sugestao_icms import _base
-        uf = g(self.L[0], 9)
+        uf, k = g(self.L[0], 9), (self.nota_sem_part(), g(r, 2))
+        if anotar:                                         # na correção da nota; o quadro da tela só pergunta
+            self.proporcional_vistos.add(k)
         if g(r, 11)[1:] not in SUF_REVENDA or not re.fullmatch(r"\d[02]0", i["cst_icms"] or "") or not i["vl_icms"]:
             return 1.0
-        carga = self.vendas_carga.get(g(r, 3))
-        if not carga or carga[0] <= 0 or carga[1] > 7.2:
+        if self.vendas_reduzidas.get(g(r, 3), 0) < 0.9:
             return 1.0
         ncm, desc = self._ncm_0200().get(g(r, 3), ("", ""))
-        if not cesta_sc(_base(), ncm, desc, uf) or i["descricao"] and not cesta_sc(_base(), ncm, i["descricao"], uf):
+        if not cesta_sc(_base(), ncm, desc, uf) or i["descricao"] and not cesta_sc(_base(), i["ncm"] or ncm, i["descricao"], uf):
             return 1.0
-        k = (self.nota_sem_part(), g(r, 2))
         fator = 1 - float((_base().cesta_icms or {}).get("reducao_base", 41.667)) / 100
-        self.proporcional_itens[k] = (self._nd, round(i["vl_icms"] - round(i["vl_icms"] * fator, 2), 2))
+        if anotar:
+            self.proporcional_itens[k] = (self._nd, round(i["vl_icms"] - round(i["vl_icms"] * fator, 2), 2))
         return 1.0 if self.proporcional_acao == "manter" else fator
 
     def _credito_proporcional(self, d, oper, emit, nd):
@@ -1304,12 +1306,12 @@ class Corretor:
                         _s(r, n, v)
                     self.mudou("PROPORCIONAL_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes, f"ICMS {g(r, 15)} (desfeito na tela)", nd)
                 continue
-            if (self.nota_sem_part(), g(r, 2)) in self.proporcional_itens:
+            if (self.nota_sem_part(), g(r, 2)) in self.proporcional_vistos:
                 continue                                   # já veio certo da nota da SEFAZ
             merc = num(g(r, 7)) - num(g(r, 8))
             if g(r, 10)[1:] == "20" and not 6.5 < num(g(r, 15)) / (merc or 1) * 100 < 7.6:
                 continue                                   # já reduzido, ou carga que não é a da cesta
-            fator = self.compra_reduzida(r, dict(cst_icms=g(r, 10), vl_icms=num(g(r, 15)), descricao=""))
+            fator = self.compra_reduzida(r, dict(cst_icms=g(r, 10), vl_icms=num(g(r, 15)), descricao=""), True)
             if fator >= 1:
                 continue
             novo = [g(r, 10)[0] + ("20" if g(r, 10)[1:] == "20" else "90"), fv(num(g(r, 13)) * fator), g(r, 14), fv(num(g(r, 15)) * fator)]
@@ -2050,12 +2052,12 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     c.st_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, ST_CREDITO, "st_credito")
     c.isento_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, ISENTO_CREDITO, "isento_credito")
     c.proporcional_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, PROPORCIONAL_CREDITO, "proporcional_credito")
-    from .uso_consumo import carga_das_vendas, carregar, gravar
+    from .uso_consumo import carregar, gravar, parte_reduzida
     c.isento_mem = dict(carregar(g(L[0], 7) if L else "").get("isento_itens") or {})
     isento_mem0 = dict(c.isento_mem)
     c.proporcional_mem = dict(carregar(g(L[0], 7) if L else "").get("proporcional_itens") or {})
     proporcional_mem0 = dict(c.proporcional_mem)
-    c.vendas_carga = carga_das_vendas(L0, con, empresa_id)
+    c.vendas_reduzidas = parte_reduzida(L0, con, empresa_id)
     c.vendas_icms = vendas_com_debito(L0, con, empresa_id)
     if sefaz:
         sefaz.compra_isenta = c.compra_isenta

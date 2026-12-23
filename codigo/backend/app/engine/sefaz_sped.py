@@ -185,7 +185,7 @@ class _Lancador(aj.Corretor):
 class Sefaz:
     def __init__(self, L, con, emp: int, escolhas: dict):
         self.compra_isenta = lambda r: False      # trocado pela regra do Corretor (ver correcao_validacao.compra_isenta)
-        self.compra_reduzida = lambda r, i: 1.0   # idem (ver correcao_validacao.compra_reduzida)
+        self.compra_reduzida = lambda r, i, anotar=False: 1.0   # idem (ver correcao_validacao.compra_reduzida)
         self.con, self.emp = con, emp
         self.cnpj, self.per = g(L[0], 7), periodo(L)
         self.fim = f"{self.per}-{calendar.monthrange(int(self.per[:4]), int(self.per[5:]))[1]:02d}"
@@ -849,7 +849,7 @@ class Sefaz:
                 al = round(icms / bc * 100, 2) if bc else 0.0
             if comodato and num(g(r, 15)) > TOL:
                 bc = al = icms = 0.0                                        # bem emprestado não dá crédito
-            fator = 1.0 if sn or comodato else self.compra_reduzida(r, i)   # venda com base reduzida: crédito proporcional
+            fator = 1.0 if sn or comodato else self.compra_reduzida(r, i, True)   # venda com base reduzida: crédito proporcional
             bc, icms = (round(v * fator, 2) if fator < 1 else v for v in (bc, icms))
             sobe = icms - num(g(r, 15)) > TOL
             if abs(num(g(r, 15)) - icms) <= TOL or sobe and (
