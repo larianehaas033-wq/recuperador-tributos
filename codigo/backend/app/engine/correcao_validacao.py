@@ -1418,6 +1418,24 @@ class Corretor:
             self.mudou("ISENTO_CREDITO", r, f"item {g(r, 2)} ({g(r, 3)})", antes,
                        f"CST {g(r, 10)} sem crédito (a venda a consumidor final é isenta)", nd)
 
+    @staticmethod
+    def _juntar_c190(d):
+        """Depois de trocar o CFOP no próprio C190, junta as linhas que ficaram com a mesma combinação
+        CST/CFOP/alíquota (o PVA recusa C190 repetido), somando os valores."""
+        vistos = {}
+        for r in list(d):
+            if r[0] != "C190":
+                continue
+            k = (g(r, 2), g(r, 3), f"{num(g(r, 4)):.2f}")
+            if k not in vistos:
+                vistos[k] = r
+                continue
+            alvo = vistos[k]
+            for n in range(5, 12):
+                if g(r, n) or g(alvo, n):
+                    _s(alvo, n, fv(num(g(alvo, n)) + num(g(r, n))))
+            d.remove(r)
+
     def _cfop_uf(self, d, oper, nd):
         """CFOP trocado de UF: 5.xxx/1.xxx com participante de outra UF, ou 6.xxx/2.xxx com participante da mesma UF.
         O 1º dígito segue o local do participante (Tabela de CFOP): troca 5<->6 na saída e 1<->2 na entrada.
@@ -1432,7 +1450,10 @@ class Corretor:
             return
         mesma, tem_ie = info[0] == uf_emp, info[1]
         propria = g(c, 3) == "0"
-        if self._escolhido("CFOP_UF", "manter_cfop"):
+        # nota para o próprio CNPJ (perda, transferência entre setores): o CFOP segue a UF sempre; manter o 6.xxx
+        # deixa a nota fora da apuração no Domínio (decisão da usuária, 23/12/2026)
+        mesmo_cnpj = bool(g(self.L[0], 7)) and self.part_cnpj.get(g(c, 4)) == g(self.L[0], 7)
+        if not mesmo_cnpj and self._escolhido("CFOP_UF", "manter_cfop"):
             self.tela_ok.add(("CFOP_UF", nd))
             if not any(x["codigo"] == "CFOP_UF" and x["nota"] == nd for x in self.conferidos):
                 self.conferidos.append(dict(codigo="CFOP_UF", registro="C170", campo="CFOP", nota=nd, ref=self._ref,
@@ -1441,10 +1462,13 @@ class Corretor:
                                                    "advertência, não impede a entrega."))
             return
         trocas, conferir, aliq = {}, set(), set()
+        # nota sem itens (NF-e própria só com C190, ou a cópia já corrigida): o CFOP é o do resumo
+        tem_itens = any(r[0] == "C170" for r in d)
+        reg, n_cf, n_al, n_icms, n_cst = (("C170", 11, 14, 15, 10) if tem_itens else ("C190", 3, 4, 7, 2))
         for r in d:
-            if r[0] != "C170":
+            if r[0] != reg:
                 continue
-            cf = g(r, 11)
+            cf = g(r, n_cf)
             if not re.fullmatch(r"[1256]\d{3}", cf or "") or (cf[0] in "15") == mesma:
                 continue
             if (oper == "0") != (cf[0] in "12"):
@@ -1456,15 +1480,18 @@ class Corretor:
             if cf[0] == "5" and not tem_ie:
                 conferir.add(f"{cf} (participante de outra UF sem IE)")
                 continue
-            self.mudou("CFOP_UF", r, f"CFOP (item {g(r, 2)})", cf, novo, nd)
-            _s(r, 11, novo)
+            self.mudou("CFOP_UF", r, f"CFOP (item {g(r, 2)})" if tem_itens else f"CFOP (resumo CST {g(r, 2)})",
+                       cf, novo, nd)
+            _s(r, n_cf, novo)
             trocas[cf] = novo
-            al, icms, cst2 = round(num(g(r, 14)), 2), num(g(r, 15)), g(r, 10)[-2:]
+            al, icms, cst2 = round(num(g(r, n_al)), 2), num(g(r, n_icms)), g(r, n_cst)[-2:]
             if oper == "1" and icms > 0 and cst2 in CST_TRIBUTADO:
                 if novo[0] == "5" and al in ALIQ_INTERESTADUAL:
                     aliq.add((cf, novo, al, "menor"))
                 elif novo[0] == "6" and al not in ALIQ_INTERESTADUAL:
                     aliq.add((cf, novo, al, "maior"))
+        if trocas and not tem_itens:
+            self._juntar_c190(d)
         if trocas and propria:
             self._pendente(dict(
                 codigo="CFOP_UF_CCE", registro="C170", campo="CFOP", nota=nd,

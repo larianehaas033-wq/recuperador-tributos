@@ -459,6 +459,16 @@ class Validador:
                     self.uso["0150"].add(g(r, 4))
                 elif reg == "C195":
                     self.uso["0460"].add(g(r, 2))
+            if not g170 and sit not in CANC:                # nota sem itens: o CFOP x UF é conferido no resumo
+                p = (self.part.get(g(c, 4)) or {}).get("r")
+                if p and g(p, 8)[:2] and self.uf in COD_UF:
+                    mesma = g(p, 8)[:2] == COD_UF[self.uf]
+                    for j in filhos:
+                        r = self.L[j]
+                        cf = g(r, 3) if r[0] == "C190" else ""
+                        if len(cf) == 4 and cf[0] in "1256" and (cf[0] in "15") != mesma:
+                            self.add(ADV, "CFOP_UF", j + 1, "C190", "CFOP estadual com participante de outra UF (ou o "
+                                     "contrário).", "CFOP", cf, nd)
             if g(c, 3) == "0" and g(c, 5) == "55" and sit not in CANC and not nfe_propria_com_itens(
                     [self.L[j] for j in filhos]):
                 for j in filhos:

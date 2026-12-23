@@ -1,15 +1,12 @@
 {
-  "versao": "2.1.32",
+  "versao": "2.1.33",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.32.zip",
-  "sha256": "a3200e00d08bf3a5ab0568371951a24d159b6a3fffbc46b378ec0bdfe65188a3",
+  "pacote": "atualizacoes/sistema-2.1.33.zip",
+  "sha256": "4a0ce6847f403b2c0039a2794ce550563d1502c0538608b2d4fe9a09adc02ff9",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.23.1",
   "notas": [
-    "O arquivo corrigido dá o mesmo resultado em qualquer computador: o crédito da cesta básica não é reduzido pela segunda vez.",
-    "Ao abrir uma nota no Validar SPED, os itens aparecem como ficaram no SPED corrigido. O que veio no arquivo fica embaixo, riscado. Só mexa se o programa tiver errado.",
-    "NCM de cada item nas tabelas de itens.",
-    "O programa acerta sozinho o CST das compras com ST sem crédito (x60) e não sugere mais trocar o que já está certo.",
-    "Produto que volta de uso e consumo para revenda recupera o crédito destacado na nota."
+    "Nota para o próprio CNPJ com CFOP 6.xxx dentro de SC vira 5.xxx sempre, mesmo que a cópia corrigida já não tenha os itens. O ICMS da nota não muda. Antes, a nota podia ficar fora da apuração no Domínio.",
+    "O Validar SPED também confere o CFOP x UF nas notas só com resumo (C190)."
   ]
 }

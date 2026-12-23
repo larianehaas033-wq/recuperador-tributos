@@ -96,13 +96,42 @@ def test_cfop_cce_resolvido_e_aliquota_so_informacao(tmp_path):
     assert any(x[0] == "C190" and x[2] == "5949" for x in B)                  # a troca no SPED continua
 
 
+def _cfop_6949_outro_de_sc():
+    outro = "|0150|SC2|OUTRA EMPRESA DE SC LTDA|1058|11222333000181||255000002|4219200||RUA D|4||CENTRO|"
+    return _com_saida_itens("6949", 12, 60, part="SC2", extra_0150=outro)
+
+
 def test_manter_o_cfop_desfaz_a_troca(tmp_path):
-    r, _ = rodar(tmp_path, _cfop_6949())
+    r, _ = rodar(tmp_path, _cfop_6949_outro_de_sc())
     ref = pend(r, "CFOP_UF_CCE")["ref"]
-    r, B = rodar(tmp_path, _cfop_6949(), {ref: {"acao": "manter_cfop"}})
+    r, B = rodar(tmp_path, _cfop_6949_outro_de_sc(), {ref: {"acao": "manter_cfop"}})
     assert any(x[0] == "C190" and x[2] == "6949" for x in B)
     assert not any(p["codigo"].startswith("CFOP_UF") for p in r["pendentes"])
     assert r["depois"]["erros"] == 0                                         # fica só a advertência do CFOP
+
+
+def test_nota_para_o_proprio_cnpj_sempre_vira_5949(tmp_path):
+    # perda/uso pelo próprio CNPJ em 6.949: "manter o CFOP" não vale (o Domínio deixa a nota fora da apuração)
+    r, _ = rodar(tmp_path, _cfop_6949())
+    ref = pend(r, "CFOP_UF_CCE")["ref"]
+    r, B = rodar(tmp_path, _cfop_6949(), {ref: {"acao": "manter_cfop"}})
+    assert any(x[0] == "C190" and x[2] == "5949" for x in B)
+    assert not any(x[0] == "C190" and x[2] == "6949" for x in B)
+    assert next(x for x in B if x[0] == "E110")[1] == "60,00"                 # o ICMS da nota não muda
+
+
+def test_nota_propria_so_com_c190_tambem_troca_o_cfop(tmp_path):
+    # cópia já corrigida (NF-e própria sem C170) que voltou com 6.949: a troca é feita no próprio C190
+    _, B = rodar(tmp_path, _cfop_6949())
+    copia = [ln.replace("|5949|", "|6949|") for ln in campos_txt(B)]
+    assert not any(ln.startswith("|C170|") for ln in copia if "|6949|" in ln)
+    r, B2 = rodar(tmp_path, copia)
+    assert any(x[0] == "C190" and x[2] == "5949" for x in B2)
+    assert not any(x[0] == "C190" and x[2] == "6949" for x in B2)
+    assert any(m["codigo"] == "CFOP_UF" for m in r["mudancas"])
+    assert next(x for x in B2 if x[0] == "E110")[1] == "60,00"
+    assert r["antes"]["advertencias"] >= 1 and not any(
+        o["codigo"] == "CFOP_UF" for o in r["depois"]["ocorrencias"])
 
 
 def test_conferir_escolhas():
