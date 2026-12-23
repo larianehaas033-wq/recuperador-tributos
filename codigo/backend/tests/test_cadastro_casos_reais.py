@@ -1,4 +1,4 @@
-"""Casos reais do cadastro da Farmácia Salto Grande (24/11/2026), conferidos na lei."""
+"""Casos reais do cadastro de uma farmácia (24/11/2026), conferidos na lei."""
 import os
 import sys
 import tempfile

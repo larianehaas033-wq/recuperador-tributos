@@ -1,5 +1,5 @@
 """SC: perfumes e cosméticos (3303, 3304, 3305, 3307) pagam 25% (Lei 10.297/96, Anexo I, Seção I, item 04).
-Protetor solar e solução para lentes pagam 17%. Casos reais da Farmácia Salto Grande (out/2026)."""
+Protetor solar e solução para lentes pagam 17%. Casos reais de uma farmácia (out/2026)."""
 import os
 import sys
 import tempfile

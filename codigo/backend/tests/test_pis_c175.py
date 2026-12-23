@@ -1,5 +1,5 @@
 """NFC-e com PIS/COFINS zerado no XML, mas tributado no resumo C175 da EFD-Contribuições (caso real da Farmácia
-Salto Grande, out/2026: a farmácia exclui o ICMS da base no próprio C175)."""
+out/2026: a farmácia exclui o ICMS da base no próprio C175)."""
 import os
 import sys
 import tempfile
