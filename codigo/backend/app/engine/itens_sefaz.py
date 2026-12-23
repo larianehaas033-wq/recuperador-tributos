@@ -176,14 +176,14 @@ class ItensSefaz:
                 for j in filhos:
                     if L[j][0] == "C170" and g(L[j], 2) in m["notas"][ch]["itens"]:
                         c170[ch, g(L[j], 2)] = (L[j], [L[k] for k in filhos if L[k][0] == "C197"])
-        igual = lambda k: g(c170[k][0], 4) and g(c170[k][0], 4) == (  # noqa: E731
-            m["notas"][k[0]]["itens"][k[1]].get("compl") or ["", ""])[1]
+        igual = lambda k: g(c170[k][0], 4) and g(c170[k][0], 4).strip() == (  # noqa: E731
+            m["notas"][k[0]]["itens"][k[1]].get("compl") or ["", ""])[1].strip()
         if not any(igual(k) for k in c170):
             return                              # é um arquivo novo do sistema do cliente, não a nossa cópia
         for (ch, n), (r, ajustes) in c170.items():
             for campo, par in m["notas"][ch]["itens"][n].items():
                 antes, depois = par if campo in CAMPOS_ITEM else ("", None)
-                if depois is not None and g(r, CAMPOS_ITEM[campo]) == depois:
+                if depois is not None and g(r, CAMPOS_ITEM[campo]).strip() == depois.strip():
                     self._por(r, CAMPOS_ITEM[campo], antes)
                     if campo == "cod":
                         for a in ajustes:
@@ -339,7 +339,7 @@ class ItensSefaz:
                 achados = {c for c in q if serve(c)}
                 if len(achados) == 1:
                     return achados.pop()
-        base = re.sub(r"[|\s]+", " ", f"{(x['cnpj_part'] or '')[:8]}-{i['cod_item'] or i['num_item']}").strip()[:60]
+        base = re.sub(r"[|\s]+", " ", f"{(x['cnpj_part'] or '')[:8]}-{i['cod_item'] or i['num_item']}").strip()[:60].strip()
         for cod in (base, f"{base[:51]}-{i['ncm']}", f"{base[:44]}-{i['ncm']}-{un}"):
             p = self.novos.get(cod) or self.cad.get(cod)
             if p is None:
@@ -357,7 +357,7 @@ class ItensSefaz:
         if gtin:
             self.por_ean[gtin.lstrip("0")].add(cod)
         ncm = i["ncm"] if re.fullmatch(r"\d{8}", i["ncm"] or "") else ""
-        self.novos[cod] = ["0200", cod, self._texto(i["descricao"])[:200] or cod, gtin, "", un, "00", ncm, "", ncm[:2], "", "",
+        self.novos[cod] = ["0200", cod, self._texto(i["descricao"])[:200].strip() or cod, gtin, "", un, "00", ncm, "", ncm[:2], "", "",
                            cest if cest and cest_existe(cest, ref) else ""]
 
     @staticmethod
@@ -369,8 +369,8 @@ class ItensSefaz:
         antes = {k: g(r, n) for k, n in CAMPOS_ITEM.items()}
         velho, un, p = antes["cod"], _un(i["unidade"]) or antes["un"], self.cad.get(antes["cod"])
         texto = self._texto(i["descricao"])
-        if texto and not antes["compl"].startswith(texto[:255]):      # o complemento que já veio (infAdProd) fica depois
-            self._por(r, 4, f"{texto} - {antes['compl']}"[:255] if antes["compl"].strip() else texto[:255])
+        if texto and not antes["compl"].startswith(texto[:255].strip()):      # o complemento que já veio (infAdProd) fica depois
+            self._por(r, 4, (f"{texto} - {antes['compl']}" if antes["compl"].strip() else texto)[:255].strip())
         q, v = i["qtd"] or 0.0, i["vl_item"] or 0.0
         q0 = num(antes["qtd"])
         if not ok:

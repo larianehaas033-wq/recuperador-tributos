@@ -322,6 +322,10 @@ class Validador:
                     nivel[reg] = lv
             elif reg[1:] == "001" or reg == "0000":
                 nivel, ultimo = {reg: 1}, {}
+            for n, v in enumerate(r, 1):
+                if v != v.strip():
+                    self.add(ERRO, "CAMPO_ESPACO", i, reg, "Campo não pode conter espaços em branco no início nem no final.",
+                             f"campo {n:02d}", v[-60:])
             for n in NUMERICOS.get(reg, ()):
                 v = g(r, n)
                 if v and not re.fullmatch(r"\d+(,\d+)?", v):
@@ -723,7 +727,8 @@ def _para_latin1(t: str) -> str:
 def gravar_sped(path: Path, linhas: list[str], nl: str = "\r\n") -> None:
     """Grava a EFD como o PVA exige: texto ISO-8859-1 (Latin-1), sem BOM, começando pelo |0000|. Um arquivo em
     UTF-8 faz o PVA dizer que "o registro obrigatório 0000 não foi encontrado no formato esperado"."""
-    texto = _para_latin1(nl.join(linhas) + nl)
+    # o PVA recusa campo com espaço no início ou no fim (um texto cortado no limite pode terminar em espaço)
+    texto = nl.join(re.sub(r"\s*\|\s*", "|", _para_latin1(ln)) for ln in linhas) + nl
     raw = texto.encode("latin-1", errors="replace")
     if not raw.startswith(b"|0000|"):
         raise ValueError("O arquivo corrigido não começa pelo registro 0000: não foi gravado.")

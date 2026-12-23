@@ -509,6 +509,10 @@ class Corretor:
     def _formatos(self):
         for r in self.L:
             reg = r[0]
+            for n, v in enumerate(r):
+                if v != v.strip():
+                    r[n] = v.strip()
+                    self.mudou("CAMPO_ESPACO", r, f"campo {n + 1:02d}", v[-60:], "sem espaço no início e no fim")
             esp = CAMPOS.get(reg)
             if esp and len(r) > esp and not any(r[esp:]):
                 self.mudou("CAMPOS_QTD", r, "campos", len(r), esp)
@@ -626,7 +630,7 @@ class Corretor:
         cod = cnpj
         if any(g(x, 2) == cod for x in self.novos_0150):
             return cod
-        novo = ["0150", cod, (p.get("nome") or cnpj)[:100], "1058", cnpj if len(cnpj) == 14 else "",
+        novo = ["0150", cod, (p.get("nome") or cnpj)[:100].strip(), "1058", cnpj if len(cnpj) == 14 else "",
                 cnpj if len(cnpj) == 11 else "", p.get("ie") or "", p.get("cod_mun") or "", "", p.get("endereco") or "",
                 p.get("numero") or "", p.get("complemento") or "", p.get("bairro") or ""]
         self.novos_0150.append(novo)
@@ -1697,7 +1701,7 @@ class Corretor:
                     info[g(r, 3)] = (g(r, 4) or x.get("descricao") or g(r, 3), g(r, 6) or "UN", x.get("ncm") or "")
             for cod in sorted(falta):
                 desc, unid, ncm = info.get(cod, (cod, "UN", ""))
-                novo = ["0200", cod, desc[:255], "", "", unid, "00", ncm, "", "", "", "", ""]
+                novo = ["0200", cod, desc[:255].strip(), "", "", unid, "00", ncm, "", "", "", "", ""]
                 self.L.insert(self._pos_cad("0200"), novo)
                 self.mudou("0200_FALTA", novo, "COD_ITEM", "não cadastrado", f"{cod} criado ({desc[:40]})")
         for nat in sorted(uso["0400"] - tem["0400"] - {""}):
@@ -1706,7 +1710,7 @@ class Corretor:
             self.mudou("0400_FALTA", novo, "COD_NAT", "não cadastrada", nat)
         for cod in sorted(uso["0450"] - tem["0450"] - {""}):
             txt = next((g(r, 3) for r in self.L if r[0] == "C110" and g(r, 2) == cod and g(r, 3)), "") or f"Informação {cod}"
-            novo = ["0450", cod, txt[:255]]
+            novo = ["0450", cod, txt[:255].strip()]
             self.L.insert(self._pos_cad("0450"), novo)
             self.mudou("0450_FALTA", novo, "COD_INF", "não cadastrada", cod)
         for cod in sorted(uso["0460"] - tem["0460"] - {""}):

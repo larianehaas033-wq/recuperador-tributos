@@ -1,15 +1,12 @@
 {
-  "versao": "2.1.29",
+  "versao": "2.1.30",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.29.zip",
-  "sha256": "6281794c242d0df307d650d27552b7b42b337e314e99090f1efebe9575195ee3",
+  "pacote": "atualizacoes/sistema-2.1.30.zip",
+  "sha256": "bae664a4689422223957ec4019e4bbc4cd8d11a0e619aa78d252902f657edb2a",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.22.1",
   "notas": [
-    "Itens das compras iguais aos da SEFAZ: produto, NCM, unidade, quantidade e valor da nota, com desfazer",
-    "Compra do mês anterior que não está no SPED entregue entra sozinha neste mês, com a data de entrada para ajustar",
-    "Lista de produtos para o cliente corrigir no sistema dele, no Excel",
-    "Troca de bem em comodato não é mais confundida com venda desfeita",
-    "A cópia dos arquivos traz também a planilha escolhida no próprio computador; importe de novo a planilha de itens das NF-e do mês"
+    "Corrige o erro do PVA de espaço no fim da descrição do item, em qualquer campo do arquivo",
+    "Itens das compras iguais aos da SEFAZ e compra do mês anterior que entra sozinha (da 2.1.29)"
   ]
 }

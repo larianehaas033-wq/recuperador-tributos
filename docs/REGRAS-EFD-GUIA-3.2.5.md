@@ -153,3 +153,7 @@ fora dos valores válidos.
   mês, entra sozinha neste, na data do dia 1º (a SEFAZ não informa a entrada; a tela permite mudar) e com desfazer.
 - Ficam fora: cancelada, venda desfeita pelo fornecedor, retorno de comodato e o que a pessoa mandou deixar fora.
 - Sem o SPED assinado do mês anterior, nada é lançado: a tela avisa. Precisa também da planilha de itens (ou XML) daquele mês.
+
+## Espaço no início ou no fim do campo (2.1.30)
+- O PVA dá ERRO: "Campo não pode conter espaços em branco no início nem no final". Aparece quando um texto é cortado no limite.
+- O programa aponta (CAMPO_ESPACO), corrige em qualquer campo e garante de novo na hora de gravar o TXT.

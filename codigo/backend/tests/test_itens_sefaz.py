@@ -182,3 +182,22 @@ def test_sped_de_outubro_sem_assinatura_nao_lanca(base):
     _outubro(assinado=0)
     q, B, _ = rodar()
     assert nota(B, K_OUT) is None and not q["anterior"]["assinado"]
+
+
+def test_texto_cortado_no_limite_nao_termina_em_espaco(base, tmp_path):
+    """O PVA recusa campo com espaço no início ou no fim, também quando ele vem de um texto cortado."""
+    from app.engine.validador_sped import gravar_sped, validar_linhas
+    xml, rodar = base
+    nome = "ARROZ 5KG " + "X" * 244 + " FIM"
+    _outra(xml, [dict(it(200, desc=nome), qtd=2), dict(it(100, cod="77", desc="FARINHA " + "Y" * 191 + " TIPO 1", ncm="11010010"), qtd=10)])
+    _, B, r = rodar()
+    assert all(v == v.strip() for x in B for v in x) and r["depois"]["erros"] == 0
+    assert len(nota(B, K_ENT)[1][3]) == 254
+    # cópia que já saiu com o espaço: o programa aponta e corrige
+    ruim = [x.replace("X|", "X |") if x.startswith("|C170|1|") else x for x in linhas_de(B)]
+    assert ruim != linhas_de(B)
+    L = [x.strip("\r\n")[1:-1].split("|") for x in ruim]
+    assert any(o["codigo"] == "CAMPO_ESPACO" for o in validar_linhas(L)["ocorrencias"])
+    assert rodar(linhas=ruim)[1] == B
+    gravar_sped(tmp_path / "g.txt", ["|0000| a b |c |", "|9999|2|"])
+    assert (tmp_path / "g.txt").read_bytes() == b"|0000|a b|c|\r\n|9999|2|\r\n"
