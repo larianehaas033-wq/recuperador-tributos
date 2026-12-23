@@ -23,7 +23,7 @@ import shutil
 import threading
 import zipfile
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config, db
@@ -200,7 +200,10 @@ def _copiar(origem: Path, destino: tuple[str, str, str] | None, grupo: str, reg:
             nome: str | None = None) -> None:
     dir_ = _pasta_do(destino, quando) / grupo
     nome = nome or origem.name
-    nome = _limpo(Path(nome).stem, 90) + Path(nome).suffix
+    # "X_validado_validado (1)_validado.txt" vira "X_validado.txt"; nome comprido perde o meio, nunca o final
+    stem = re.sub(r"(?:_validado(?:\s*\(\d+\))?)+(?=_valida(?:do|cao)$)", "", Path(nome).stem) if grupo == GERADOS else Path(nome).stem
+    stem = _limpo(stem, 250)
+    nome = (stem if len(stem) <= 90 else f"{stem[:60].rstrip(' .')}...{stem[-27:]}") + Path(nome).suffix
     alvo, h, base = dir_ / nome, _sha(origem), pasta()
     em = f"{quando:%Y-%m-%dT%H:%M:%S}"
 
@@ -247,9 +250,14 @@ def _arquivos(paths: list[Path]) -> list[Path]:
 
 
 def _lote(recebidos: list[Path], gerados: list[Path], reg: dict, quando: datetime | None = None,
-          destino: tuple[str, str, str] | None = None) -> None:
+          destino: tuple[str, str, str] | None = None, so_identificados: bool = False) -> None:
     agora = quando or datetime.now()
     destinos = {p: _destino(p) for p in _arquivos(recebidos)}
+    # pasta escolhida no computador (ex.: Downloads) pode ter arquivo que não é do programa: só entra o reconhecido
+    uploads = config.DATA_DIR / "uploads"
+    pastas = [p for p in recebidos if p.is_dir() and not p.is_relative_to(uploads)]
+    destinos = {p: d for p, d in destinos.items()
+                if d or not (so_identificados or any(p.is_relative_to(x) for x in pastas))}
     conhecidos = Counter(d for d in destinos.values() if d)
     # arquivo sem CNPJ nem chave (ex.: planilha de outro modelo): vai com os que subiram junto
     do_lote = destino or (conhecidos.most_common(1)[0][0] if conhecidos else None)
@@ -355,8 +363,11 @@ def iniciar() -> None:
         pasta().mkdir(parents=True, exist_ok=True)
         with _trava:
             feito = _ler_registro().get("inicial")
+            do_banco = _ler_registro().get("inicial_banco")
         if not feito:
             _trazer_anteriores()
+        if not do_banco:
+            _trazer_escolhidos()
     except Exception as e:  # noqa: BLE001
         print("Cópia dos arquivos: não foi possível iniciar:", e)
 
@@ -386,3 +397,62 @@ def _trazer_anteriores() -> None:
         _limpar(reg)
         reg["inicial"] = f"{datetime.now():%Y-%m-%dT%H:%M:%S}"
         _gravar_registro(reg)
+
+
+def _pastas_usuais() -> list[Path]:
+    casa = Path.home()
+    return [p for b in (casa, casa / "OneDrive") for n in ("Downloads", "Desktop", "Área de Trabalho", "Documents", "Documentos")
+            if (p := b / n).is_dir()]
+
+
+def _trazer_escolhidos() -> None:
+    """O que foi importado escolhendo o arquivo no próprio computador: o programa lê no lugar, sem passar por "uploads",
+    e guarda só o endereço. Traz o que ainda estiver lá. A planilha, até a 2.1.28, ficava só com o nome: é procurada, com
+    o nome exato, nas pastas das outras importações e nas pastas usuais. Nada é procurado dentro de subpastas."""
+    desde = datetime.now() - timedelta(days=DIAS_RETROATIVOS)
+    with db.tx() as con:
+        lotes = db.rows(con, "SELECT nome, caminho, importado_em FROM arquivos_sped ORDER BY importado_em, id")
+    origens: dict[Path, None] = {}
+    for a in lotes:
+        for c in (a["caminho"] or "").split(";"):
+            if c and (p := Path(c)).is_absolute():
+                origens[p if p.is_dir() else p.parent] = None
+    pastas = [*origens, *_pastas_usuais()]
+    for a in lotes:
+        quando = datetime.fromisoformat(a["importado_em"]).replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+        if quando < desde:
+            continue
+        caminho = a["caminho"] or ""
+        achados = [p for c in caminho.split(";") if c and (p := Path(c)).is_absolute() and p.exists()]
+        if len(caminho) >= 500 and achados:            # lista de XMLs cortada no banco: os vizinhos já importados
+            for d in dict.fromkeys(p.parent for p in achados if p.is_file()):
+                achados += [p for p in d.glob("*.xml") if p not in achados and _ja_importado(p)]
+        if not achados and Path(a["nome"] or "").suffix.lower() in (".xlsx", ".xlsm"):
+            achados = [p for d in pastas if (p := d / a["nome"]).is_file()][:1]
+        if not achados:
+            continue
+        with _trava:
+            reg = _ler_registro()
+            try:
+                # a cópia que o programa guarda da EFD leva o início do hash no nome
+                nomes = {p: a["nome"] for p in achados if p.parent == config.DATA_DIR / "sped" and a["nome"]}
+                for p, nome in nomes.items():
+                    _copiar(p, _destino(p), RECEBIDOS, reg, quando, nome=nome)
+                _lote([p for p in achados if p not in nomes], [], reg, quando, so_identificados=True)
+            except Exception as e:  # noqa: BLE001 — um arquivo ruim não impede os outros
+                reg["erro"] = f"{datetime.now():%d/%m/%Y %H:%M}: {e}"
+            _gravar_registro(reg)
+    with _trava:
+        reg = _ler_registro()
+        _limpar(reg)
+        reg["inicial_banco"] = f"{datetime.now():%Y-%m-%dT%H:%M:%S}"
+        _gravar_registro(reg)
+
+
+def _ja_importado(p: Path) -> bool:
+    try:
+        ch = _chave_do_xml(p.read_bytes())
+    except OSError:
+        return False
+    with db.tx() as con:
+        return bool(ch and con.execute("SELECT 1 FROM notas_fiscais WHERE chave=? AND origem='XML'", (ch,)).fetchone())

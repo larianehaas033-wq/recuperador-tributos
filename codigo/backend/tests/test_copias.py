@@ -29,13 +29,12 @@ def base(tmp_path, monkeypatch):
     monkeypatch.setattr(copias, "REGISTRO", tmp_path / "copias.json")
     monkeypatch.setattr(copias, "LIVRE_MINIMO", 0)
     monkeypatch.setattr(config, "SETTINGS_PATH", tmp_path / "cfg.json")
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "teste.db")      # banco só deste teste
+    db.init()
     updater.salvar_configuracoes({"copias_ligadas": True})
     with db.tx() as con:
-        con.execute("DELETE FROM empresas WHERE raiz_cnpj=?", (CNPJ[:8],))
         con.execute("INSERT INTO empresas (cnpj, raiz_cnpj, nome) VALUES (?,?,'MERCADO TESTE: LTDA')", (CNPJ, CNPJ[:8]))
     yield tmp_path / "copias"
-    with db.tx() as con:
-        con.execute("DELETE FROM empresas WHERE raiz_cnpj=?", (CNPJ[:8],))
 
 
 def arq(tmp_path, nome, texto, sub="ent"):
@@ -161,3 +160,59 @@ def test_botao_do_assistente(base):
     for ruim in ("javascript:alert(1)", "https://claude.ai.outro.com/", "http://claude.ai/"):
         with pytest.raises(HTTPException):
             main.set_config({"assistente_endereco": ruim})
+
+
+def test_nome_gerado_repetido_fica_curto_e_guarda_o_final(base, tmp_path):
+    copias.guardar([], [sped(tmp_path, "S - ETA_validado_validado (1)_validado_validado.txt"),
+                        arq(tmp_path, "S - ETA_validado_validado (1)_validado_validacao.xlsx", "x"),
+                        arq(tmp_path, "N" * 120 + "_fim.xlsx", "y")])
+    nomes = [Path(a).name for a in lista(base)]
+    assert "S - ETA_validado.txt" in nomes and "S - ETA_validacao.xlsx" in nomes
+    assert any(n.endswith("_fim.xlsx") and len(n) <= 95 for n in nomes)
+
+
+def test_traz_o_que_foi_escolhido_no_computador(base, tmp_path, monkeypatch):
+    """No próprio computador o programa importa pelo endereço, sem passar por uploads: XML e planilha também vêm."""
+    import openpyxl
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "dados")
+    monkeypatch.setattr(copias.Path, "home", lambda: tmp_path / "casa")
+    baixados = tmp_path / "casa" / "Downloads"
+    baixados.mkdir(parents=True)
+    wb = openpyxl.Workbook()
+    wb.active.append([chave(5)])
+    wb.save(baixados / "itens.xlsx")
+    (baixados / "particular.txt").write_text("não é do programa")
+    xmls = [xml(tmp_path, 1), xml(tmp_path, 2)]
+    with db.tx() as con:
+        e = con.execute("SELECT id FROM empresas WHERE cnpj=?", (CNPJ,)).fetchone()["id"]
+        for nome, cam, h, quando in (("Lote de XMLs", ";".join(map(str, xmls)), "t1", "now"), ("itens.xlsx", "", "t2", "now"),
+                                     ("Lote de XMLs", str(xml(tmp_path, 3)), "t3", "-90 days")):
+            con.execute("INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, importado_em) "
+                        "VALUES (?, 'XML_NFE', ?, ?, ?, datetime('now', ?))", (e, nome, cam, h, "+0 days" if quando == "now" else quando))
+    copias.iniciar()
+    assert lista(base) == [f"{DIR}/Recebidos/itens.xlsx", f"{DIR}/Recebidos/nota1.xml", f"{DIR}/Recebidos/nota2.xml"]
+    assert not copias.estado()["erro"]
+
+
+def test_pasta_escolhida_so_leva_o_reconhecido(base, tmp_path):
+    p = xml(tmp_path, 1)
+    arq(tmp_path, "particular.txt", "nada")
+    copias.guardar([p.parent])
+    assert lista(base) == [f"{DIR}/Recebidos/nota1.xml"]
+
+
+def test_planilha_importada_guarda_o_endereco(base, tmp_path):
+    from app.importador import importar
+    from tests.test_dfe_excel import _planilha
+    p = _planilha(tmp_path / "itens do dfe.xlsx")
+    importar([p])
+    with db.tx() as con:
+        assert con.execute("SELECT caminho FROM arquivos_sped WHERE nome=?", (p.name,)).fetchone()["caminho"] == str(p)
+
+
+def test_copia_da_efd_sai_com_o_nome_original(base, tmp_path, monkeypatch):
+    from app.importador import importar
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "dados")
+    importar([sped(tmp_path, "nov.txt")])
+    copias.iniciar()
+    assert lista(base) == [f"{DIR}/Recebidos/nov.txt"]
