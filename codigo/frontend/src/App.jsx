@@ -121,7 +121,8 @@ function Principal({ sessao }) {
   useEffect(() => {
     carregarStatus()
     const t = setInterval(carregarStatus, 60000)
-    return () => clearInterval(t)
+    window.addEventListener('assistente-mudou', carregarStatus)
+    return () => { clearInterval(t); window.removeEventListener('assistente-mudou', carregarStatus) }
   }, [carregarStatus])
 
   const ir = (view, id) => { window.location.hash = id ? `/${view}/${id}` : `/${view}` }
@@ -190,6 +191,12 @@ function Principal({ sessao }) {
               {k === 'base' && pendentes > 0 && <span className="ml-auto rounded bg-gold px-1.5 text-[10px] font-bold text-navy">{pendentes}</span>}
             </button>
           ))}
+          {status?.assistente?.endereco && (
+            <a href={status.assistente.endereco} target="_blank" rel="noopener noreferrer"
+              className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm text-white/70 hover:bg-white/5 hover:text-white">
+              <Icon name="conversa" />Falar com o {status.assistente.nome}
+            </a>
+          )}
         </nav>
         {versao?.nova && admin && (
           <div className="mx-3 rounded-md border border-gold/60 bg-gold/10 p-3 text-xs">

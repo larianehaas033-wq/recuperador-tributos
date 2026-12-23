@@ -211,9 +211,11 @@ def servidor_rede(porta: int) -> None:
     """Modo servidor: escuta na rede do escritório, sem janela, até o Windows desligar."""
     import uvicorn
     os.environ["RECUPERADOR_SERVIDOR"] = "1"
+    from app import copias
     from app.main import app
     LOCK.write_text(json.dumps({"porta": porta, "pid": os.getpid(), "rede": True}))
     threading.Thread(target=_auto_atualizar, kwargs={"porta": porta, "servidor": True}, daemon=True).start()
+    threading.Thread(target=copias.iniciar, daemon=True).start()
     try:
         uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=porta, log_level="warning", log_config=None)).run()
     finally:
@@ -344,6 +346,7 @@ def main() -> None:
 
     import uvicorn
 
+    from app import copias
     from app.main import app
 
     porta = reinicio if reinicio and _porta_disponivel(reinicio) else _porta_livre()
@@ -360,6 +363,7 @@ def main() -> None:
     auto_atualizar = _auto_atualizar
     threading.Thread(target=auto_atualizar, daemon=True).start()
     threading.Thread(target=aplicar_icone_atalho, daemon=True).start()
+    threading.Thread(target=copias.iniciar, daemon=True).start()
 
     # reinício na mesma porta com a janela ainda aberta: ela mesma recarrega, não abre outra
     if reinicio and porta == reinicio and _janela_aberta():

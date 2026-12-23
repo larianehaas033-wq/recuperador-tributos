@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth, config, db, rede, updater
+from . import auth, config, copias, db, rede, updater
 from .engine import catalogo, consulta_lote, consulta_ncm, precificacao
 from .engine.runner import executar_analise, gerar_cadastro, recalcular
 from .importador import importar
@@ -33,10 +33,11 @@ PUBLICAS = {"/api/auth/estado", "/api/auth/login", "/api/auth/logout", "/api/red
 # só o administrador
 ADMIN = [("POST", "/api/configuracoes"), ("POST", "/api/agendar-atualizacao"), ("POST", "/api/atualizar-programa"),
          ("POST", "/api/reiniciar"), ("POST", "/api/fontes/revisada"), ("DELETE", "/api/empresas/"),
-         ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("DELETE", "/api/ncm/correcoes/"), ("DELETE", "/api/precificacao/clientes/"), ("*", "/api/usuarios"), ("*", "/api/rede/")]
+         ("DELETE", "/api/arquivos/"), ("DELETE", "/api/ncm/catalogo/"), ("DELETE", "/api/ncm/correcoes/"), ("DELETE", "/api/precificacao/clientes/"), ("*", "/api/usuarios"), ("*", "/api/rede/"),
+         ("*", "/api/copias")]
 # mexem em pastas ou programas do computador onde o Recuperador roda: só nele mesmo
 SO_LOCAL = ["/api/selecionar", "/api/importar", "/api/ncm/lote/caminhos", "/api/abrir-pasta", "/api/rede/ativar",
-            "/api/rede/desativar"]
+            "/api/rede/desativar", "/api/copias/abrir"]
 
 
 def _local(request: Request) -> bool:
@@ -253,6 +254,7 @@ def status(request: Request):
         "fontes_pendentes": pend,
         "empresas": n_emp,
         "pasta_dados": str(config.DATA_DIR),
+        "assistente": updater.assistente(),
         "remoto": not getattr(request.state, "local", True),
         "usuario": getattr(request.state, "usuario", None),
     }
@@ -339,7 +341,10 @@ def get_config():
 
 @app.post("/api/configuracoes")
 def set_config(body: dict):
-    return updater.salvar_configuracoes(body)
+    try:
+        return updater.salvar_configuracoes(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/agendar-atualizacao")
@@ -356,6 +361,33 @@ def agendar():
     if r.returncode != 0:
         raise HTTPException(500, r.stderr or r.stdout)
     return {"ok": True, "mensagem": "Atualização diária agendada para 07:30."}
+
+
+# ------------------------------------------------------------------------- pasta de cópias
+@app.get("/api/copias")
+def copias_estado():
+    return copias.estado()
+
+
+class Copias(BaseModel):
+    ligada: bool
+
+
+@app.post("/api/copias")
+def copias_ligar(body: Copias):
+    updater.salvar_configuracoes({"copias_ligadas": body.ligada})
+    if body.ligada:
+        threading.Thread(target=copias.iniciar, daemon=True).start()
+    return copias.estado()
+
+
+@app.post("/api/copias/abrir")
+def copias_abrir():
+    p = copias.pasta()
+    p.mkdir(parents=True, exist_ok=True)
+    if sys.platform.startswith("win"):
+        os.startfile(str(p))  # noqa: S606
+    return {"pasta": str(p)}
 
 
 # ------------------------------------------------------------------------- importação
@@ -391,13 +423,19 @@ def selecionar(tipo: str = "arquivos"):
     return {"caminhos": resultado}
 
 
+def _importar_e_guardar(paths: list[Path], progress):
+    r = importar(paths, progress)
+    copias.guardar(paths)          # depois de importar: o cliente das notas já está no banco
+    return r
+
+
 @app.post("/api/importar")
 def importar_caminhos(body: Caminhos):
     paths = [Path(p) for p in body.caminhos if p]
     faltando = [str(p) for p in paths if not p.exists()]
     if faltando:
         raise HTTPException(400, f"Não encontrado: {', '.join(faltando)}")
-    return {"job": _job(lambda progress: importar(paths, progress))}
+    return {"job": _job(lambda progress: _importar_e_guardar(paths, progress))}
 
 
 @app.post("/api/upload")
@@ -409,7 +447,7 @@ async def upload(files: list[UploadFile]):
         with (destino / nome).open("wb") as out:
             while chunk := await f.read(1024 * 1024):
                 out.write(chunk)
-    return {"job": _job(lambda progress: importar([destino], progress))}
+    return {"job": _job(lambda progress: _importar_e_guardar([destino], progress))}
 
 
 # ------------------------------------------------------------------------- malha fiscal
@@ -455,7 +493,9 @@ class PeriodoCruz(BaseModel):
 @app.post("/api/empresas/{empresa_id}/cruzamento/abrir")
 def abrir_cruzamento(empresa_id: int, body: PeriodoCruz, request: Request):
     from .reports.relatorios import gerar_excel_cruzamento
-    return _abrir(gerar_excel_cruzamento(empresa_id, body.periodo or None), request)
+    x = gerar_excel_cruzamento(empresa_id, body.periodo or None)
+    copias.guardar_da_empresa(empresa_id, body.periodo, [x])
+    return _abrir(x, request)
 
 
 @app.get("/api/cruzamento/opcoes")
@@ -489,6 +529,7 @@ def corrigir_sped(empresa_id: int, body: Correcao):
     vx = cv.gerar_excel(val, r["sped"].name, pasta)
     rel = gerar_excel_correcao(empresa_id, body.periodo, r)
     validacao = cv.resumo_api(val, vx)
+    copias.guardar(gerados=[r["sped"], vx, rel])
     return {"validacao": validacao,
             "sped": {"nome": r["sped"].name, "caminho": str(r["sped"])}, "relatorio": {"nome": rel.name, "caminho": str(rel)},
             "notas_alteradas": r["notas_alteradas"], "alteracoes": len(r["mudancas"]),
@@ -990,6 +1031,7 @@ async def comparar_notas(a: list[UploadFile], b: list[UploadFile], cnpj: str = "
         progress("Comparando", 0.9)
         r = comparar.comparar(notas["a"], notas["b"], cnpj, de or None, ate or None)
         x = comparar.gerar_excel(r, nomes["a"], nomes["b"], config.DATA_DIR / "relatorios")
+        copias.guardar(lados["a"] + lados["b"], [x])
         return {**r, "nome_a": nomes["a"], "nome_b": nomes["b"], "excel": {"nome": x.name, "caminho": str(x)}}
     return {"job": _job(rodar)}
 
@@ -1113,6 +1155,7 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
     progress("Arquivo corrigido gravado; gerando o relatório em Excel", 0.9)
     x = cv.gerar_excel(r, f"{base_nome}.txt", pasta)
     out = cv.resumo_api(r, x, saida if corrigir else None)
+    copias.guardar([entrada], [saida, x] if corrigir else [x])
     out["lote"] = destino.name
     out["escolhas"] = {k: e for k, e in escolhas.items() if not (k.startswith("E116#") and e.get("lembrado"))
                        and not k.startswith("UCF#")}          # o fornecedor marcado já ficou na memória dele

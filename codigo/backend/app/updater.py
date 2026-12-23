@@ -44,10 +44,26 @@ def configuracoes() -> dict:
     return {"url_regras": config.URL_REGRAS, "atualizacao_automatica": True}
 
 
+def endereco_assistente(url: str | None) -> str:
+    """Endereço da conversa aberta pelo botão do menu. Só claude.ai: o link aparece para todos os usuários."""
+    url = (url or "").strip()
+    if url and not re.fullmatch(r"https://claude\.ai/[^\s\"'<>]*", url):
+        raise ValueError("O endereço da conversa precisa começar com https://claude.ai/")
+    return url
+
+
+def assistente() -> dict:
+    cfg = configuracoes()
+    return {"nome": (cfg.get("assistente_nome") or "").strip()[:30] or "Tek.IA", "endereco": cfg.get("assistente_endereco") or ""}
+
+
 def salvar_configuracoes(dados: dict) -> dict:
     atual = configuracoes()
+    if "assistente_endereco" in dados:
+        dados = {**dados, "assistente_endereco": endereco_assistente(dados["assistente_endereco"])}
     atual.update({k: v for k, v in dados.items() if k in ("url_regras", "atualizacao_automatica", "programa_automatico",
-                                                          "catalogo_automatico")})
+                                                          "catalogo_automatico", "copias_ligadas", "assistente_nome",
+                                                          "assistente_endereco")})
     config.SETTINGS_PATH.write_text(json.dumps(atual, ensure_ascii=False, indent=2), encoding="utf-8")
     return atual
 
