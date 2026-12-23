@@ -28,6 +28,13 @@ fora dos valores válidos.
 - 04 (denegado), 05 (inutilizado): descontinuados desde 01/2023. Não são escriturados (a nota sai do arquivo).
 - O programa nunca troca sozinho uma chave inválida para 05: a escolha é feita na tela.
 
+### Nota de terceiro em saída (IND_OPER 1, IND_EMIT 1)
+- Guia 3.2.4, C100 campo 03 e Exceção 7: vai com COD_SIT 08, e o PVA continua mostrando a advertência "Documento fiscal
+  emitido por terceiros deverá ter indicador de operação = Zero". Ela não impede a validação (Domínio, solução 11046).
+- O programa grava 08 na nota de entrada do fornecedor que desfaz ou troca uma compra (decisão de 23/12/2026).
+- Trocar só o IND_OPER para 0, mantendo o ICMS, está errado: o débito vira crédito e a guia cai o dobro do valor.
+- Em SC, quem devolve, sendo contribuinte, emite a própria nota (RICMS/SC, Anexo 6, art. 76). Orientar o cliente.
+
 ## Filhos do C100 por modelo
 - **Exceção 2, NF-e própria (mod 55, IND_EMIT 0)**: só C100 + C190 (+ C101, C105, C110-C116, C120, C185, C191, C195,
   C197). C170 só quando a nota tem C176, C177, C180 ou C181. Sem isso o C170 sai e o C190 fica valendo

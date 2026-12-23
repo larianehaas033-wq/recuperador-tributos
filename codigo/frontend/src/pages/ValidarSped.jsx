@@ -883,7 +883,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   ].filter((k) => k[3].length)
   const nResolvidas = [
     ['acertadas', 'Igualadas à nota autorizada ou tiradas por estarem em dobro', '', q.acertadas],
-    ['invertidas_ok', 'Notas do fornecedor que desfazem uma compra', '', q.invertidas.filter((x) => !depende(x))],
+    ['invertidas_ok', 'Notas do fornecedor que desfazem uma compra', 'As que vão como saída levam a situação 08. O PVA mostra a advertência "Documento fiscal emitido por terceiros", que é esperada e não impede a transmissão.', q.invertidas.filter((x) => !depende(x))],
     ['lancadas', 'Lançadas neste SPED', '', q.lancadas],
     ['fora', 'Ficam fora do SPED', '', q.fora],
     ['mes_seguinte', `Prováveis notas de ${q.proximo}`, 'Não precisa procurar agora: o programa confere sozinho quando o SPED desse mês for importado ou validado.', q.mes_seguinte],

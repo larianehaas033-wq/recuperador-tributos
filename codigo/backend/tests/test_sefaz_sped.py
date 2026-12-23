@@ -183,6 +183,11 @@ def test_nota_de_entrada_do_fornecedor_nao_e_venda(base, com_ref):
     q, B, r = rodar()                                                       # a compra está no SPED: saída com débito, sozinho
     assert q["pendentes"] == 0 and q["resolvidas"] == 1 and "nota 500" in q["invertidas" if q["invertidas"] else "lancadas"][0]["motivo"]
     assert nota(B, K_DEV)[0][1:3] == ["1", "1"] and nota(B, K_DEV)[1][10] == "5202" and e110(B)[0] == "121,00"
+    assert nota(B, K_DEV)[0][5] == "08" and nota(B, K_SAI)[0][5] == "00"      # terceiro em saída: situação 08
+    q2, C, r2 = rodar(linhas=linhas_de(B))                                             # a cópia corrigida não muda de novo
+    assert nota(C, K_DEV) == nota(B, K_DEV) and e110(C) == e110(B) and r2["depois"]["erros"] == 0
+    velha = [["C100", *x[1:5], "00", *x[6:]] if x[0] == "C100" and K_DEV in x else x for x in B]
+    assert nota(rodar(linhas=linhas_de(velha))[1], K_DEV)[0][5] == "08"                # cópia de versão anterior
     assert r["depois"]["erros"] == 0 and all(t["bate"] for t in q["totais"])
     _, B, _ = rodar({ref: dict(acao="tirar"), sf.PREFIXO + K_ENT: dict(acao="tirar")})   # recusada: nenhuma das duas
     assert nota(B, K_ENT) is None and nota(B, K_DEV) is None and e110(B)[:2] == ("85,00", "0,00")
@@ -199,6 +204,7 @@ def test_nota_de_entrada_do_fornecedor_lancada_como_entrada(base):
     assert q["pendentes"] == 1 and "foi lançada com crédito?" in q["invertidas"][0]["motivo"]
     q, B, r = rodar({sf.PREFIXO + K_DEV: dict(acao="virar_saida")}, linhas=montar(extra=extra))
     assert e110(B)[:2] == ("97,00", "36,00") and nota(B, K_DEV)[1][10] == "5949" and r["depois"]["erros"] == 0
+    assert nota(B, K_DEV)[0][5] == "08"
     assert all(t["bate"] for t in q["totais"])
 
 

@@ -965,6 +965,12 @@ class Corretor:
         sit, mod, emit, oper = g(c, 6), g(c, 5), g(c, 3), g(c, 2)
         if sit in CANC:
             return self._nota_cancelada(d, sit, mod, emit, oper, nd)
+        if oper == "1" and emit == "1" and mod == "55" and sit == "00":
+            # Guia Prático, C100, campo 03 e Exceção 7: documento de terceiro em saída leva a situação 08. O PVA segue
+            # mostrando a advertência, que não impede a transmissão.
+            self.mudou("C100_TERCEIRO_SAIDA", c, "COD_SIT", sit, "08 (nota emitida por terceiro lançada como saída)", nd)
+            _s(c, 6, "08")
+            sit = "08"
         ch = g(c, 9)
         if mod in ("55", "65") and not chave_ok(ch):
             nova = self._chave_do_xml(c)
