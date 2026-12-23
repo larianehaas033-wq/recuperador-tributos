@@ -200,7 +200,10 @@ def _copiar(origem: Path, destino: tuple[str, str, str] | None, grupo: str, reg:
             nome: str | None = None) -> None:
     dir_ = _pasta_do(destino, quando) / grupo
     nome = nome or origem.name
-    nome = _limpo(Path(nome).stem, 90) + Path(nome).suffix
+    # "X_validado_validado (1)_validado.txt" vira "X_validado.txt"; nome comprido perde o meio, nunca o final
+    stem = re.sub(r"(?:_validado(?:\s*\(\d+\))?)+(?=_valida(?:do|cao)$)", "", Path(nome).stem) if grupo == GERADOS else Path(nome).stem
+    stem = _limpo(stem, 250)
+    nome = (stem if len(stem) <= 90 else f"{stem[:60].rstrip(' .')}...{stem[-27:]}") + Path(nome).suffix
     alvo, h, base = dir_ / nome, _sha(origem), pasta()
     em = f"{quando:%Y-%m-%dT%H:%M:%S}"
 

@@ -161,3 +161,12 @@ def test_botao_do_assistente(base):
     for ruim in ("javascript:alert(1)", "https://claude.ai.outro.com/", "http://claude.ai/"):
         with pytest.raises(HTTPException):
             main.set_config({"assistente_endereco": ruim})
+
+
+def test_nome_gerado_repetido_fica_curto_e_guarda_o_final(base, tmp_path):
+    copias.guardar([], [sped(tmp_path, "S - ETA_validado_validado (1)_validado_validado.txt"),
+                        arq(tmp_path, "S - ETA_validado_validado (1)_validado_validacao.xlsx", "x"),
+                        arq(tmp_path, "N" * 120 + "_fim.xlsx", "y")])
+    nomes = [Path(a).name for a in lista(base)]
+    assert "S - ETA_validado.txt" in nomes and "S - ETA_validacao.xlsx" in nomes
+    assert any(n.endswith("_fim.xlsx") and len(n) <= 95 for n in nomes)
