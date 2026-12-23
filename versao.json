@@ -1,15 +1,15 @@
 {
-  "versao": "2.1.31",
+  "versao": "2.1.32",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.31.zip",
-  "sha256": "11de3c37471c0f6e75f60b6e229d2f56047ff9a616ce13d04c2cd03bcbda3153",
+  "pacote": "atualizacoes/sistema-2.1.32.zip",
+  "sha256": "a3200e00d08bf3a5ab0568371951a24d159b6a3fffbc46b378ec0bdfe65188a3",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.23.1",
   "notas": [
-    "O produto do cliente (código, descrição e unidade) fica como está no SPED. O programa só compara com a nota da SEFAZ e mostra as diferenças; o que a 2.1.29 e a 2.1.30 trocaram volta sozinho.",
-    "Na lista de itens das compras, dá para marcar várias notas e alterar de uma vez.",
-    "Farinha, feijão e arroz isentos na venda a consumidor final: a compra fica sem crédito de ICMS (RICMS/SC, art. 35, II), com desfazer.",
-    "Produto da cesta básica vendido a 7%: o crédito da compra fica proporcional, 58,333% do destacado (RICMS/SC, art. 30), com desfazer.",
-    "Exceções de SC corrigidas nas sugestões: cebola, milho verde, carne temperada, massa de pastel e lasanha, macarrão, pães, banha, refrigerantes com nome abreviado, achocolatado e outros."
+    "O arquivo corrigido dá o mesmo resultado em qualquer computador: o crédito da cesta básica não é reduzido pela segunda vez.",
+    "Ao abrir uma nota no Validar SPED, os itens aparecem como ficaram no SPED corrigido. O que veio no arquivo fica embaixo, riscado. Só mexa se o programa tiver errado.",
+    "NCM de cada item nas tabelas de itens.",
+    "O programa acerta sozinho o CST das compras com ST sem crédito (x60) e não sugere mais trocar o que já está certo.",
+    "Produto que volta de uso e consumo para revenda recupera o crédito destacado na nota."
   ]
 }

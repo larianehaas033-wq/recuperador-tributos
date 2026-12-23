@@ -35,3 +35,6 @@ Isso também muda os motores de recuperação (alíquota esperada): cerveja pass
 - Venda isenta a consumidor final: sem crédito (RICMS/SC, art. 35, II).
 - Produto da cesta vendido a 7% (ao menos 90% do valor do mês): fica 58,333% do destacado (Lei 10.297/96, art. 23; RICMS/SC, art. 30), também na compra que já veio a 7%. Esta última parte é decisão da usuária de 23/12/2026, com consulta à SEF. Produto desmembrado (5.926) segue as vendas das peças de mesmo NCM (4 dígitos).
 - Compra fora das planilhas da SEFAZ do mês: a redução é pelo item do SPED (CST x20, ou x90 se veio com base cheia).
+- Cópia corrigida em outro computador (2.1.32): compra com CST x20 e carga de 4,08% (7% x 58,333%) só existe depois da redução. Com um item assim no arquivo, o x20 a 7% sem memória não é reduzido de novo. O x90 com base parcial também não.
+- Compra em 1.403 de produto da lista de ST, sem ICMS: CST x60, e não x90 (2.1.32). CST 51, 61 e x90 com base proporcional ficam como estão.
+- Item que volta de uso e consumo para revenda leva o crédito destacado na nota (2.1.32).

@@ -861,3 +861,47 @@ def test_itens_mostram_como_ficou_com_o_original_ao_lado():
     for cst, novo, bc in (("061", "060", 0), ("151", "100", 100), ("590", "500", 58.33)):
         x = dict(cst=cst, cfop="1102", aliq=12.0 if bc else 0, bc=bc, icms=bc * .12, vl_item=100, vl_desc=0)
         assert icms_da_nota_vale(x, dict(cst=novo, cfop="1102", aliq=x["aliq"], bc=bc, icms=x["icms"]), de_terceiro=True)["ok"]
+
+
+def test_copia_corrigida_em_outro_computador_nao_reduz_de_novo(base, tmp_path):
+    """Sem a memória da máquina e sem a planilha: o próprio arquivo mostra que o crédito já foi reduzido."""
+    import re
+
+    from app.engine.uso_consumo import carregar, gravar as guardar_memoria
+    xml, rodar = base
+    (tmp_path / "xml" / "ent.xml").unlink()
+    P2 = dict(cod="P2", desc="MACARRAO PARAFUSO 1KG", ncm="19021900")
+    linhas = [x.replace("FEIJAO 1KG", "MACARRAO PARAFUSO 1KG").replace("|07133319|", "|19021900|") for x in montar()]
+    xml("falta", K_FALTA, EMP, CLI, "2026-11-12", [dict(it(120, **P2), cst="020", bc=70, icms=8.4)])
+
+    def item(L, bc, icms, cst):                                # P2 na compra, com o crédito dado; a nota não está na planilha
+        out = []
+        for x in L:
+            c = x.split("|")
+            if len(c) > 15 and c[1] == "C170" and c[3] == "P2" and c[11][0] == "1":
+                c[10], c[13], c[14], c[15] = cst, bc, "12,00", icms
+            out.append("|".join(c))
+        return out
+
+    def credito(L):
+        guardar_memoria(EMP, dict(carregar(EMP), proporcional_itens={}))
+        return [(r[9], r[14]) for r in nota(rodar(linhas=L)[1], K_ENT) if r[0] == "C170"][1]
+    merc = next(float(x.split("|")[7].replace(",", ".")) for x in linhas if re.match(r"\|C170\|\d+\|P2\|", x))
+    v = lambda n: f"{n:.2f}".replace(".", ",")  # noqa: E731
+    f = 7 / 12
+    assert credito(item(linhas, v(merc * f), v(merc * .07), "020")) == ("020", v(round(merc * f, 2) * .58333 * .12))
+    assert credito(item(linhas, v(merc * f), v(merc * .07), "090")) == ("090", v(merc * .07))      # reduzido da base cheia
+    assert credito(item(linhas, v(merc * f * f), v(merc * .07 * f), "020")) == ("020", v(merc * .07 * f))
+
+
+def test_decisao_da_tela_gravada_no_arquivo_vale_em_outro_computador(base):
+    """Item que era uso e consumo e voltou para revenda sem crédito: outra instalação, sem a decisão guardada, não muda."""
+    _, rodar = base
+    L = []
+    for x in montar():
+        c = x.split("|")
+        if len(c) > 15 and c[1] == "C170" and c[3] == "P2" and c[11][0] == "1":
+            c[10], c[11], c[12], c[13], c[14], c[15] = "090", "1102", "1556", "0", "0", "0"
+        L.append("|".join(c))
+    B = rodar(linhas=L)[1]
+    assert [(r[9], r[14]) for r in nota(B, K_ENT) if r[0] == "C170"][1] == ("090", "0")

@@ -467,6 +467,7 @@ class Corretor:
         self.st_itens, self.st_troca = {}, {}    # item -> (nota, ICMS): sem crédito, e 1.403 -> 1.102
         self.isento_acao = ""                    # "manter" = deixar o crédito das compras de produto isento na venda
         self.proporcional_acao = ""
+        self.ja_reduzido = self.voltou_revenda = False
         self.proporcional_itens: dict = {}       # (nota, item) -> (número da nota, ICMS que deixou de ser crédito)
         self.proporcional_vistos: set = set()    # itens já comparados com a nota da SEFAZ
         self.proporcional_mem: dict = {}         # "nota|item" -> CST, base, alíquota e ICMS da nota, e o ICMS que ficou
@@ -1095,6 +1096,8 @@ class Corretor:
         self._escolhas_red(d, oper, emit, nd)
         self._itens(d, oper, nd)
         self._uso_consumo(d, oper, emit, nd)
+        if self.voltou_revenda and self.sefaz:             # voltou para revenda: o crédito é o destacado na nota
+            self.sefaz.credito_da_revenda(self, d, nd)
         self._credito_st(d, oper, emit, nd)
         self._credito_isento(d, oper, emit, nd)
         self._credito_proporcional(d, oper, emit, nd)
@@ -1202,6 +1205,7 @@ class Corretor:
           base, alíquota e ICMS. Os valores da nota ficam guardados na escolha ("antes"), para poder desfazer também
           na cópia já corrigida;
         - revenda: o item que está em uso e consumo volta para o CFOP de compra, com os valores guardados."""
+        self.voltou_revenda = False
         if oper != "0" or emit != "1" or not self.uso:
             return
         from .uso_consumo import COM_ST, REVENDA, USO
@@ -1232,6 +1236,7 @@ class Corretor:
                     if novos[0][1:] in USO:
                         st = novos[0][1:] == "407" or novos[1][-2:] in ("10", "30", "60", "70")
                         novos[0] = novos[0][0] + ("403" if st else "102")
+                    self.voltou_revenda = True
                 else:
                     continue
                 for campo, v in zip((11, 10, 13, 14, 15), novos):
@@ -1315,6 +1320,19 @@ class Corretor:
             self.proporcional_itens[k] = (self._nd, round(i["vl_icms"] - round(i["vl_icms"] * fator, 2), 2))
         return 1.0 if self.proporcional_acao == "manter" else fator
 
+    def _ja_reduzido(self) -> bool:
+        """O arquivo já passou pela redução do crédito, nesta ou em outra instalação? Compra com CST x20 e carga de 4,08% (7% x
+        58,333%) só existe depois dela: nenhum fornecedor destaca assim. Vale o próprio arquivo, não a memória da máquina."""
+        compra = False
+        for r in self.L:
+            if r and r[0] == "C100":
+                compra = g(r, 2) == "0" and g(r, 3) == "1"
+            elif compra and r and r[0] == "C170" and g(r, 10)[1:] == "20" and g(r, 11)[1:] in SUF_REVENDA:
+                merc = num(g(r, 7)) - num(g(r, 8))
+                if merc >= 20 and abs(num(g(r, 15)) - merc * 0.07 * 7 / 12) <= 0.011:
+                    return True
+        return False
+
     def _credito_proporcional(self, d, oper, emit, nd):
         """O mesmo crédito proporcional nas compras que não estão nas planilhas da SEFAZ do mês (ex.: emitida no mês anterior),
         pelo próprio item do SPED. O valor de antes fica guardado e a carga do item mostra se já foi reduzido: a cópia
@@ -1341,6 +1359,9 @@ class Corretor:
             merc = num(g(r, 7)) - num(g(r, 8))
             if g(r, 10)[1:] == "20" and not 6.5 < num(g(r, 15)) / (merc or 1) * 100 < 7.6:
                 continue                                   # já reduzido, ou carga que não é a da cesta
+            if not velho and (g(r, 10)[1:] == "90" and num(g(r, 13)) < merc - 0.01
+                              or g(r, 10)[1:] == "20" and self.ja_reduzido):
+                continue                                   # cópia corrigida em outro computador: não reduz outra vez
             fator = self.compra_reduzida(r, dict(cst_icms=g(r, 10), vl_icms=num(g(r, 15)), descricao=""), True)
             if fator >= 1:
                 continue
@@ -2098,6 +2119,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     c = Corretor(L, con, empresa_id, escolhas, sefaz)
     c.st_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, ST_CREDITO, "st_credito")
     c.isento_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, ISENTO_CREDITO, "isento_credito")
+    c.ja_reduzido = c._ja_reduzido()
     c.proporcional_acao = _credito_lembrado(g(L[0], 7) if L else "", escolhas, PROPORCIONAL_CREDITO, "proporcional_credito")
     from .uso_consumo import carregar, gravar, parte_reduzida
     c.isento_mem = dict(carregar(g(L[0], 7) if L else "").get("isento_itens") or {})

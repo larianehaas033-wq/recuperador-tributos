@@ -826,7 +826,14 @@ class Sefaz:
         """Por que o crédito do item é menor que o destacado: sem crédito nenhum ou proporcional ('' = não devia ser)."""
         return self._porque_sem_credito(r, i) or ("venda com base reduzida" if self.compra_reduzida(r, i) < 1 else "")
 
-    def _acertar_credito(self, c, d, x, nd, sozinho=False):
+    def credito_da_revenda(self, c, d, nd):
+        """Item que voltou de uso e consumo para revenda: leva o crédito destacado na nota."""
+        chave = g(d[0], 9)
+        x = self.notas.get(chave)
+        if x and (self.esc.get(chave) or {}).get("acao") != "manter":
+            self._acertar_credito(c, d, x, nd, sozinho=True, revenda=True)
+
+    def _acertar_credito(self, c, d, x, nd, sozinho=False, revenda=False):
         """Deixa o crédito dos itens como na nota do fornecedor. Confirmado na tela, só baixa o que está a mais; sozinho,
         também sobe o que está a menos (vale o ICMS destacado), menos em uso e consumo, ativo e mercadoria com ST."""
         from .correcao_validacao import _s
@@ -852,6 +859,9 @@ class Sefaz:
             fator = 1.0 if sn or comodato else self.compra_reduzida(r, i, True)   # venda com base reduzida: crédito proporcional
             bc, icms = (round(v * fator, 2) if fator < 1 else v for v in (bc, icms))
             sobe = icms - num(g(r, 15)) > TOL
+            if sobe and sozinho and not revenda and g(r, 11)[1:] in ("102", "403") and g(r, 12)[1:] in ("556", "407") and (
+                    g(r, 10)[1:] == "90" and num(g(r, 15)) == 0):
+                continue      # natureza x556 com CFOP de revenda: decisão tomada na tela, gravada no arquivo; vale em qualquer computador
             if abs(num(g(r, 15)) - icms) <= TOL or sobe and (
                     not sozinho or g(r, 3) in uso or self._porque_sem_credito(r, i) not in (
                         ("", "mercadoria com ST") if getattr(c, "st_acao", "") == "manter" else ("",))):
