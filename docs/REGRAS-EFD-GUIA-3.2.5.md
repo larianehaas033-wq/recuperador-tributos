@@ -134,3 +134,22 @@ fora dos valores válidos.
 - Retorno de comodato emitido pelo fornecedor fica fora do SPED do cliente (sem ICMS) e vira orientação: quem devolve, sendo
   contribuinte, emite a nota em 5.909/6.909. Texto específico de SC sobre comodato não foi lido; a base é a regra geral de
   devolução (RICMS/SC Anexo 6, art. 76, pela Lefisc) e a descrição do CFOP.
+
+## Itens das compras iguais aos da SEFAZ (2.1.29)
+- Regra da contadora (23/12/2026): o SPED reflete a nota da SEFAZ, inclusive o produto, e o programa troca sozinho, com desfazer por nota.
+- C170, campo 04 (DESCR_COMPL): descrição do item como no documento fiscal. O complemento que o sistema já trazia fica depois dela.
+- 0200: o código é da empresa e um código não pode servir a produtos diferentes. Item em produto errado vai para o cadastro com o mesmo
+  código de barras ou para um novo, "<8 dígitos do CNPJ do fornecedor>-<código do fornecedor>", sempre o mesmo código em todos os meses.
+- É o mesmo produto quando o código de barras bate; sem ele, pelo NCM e pelo nome. Na dúvida, cadastro novo com os dados da nota.
+- O NCM do 0200 segue a nota. Notas do mês que discordam entre si, ou produto do inventário (H010, K200): só o item que discorda ganha
+  cadastro próprio. A troca é feita depois das regras das vendas, para não mexer no ICMS das saídas.
+- Unidade da nota: entra no 0190 e, se não é a do 0200, no 0220 com o fator que o SPED já usava. Fica a unidade do SPED quando a nota diz
+  UN para uma caixa ou fardo e o cadastro também é em UN: trocar mudaria a quantidade em estoque.
+- Quantidade, valor do item e VL_DOC: os da nota (duplicata e litros arredondados são os casos comuns).
+- Uso e consumo, revenda e ST: decididos pelo produto certo; se o NCM é o mesmo, valem as vendas do cadastro antigo.
+
+## Compra do mês anterior fora do SPED entregue (2.1.29)
+- Compra emitida no mês anterior, que não está no SPED ASSINADO daquele mês (nem pela chave, nem por fornecedor e número) nem no deste
+  mês, entra sozinha neste, na data do dia 1º (a SEFAZ não informa a entrada; a tela permite mudar) e com desfazer.
+- Ficam fora: cancelada, venda desfeita pelo fornecedor, retorno de comodato e o que a pessoa mandou deixar fora.
+- Sem o SPED assinado do mês anterior, nada é lançado: a tela avisa. Precisa também da planilha de itens (ou XML) daquele mês.

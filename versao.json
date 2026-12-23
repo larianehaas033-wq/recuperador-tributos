@@ -1,13 +1,15 @@
 {
-  "versao": "2.1.28",
+  "versao": "2.1.29",
   "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.28.zip",
-  "sha256": "043087a0efd489603b8956af541293e9d780471adbff2cb819e47393030910bc",
+  "pacote": "atualizacoes/sistema-2.1.29.zip",
+  "sha256": "6281794c242d0df307d650d27552b7b42b337e314e99090f1efebe9575195ee3",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.22.1",
   "notas": [
-    "Cópia automática no servidor, por cliente e mês, do que é importado e gerado",
-    "Botão no menu para falar com o assistente (nome e endereço em Configurações)",
-    "Na primeira vez, a cópia traz também os últimos 60 dias"
+    "Itens das compras iguais aos da SEFAZ: produto, NCM, unidade, quantidade e valor da nota, com desfazer",
+    "Compra do mês anterior que não está no SPED entregue entra sozinha neste mês, com a data de entrada para ajustar",
+    "Lista de produtos para o cliente corrigir no sistema dele, no Excel",
+    "Troca de bem em comodato não é mais confundida com venda desfeita",
+    "A cópia dos arquivos traz também a planilha escolhida no próprio computador; importe de novo a planilha de itens das NF-e do mês"
   ]
 }

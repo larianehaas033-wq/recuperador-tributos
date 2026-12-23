@@ -194,12 +194,16 @@ class Sefaz:
         self.efeitos: dict[str, dict] = {}     # motivo -> quanto o ICMS mudou nesta validação
         self.nomes: dict[str, str] = {}        # CNPJ -> nome, para as notas que não estão no arquivo
         self.feito = False
+        self.produtos_sped = None              # ItensSefaz, posto pela validação (produtos das compras iguais aos da nota)
         self.simples = None                    # CreditoSimples, posto pelo Corretor (só SC)
         ant, prox = _soma_mes(self.per, -1), _soma_mes(self.per, 1)
         self.notas = self._carregar([ant, self.per])
         self.tem_mes = any(x["periodo"] == self.per for x in self.notas.values())
         self.assinadas: set[str] = set()       # chaves que já estão num SPED assinado de mês anterior
+        self.num_assinadas: set[tuple] = set()    # as mesmas notas, por fornecedor e número (chave que falta ou errada no SPED)
+        self.meses_assinados: set[str] = set()
         self.em_outro, meses = self._outros_meses()
+        self.ant_assinado = ant in self.meses_assinados
         self.tem_ant, self.tem_prox, self.meses = ant in meses, prox in meses, meses
         self.L0 = [list(r) for r in L]         # arquivo recebido: a compra desfeita é procurada nele
         self.decididas: dict[str, tuple] = {}  # nota de entrada do fornecedor -> (decisão do programa, motivo)
@@ -242,10 +246,14 @@ class Sefaz:
         """Chave -> mês em que a nota já está escriturada, pelos SPED importados e pelos já validados aqui."""
         onde, meses = {}, set()
         for r in self.con.execute(
-                "SELECT n.chave, n.cod_sit, a.assinado, substr(a.periodo_ini,1,7) p FROM notas_fiscais n JOIN arquivos_sped a ON "
+                "SELECT n.chave, n.cod_sit, n.cnpj_part, n.modelo, n.serie, n.numero, n.ind_emit, a.assinado, substr(a.periodo_ini,1,7) p FROM notas_fiscais n JOIN arquivos_sped a ON "
                 "a.id=n.arquivo_id WHERE n.empresa_id=? AND n.origem='SPED_ICMS' AND (n.cnpj_estab IS NULL OR "
                 "n.cnpj_estab=?) AND substr(a.periodo_ini,1,7)<>? AND n.modelo='55'", (self.emp, self.cnpj, self.per)):
             meses.add(r["p"])
+            if r["assinado"] and r["p"] < self.per:
+                self.meses_assinados.add(r["p"])
+                if r["ind_emit"] == "1" and (r["cod_sit"] or "00") not in CANC:
+                    self.num_assinadas.add(self._numero(r))
             if r["chave"] and (r["cod_sit"] or "00") not in CANC:
                 onde.setdefault(r["chave"], r["p"])
                 if r["assinado"] and r["p"] < self.per:
@@ -259,6 +267,10 @@ class Sefaz:
                 for k in m["chaves"]:
                     onde.setdefault(k, mes)
         return onde, meses
+
+    @staticmethod
+    def _numero(x) -> tuple:
+        return (x["cnpj_part"] or "", x["modelo"], (x["serie"] or "").lstrip("0"), (x["numero"] or "").lstrip("0"))
 
     def itens(self, chave: str) -> list[dict]:
         nao = self.notas[chave].get("cred_sn_txt") == "nao"       # a própria nota diz que não gera crédito
@@ -465,6 +477,12 @@ class Sefaz:
             if onde or x["oper"] != "0":
                 return None
             ini = f"{x['periodo']}-{calendar.monthrange(int(x['periodo'][:4]), int(x['periodo'][5:]))[1] - DIAS_FIM + 1:02d}"
+            if self.ant_assinado and x["ind_emit"] == "1":     # regra da Lariane (23/12/2026)
+                if self._numero(x) in self.num_assinadas:
+                    return None
+                return f("mes_anterior", f"Emitida em {_br(x['data'])} e fora do SPED assinado de {_mes(x['periodo'])}: entra neste "
+                                         "mês. Se não chegou ou já entrou em outro mês, desfaça aqui.",
+                         (self.esc.get(ch) or {}).get("acao") in (None, "", "lancar"))
             if ch in self.adiadas:
                 return f("mes_anterior", f"Você marcou em {_mes(x['periodo'])} que ela entraria neste mês, e ela não está no SPED.")
             if sai[:7] == per:
@@ -526,6 +544,8 @@ class Sefaz:
         lan.xml, lan.xitens = aj._xml_da_empresa(self.con, self.emp, {f["chave"] for f in lista})
         if any(f["emit"] == "1" for f in lista):
             lan.de_para = aj._de_para_produtos(self.con, self.emp)
+            if self.produtos_sped:             # o vínculo aprendido no SPED pode ser o errado: só serve o do mesmo produto
+                self.produtos_sped.conferir_vinculos(lan)
         novas, procurou = [], False
         for f in lista:
             ch, x, e = f["chave"], self.notas[f["chave"]], self.esc.get(f["chave"]) or {}
@@ -581,6 +601,8 @@ class Sefaz:
             if linhas:
                 pos = c._pos_cad(reg)
                 L[pos:pos] = linhas
+        if self.produtos_sped:
+            self.produtos_sped.aplicar(L, {r[8] for r in novas if r[0] == "C100"})
 
     # -------------------------------------------------------------- notas que estão no arquivo
     def _totais(self, d) -> dict:
@@ -630,6 +652,8 @@ class Sefaz:
         if x is None or g(c100, 6) in CANC:
             return d
         acao = (self.esc.get(x["chave"]) or {}).get("acao")
+        if acao == "lancar" and g(c100, 2) == "0" and x["chave"] in self.mem["lancadas"]:
+            self._acertar_entrada(c, c100, x, nd)
         if x["cancelada"]:
             if g(c100, 3) == "0" and acao != "manter":
                 self._registrar(x, "cancelada", g(c100, 12), "cancelada")
@@ -669,7 +693,29 @@ class Sefaz:
             elif acao != "manter" and self._par_itens(d, x) is not None and not any(
                     k == "ITENS" or k.startswith("RED|") for k, _ in c._escolhas_da_nota()):
                 self._acertar_credito(c, d, x, nd, sozinho=True)
+                d = self._acertar_total(c, d, x, nd)
         return d
+
+    def _acertar_entrada(self, c, c100, x, nd) -> None:
+        """Data de entrada mudada na tela, numa nota que o programa já tinha lançado nesta cópia."""
+        from .correcao_validacao import _s
+        dt = self.esc[x["chave"]].get("data") or ""
+        novo = dt[8:10] + dt[5:7] + dt[:4]
+        if dt and novo != g(c100, 11) and max(x["data"], f"{self.per}-01") <= dt <= self.fim:
+            c.mudou("SEFAZ_LANCADA", c100, "DT_E_S", g(c100, 11), f"{novo} (data informada na tela)", nd)
+            _s(c100, 11, novo)
+
+    def _acertar_total(self, c, d, x, nd):
+        """Valor total da compra igual ao da nota (há sistema que lança o da duplicata ou arredonda). O C190 é refeito pelos
+        itens em seguida."""
+        from .correcao_validacao import _s
+        antes = g(d[0], 12)
+        if not self.produtos_sped or x["chave"] in self.produtos_sped.manter or x["vl"] <= 0 or abs(num(antes) - x["vl"]) <= TOL_DOC:
+            return d
+        _s(d[0], 12, fv(x["vl"]))
+        c.mudou("SEFAZ_VALOR", d[0], "VL_DOC", antes, fv(x["vl"]) + " (como na nota da SEFAZ)", nd)
+        self._registrar(x, "valor", f"valor de {antes}", f"valor de {fv(x['vl'])}")
+        return [r for r in d if r[0] not in ("C190", "C191")]
 
     def _acertar_propria(self, c, d, x, nd):
         t = self._totais(d)
@@ -930,6 +976,11 @@ class Sefaz:
                       else "sem_sefaz", t)
             linha.update(vl=round(t["vl"], 2), icms=round(t["icms"], 2))
             if ch in do_programa:
+                es = data(g(c, 11))
+                linha["entrada"] = es.isoformat() if es and g(c, 2) == "0" else ""
+                if x and x["periodo"] < self.per and g(c, 2) == "0" and g(c, 3) == "1":
+                    linha.update(anterior=True, motivo=f"Emitida em {_mes(x['periodo'])} e fora do SPED de lá. Entrou neste mês com a "
+                                 f"data de {_br(linha['entrada'])}: a SEFAZ não informa o dia em que a mercadoria chegou, mude se souber.")
                 lancadas.append(dict(linha, espelho=True, motivo=self.decidir_espelho(x)[1]) if x and x["espelho"] else linha)
             if x is None:
                 if dt and dt.strftime("%Y-%m") != self.per:
@@ -987,7 +1038,11 @@ class Sefaz:
                         for x in q})
         listas = dict(credito=sorted(credito, key=lambda z: -z["dif_icms"]), proprias=proprias, canceladas=canceladas,
                       sem_sefaz=sem, invertidas=invertidas, menor=menor, lancadas=lancadas, acertadas=self.acertadas, **grupos)
-        return dict(pendentes=pend, resolvidas=sozinhas, efeitos=[dict(motivo=m, n=e["n"], debito=round(e["debito"], 2), credito=round(e["credito"], 2))
+        ant = _soma_mes(self.per, -1)
+        velhas = [f for f in lancadas if f.get("anterior")]
+        anterior = dict(mes=_mes(ant), assinado=self.ant_assinado, **soma_g(velhas), compras=sum(
+            x["periodo"] == ant and x["oper"] == "0" and x["ind_emit"] == "1" and not x["cancelada"] for x in self.notas.values()))
+        return dict(pendentes=pend, resolvidas=sozinhas, anterior=anterior, efeitos=[dict(motivo=m, n=e["n"], debito=round(e["debito"], 2), credito=round(e["credito"], 2))
                                             for m, e in self.efeitos.items()], periodo=_mes(self.per), mes_ini=f"{self.per}-01", mes_fim=self.fim, proximo=_mes(_soma_mes(self.per, 1)),
                     totais=totais, credito_menor=dict(n=len(menor), icms=round(-sum(z["dif_icms"] for z in menor), 2)),
                     emitidas_antes=dict(n=outros["n"], vl=round(outros["vl"], 2), icms=round(outros["icms"], 2)),

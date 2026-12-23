@@ -123,6 +123,7 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
           ? 'Itens do C170 do SPED original, guardados pelo programa quando tirou o C170 da NF-e própria (o PVA não aceita C170 nela). Servem para refazer o C190, o C100 e o E110. '
           : dados.fonte === 'XML'
           ? 'Itens do XML da nota. NF-e própria não leva C170 no SPED: os itens corrigidos servem para refazer o C190 (por CST, CFOP e alíquota), o C100 e o E110.'
+          : dados.sefaz ? 'Itens da nota como estão na SEFAZ; onde o SPED veio com outro produto, aparece qual era. Ao aplicar, o programa refaz o C190, o C100 e o E110 pelos itens.'
           : 'Itens do C170. Ao aplicar, o programa refaz o C190, o C100 e o E110 pelos itens.'}
         {' '}A coluna "Sugerido pela regra" mostra o CST, o CFOP, a alíquota e a base pela regra de SC (ST, isentos, cesta básica, alíquota interna ou interestadual) com o motivo; nada muda sem você clicar em "usar".
         {' '}Base, alíquota e ICMS de cada produto: o ICMS é recalculado ao mudar a base ou a alíquota (pode ajustar à mão).
@@ -133,7 +134,8 @@ function ItensDaNota({ lote, refNota, salvo, usar }) {
           <tbody>{lista.map((x, i) => (
             <tr key={x.num} className="border-t border-line">
               <td className="num py-1">{x.num}</td>
-              <td className="max-w-[260px] truncate" title={x.descricao}>{x.cod} · {x.descricao}</td>
+              <td className="max-w-[260px]"><div className="truncate" title={x.descricao}>{x.cod} · {x.descricao}</div>
+                {x.no_sped && <div className="truncate text-warn" title={x.no_sped}>no SPED veio: {x.no_sped}</div>}</td>
               <td className="num">{br(n2(x.vl_item) - n2(x.vl_desc))}</td>
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cst} onChange={(ev) => muda(i, 'cst', ev.target.value)} /></td>
               <td><input className="input num !w-16 !px-1.5 !py-1 text-xs" value={x.cfop} onChange={(ev) => muda(i, 'cfop', ev.target.value)} /></td>
@@ -798,7 +800,7 @@ function decisoesSefaz(q, escolhas, setEscolhas) {
       return [['', 'Ainda não sei'], ['lancar', 'Sim, a compra teve crédito: lançar como saída (débito)'], ['nao_lancar', 'Não foi lançada: deixar fora'],
         ...(x.compra?.vl != null ? [['recusada', `Foi recusada: tirar também a nota ${x.compra.numero}`]] : [])]
     }
-    if (tipo === 'lancadas') return [['', 'Manter'], ['nao_lancar', 'Desfazer: tirar do SPED'], ['mes_seguinte', `É de ${q.proximo}: tirar deste SPED`]]
+    if (tipo === 'lancadas') return [[escolhas[x.ref]?.acao === 'lancar' ? 'lancar' : '', 'Manter'], ['nao_lancar', 'Desfazer: tirar do SPED'], ['mes_seguinte', `É de ${q.proximo}: tirar deste SPED`]]
     if (tipo === 'acertadas') return [['', 'Manter como na SEFAZ'], ['manter', 'Desfazer: voltar ao que estava no SPED']]
     if ((tipo === 'credito' || tipo === 'menor' || tipo === 'proprias') && escolhas[x.ref]?.acao === 'manter') return [['manter', 'Manter o que estava no SPED'], ['', 'Igualar à nota da SEFAZ']]
     if (tipo === 'credito' && x.simples) return [['', 'Manter o crédito do Simples'], ['credito_nota', `Usar só o que a planilha mostra: crédito de ${br(x.icms_sefaz)}`]]
@@ -842,7 +844,13 @@ function DecisaoNota({ q, dec, tipo, x, escolhas }) {
     {ops && <select className="input text-xs" value={dec.valor(tipo, x)} onChange={(ev) => dec.escolher(tipo, x, ev.target.value)}>
       {ops.map(([v, rot]) => <option key={v} value={v}>{rot}</option>)}
     </select>}
-    {e.acao === 'lancar' && x.oper === '0' && (
+    {tipo === 'lancadas' && x.oper === '0' && !x.espelho && !['nao_lancar', 'mes_seguinte'].includes(e.acao) && (
+      <label className="mt-1 block text-muted">Entrada em
+        <input type="date" className="input num ml-1 !w-36 !py-1 text-xs" min={x.data > q.mes_ini ? x.data : q.mes_ini} max={q.mes_fim} value={e.data || x.entrada || ''}
+          onChange={(ev) => ev.target.value && dec.muda({ [x.ref]: { ...e, acao: 'lancar', data: ev.target.value } })} />
+      </label>
+    )}
+    {tipo !== 'lancadas' && e.acao === 'lancar' && x.oper === '0' && (
       <label className="mt-1 block text-muted">Chegou em
         <input type="date" className="input num ml-1 !w-36 !py-1 text-xs" min={x.data > q.mes_ini ? x.data : q.mes_ini} max={q.mes_fim} value={e.data || ''}
           onChange={(ev) => dec.muda({ [x.ref]: { ...e, data: ev.target.value } })} />
@@ -907,7 +915,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
   const nResolvidas = [
     ['acertadas', 'Igualadas à nota autorizada ou tiradas por estarem em dobro', '', q.acertadas],
     ['invertidas_ok', 'Notas do fornecedor que desfazem uma compra', 'As que vão como saída levam a situação 08. O PVA mostra a advertência "Documento fiscal emitido por terceiros", que é esperada e não impede a transmissão.', q.invertidas.filter((x) => !depende(x))],
-    ['lancadas', 'Lançadas neste SPED', '', q.lancadas],
+    ['lancadas_ok', 'Lançadas neste SPED', '', q.lancadas.filter((x) => !x.anterior)],
     ['fora', 'Ficam fora do SPED', '', q.fora],
     ['mes_seguinte', `Prováveis notas de ${q.proximo}`, 'Não precisa procurar agora: o programa confere sozinho quando o SPED desse mês for importado ou validado.', q.mes_seguinte],
     ['outro_mes', 'Já lançadas em outro mês', '', q.outro_mes],
@@ -917,7 +925,7 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
     ['sem_sefaz', 'No SPED e fora das planilhas da SEFAZ', '', q.sem_sefaz],
   ].filter((k) => k[3].length)
   const grupo = ([k, titulo, ajuda, lista]) => {
-    const tipo = k.replace('_ok', ''), total = k === tipo && !['invertidas', 'canceladas', 'proprias'].includes(k) ? q.contagem[k] : lista.length
+    const tipo = k.replace('_ok', ''), total = k === tipo && !['invertidas', 'canceladas', 'proprias', 'lancadas'].includes(k) ? q.contagem[k] : lista.length
     return (
       <div key={k}>
         <button className="text-left text-sm font-semibold text-navy" onClick={() => setAbertos({ ...abertos, [k]: !abertos[k] })}>
@@ -977,6 +985,13 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
           {q.efeitos.map((e) => <div key={e.motivo} className="text-muted">{e.motivo} ({e.n} nota(s)): <span className="num">{sinal(e.debito - e.credito)}</span></div>)}
         </div>
       )}
+      {q.anterior && <div className="mt-3 rounded-lg bg-navy-50 px-3 py-2 text-xs">
+        {!q.anterior.assinado ? <div><b>Compras de {q.anterior.mes}:</b> importe o SPED de {q.anterior.mes} assinado (o que foi entregue) em Importar arquivos. Sem ele o programa não sabe quais compras de {q.anterior.mes} ficaram para trás e não lança nenhuma sozinho.</div>
+          : !q.anterior.compras ? <div><b>Compras de {q.anterior.mes}:</b> importe também a planilha de itens das NF-e de {q.anterior.mes}. O programa lança sozinho neste mês a compra que não está no SPED entregue de {q.anterior.mes}.</div>
+            : <div><b>Compras de {q.anterior.mes}:</b> {q.anterior.n === 0 ? `das ${q.anterior.compras} nota(s) de ${q.anterior.mes} importadas da SEFAZ, nenhuma precisou entrar neste mês.`
+              : <>{q.anterior.n} nota(s) não estavam no SPED entregue de {q.anterior.mes} e entraram neste mês, no valor de <span className="num">{br(q.anterior.vl)}</span>, com <b className="num">{br(q.anterior.icms)}</b> de crédito.</>} <span className="text-muted">Conferidas {q.anterior.compras} compra(s) de {q.anterior.mes}; se faltar alguma, importe a planilha de itens das NF-e desse mês.</span></div>}
+        {q.anterior.n > 0 && grupo(['lancadas', 'Ver as notas, mudar a data de entrada ou desfazer', '', q.lancadas.filter((x) => x.anterior)])}
+      </div>}
       {nDecidir.length > 0 && <div className="mt-4 border-t border-line pt-3">
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <div className="font-semibold text-navy">Depende de você</div>
@@ -999,6 +1014,63 @@ function CruzamentoSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
         <span className="text-xs text-muted">As decisões ficam guardadas para este CNPJ e mês e não desfazem os outros ajustes.</span>
         <button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button>
       </div>
+    </div>
+  )
+}
+
+// Itens das compras igualados à nota da SEFAZ: produto, NCM, unidade, quantidade e valor, com desfazer por nota
+function ItensDaSefaz({ q, escolhas, setEscolhas, aplicar, rodando }) {
+  const [aberto, setAberto] = useState('')
+  const [todas, setTodas] = useState(false)
+  if (!q || (!q.conferidas && !q.sem_itens.length)) return null
+  const mudadas = q.notas.filter((n) => (escolhas[n.ref]?.acao === 'manter') !== !!n.manter)
+  const lista = todas ? q.notas : q.notas.slice(0, 20)
+  const troca = (n, manter) => setEscolhas((x) => {
+    const y = { ...x }
+    if (manter) y[n.ref] = { acao: 'manter' }
+    else delete y[n.ref]
+    return y
+  })
+  const lado = (cod, desc, ncm) => <>{desc || 'sem cadastro'}<div className="num text-muted">{[cod, ncm && `NCM ${ncm}`].filter(Boolean).join(' · ')}</div></>
+  const outros = (x) => [x.qtd && `quantidade ${x.qtd[0]} → ${x.qtd[1]}`, x.valor && `valor ${x.valor[0]} → ${x.valor[1]}`, x.un && `unidade ${x.un[0]} → ${x.un[1]}`].filter(Boolean).join('; ')
+  const semNota = (rot, l) => l.length > 0 && (
+    <div className="mt-3 border-t border-line pt-2">
+      <button className="text-left font-semibold text-navy" onClick={() => setAberto(aberto === rot ? '' : rot)}>{aberto === rot ? '▾' : '▸'} {rot} ({l.length})</button>
+      {aberto === rot && <div className="mt-1 columns-1 gap-6 md:columns-2">{l.map((x) => <div key={x.chave || x.numero}><span className="num font-semibold">{x.numero}</span> · {dataBr(x.data)} · {x.nome} · <span className="num">{br(x.vl)}</span></div>)}</div>}
+    </div>
+  )
+  return (
+    <div className="rounded-xl border border-line bg-white p-4 text-xs">
+      <div className="mb-1 text-base font-semibold text-navy">Itens das compras iguais aos da SEFAZ</div>
+      <div className="mb-2 text-muted">{q.conferidas} nota(s) conferidas item a item. O programa trocou sozinho o que estava diferente: {q.produto.itens} item(ns) em outro produto ({q.produto.notas} notas),
+        {' '}{q.ncm.itens} com outro NCM ({q.ncm.notas} notas), {q.valor.itens} com quantidade ou valor diferente e {q.un.itens} com outra unidade. Todo item leva a descrição da nota.
+        {q.unidade_mantida > 0 && ` Em ${q.unidade_mantida} item(ns) a unidade ficou a do SPED: a nota diz UN para uma caixa ou fardo, e trocar mudaria a quantidade em estoque.`}
+        {' '}A lista para o cliente corrigir os produtos no sistema dele está no Excel, na aba "Produtos para o cliente".</div>
+      {q.sem_gtin && q.conferidas > 0 && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2"><b>Falta o código de barras.</b> A planilha de itens das NF-e foi importada numa versão antiga, que não guardava o código de barras. Importe a mesma planilha de novo e clique em "Validar de novo": o programa acerta melhor quando o produto é o mesmo com outro nome.</div>}
+      {lista.length > 0 && <TabelaRolavel>
+        <table className="w-full min-w-[900px]">
+          <thead><tr className="bg-navy-50 text-left text-muted"><th className="px-3 py-1.5">Nota</th><th>Itens que mudaram</th><th>Decisão</th></tr></thead>
+          <tbody>{lista.map((n) => (<Fragment key={n.ref}>
+            <tr className="border-t border-line">
+              <td className="px-3 py-1.5"><span className="num font-semibold">{n.numero}</span> · {dataBr(n.data)} · {n.nome}</td>
+              <td>{n.itens.length > 0 ? <button className="font-semibold text-navy underline" onClick={() => setAberto(aberto === n.ref ? '' : n.ref)}>{aberto === n.ref ? 'Fechar' : `Ver ${n.itens.length} item(ns)`}</button> : 'mantida como veio'}</td>
+              <td className="pr-3"><select className="input !w-64 text-xs" value={escolhas[n.ref]?.acao === 'manter' ? 'manter' : ''} onChange={(ev) => troca(n, ev.target.value === 'manter')}>
+                <option value="">Itens como na SEFAZ</option><option value="manter">Desfazer: itens como vieram no SPED</option></select></td>
+            </tr>
+            {aberto === n.ref && <tr><td colSpan={3} className="px-3 pb-2">
+              <table className="w-full"><thead><tr className="text-left text-muted"><th className="py-1">Item</th><th>Veio no SPED</th><th>Na nota da SEFAZ</th><th>Também mudou</th><th className="text-right">Valor</th></tr></thead>
+                <tbody>{n.itens.map((x) => (
+                  <tr key={x.item} className="border-t border-line align-top"><td className="num py-1">{x.item}</td><td className="pr-3">{lado(x.cod_sped, x.descr, x.ncm)}</td>
+                    <td className="pr-3">{lado(x.novo || x.cod_sped, x.xdescr, x.xncm)}</td><td className="pr-3 text-muted">{outros(x)}</td><td className="num text-right">{br(x.vl)}</td></tr>
+                ))}</tbody></table>
+            </td></tr>}
+          </Fragment>))}</tbody>
+        </table>
+      </TabelaRolavel>}
+      {q.notas.length > 20 && <button className="mt-2 font-semibold text-navy underline" onClick={() => setTodas(!todas)}>{todas ? 'Mostrar só as primeiras' : `Mostrar todas as ${q.notas.length} notas`}</button>}
+      {semNota('Compras sem os itens da SEFAZ, que ficaram como vieram', q.sem_itens)}
+      {semNota('Notas com quantidade de itens diferente da SEFAZ, que ficaram como vieram', q.sem_par)}
+      {mudadas.length > 0 && <div className="mt-3 flex"><button className="btn-gold ml-auto" disabled={rodando} onClick={aplicar}><Icon name="play" />Aplicar e validar de novo</button></div>}
     </div>
   )
 }
@@ -1130,6 +1202,7 @@ export default function ValidarSped() {
           <CreditoSimples s={res.sefaz?.simples} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <AvaliacaoItens a={res.sefaz?.avaliacao} />
           <CruzamentoSefaz q={res.sefaz} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
+          <ItensDaSefaz q={res.sefaz?.produtos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <CreditoSt q={res.st_credito} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <CorrecoesManuais lote={res.lote} automaticos={res.automaticos} pendentes={res.pendentes} conferidos={res.conferidos} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />
           <UsoConsumo q={res.uso_consumo} escolhas={escolhas} setEscolhas={setEscolhas} aplicar={aplicar} rodando={rodando} />

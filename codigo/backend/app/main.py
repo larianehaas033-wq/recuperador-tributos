@@ -1113,7 +1113,7 @@ _re_nome = __import__("re").compile(r"((_validado|_validacao)(\s*\(\d+\))?)+$")
 
 def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, progress, da_tela: bool = False):
     from .engine import correcao_validacao as cv
-    from .engine import sefaz_sped, uso_consumo
+    from .engine import itens_sefaz, sefaz_sped, uso_consumo
     from .engine.validador_sped import campos, g, ler
     entrada = destino / nome
     progress("Lendo o arquivo", 0.1)
@@ -1144,7 +1144,7 @@ def _validar_sped(destino: Path, nome: str, corrigir: bool, escolhas: dict, prog
     lembradas = 0
     if not da_tela:
         escolhas, lembradas = cv.escolhas_lembradas(L0, escolhas)
-        do_sefaz = sefaz_sped.lembradas(L0)
+        do_sefaz = {**sefaz_sped.lembradas(L0), **itens_sefaz.lembradas(g(z, 7), sefaz_sped.periodo(L0))}
         escolhas, lembradas = {**do_sefaz, **escolhas}, lembradas + len(do_sefaz)
     with db.tx() as con:
         emp = con.execute("SELECT id FROM empresas WHERE cnpj=?", (g(z, 7),)).fetchone()

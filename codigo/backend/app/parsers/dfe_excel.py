@@ -159,6 +159,7 @@ def ler_planilha_dfe(path: Path) -> list[dict]:
         it = dict(
             num_item=_s(r.get("IdItem")), cod_item=_s(r.get("Produto")), descricao=_s(r.get("DescricaoProduto")),
             ncm=only_digits(_s(r.get("NcmProduto"))), cest=only_digits(_s(r.get("Cest"))), cfop=_s(r.get("CfopProduto")),
+            gtin=only_digits(_s(r.get("GtinProduto"))), gtin_trib=only_digits(_s(r.get("GtinTributavel"))),
             unidade=_s(r.get("UnidadeComercial")), qtd=_f(r.get("QuantidadeUnidadeComercial")),
             vl_item=_f(r.get("ValorTotalProduto")), vl_desc=_f(r.get("ValorDesconto")), vl_frete=_f(r.get("ValorFrete")),
             vl_outro=_f(r.get("ValorOutrasDespesas")), vl_seg=_f(r.get("ValorSeguro")),

@@ -52,7 +52,7 @@ def base(tmp_path, monkeypatch):
             for tag in ("enderEmit", "enderDest"):
                 t = t.replace(f"<{tag}>", PARTE[0].format("NOME " + tag) + f"<{tag}>{PARTE[1]}")
         (pasta / f"{nome}.xml").write_text(t, encoding="utf-8")
-    xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(it(100, cod="P2", desc="FEIJAO", ncm="07133319"))])
+    xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200), qtd=2), dict(it(100, cod="P2", desc="FEIJAO", ncm="07133319"), qtd=10)])
     xml("sai", K_SAI, EMP, FORN, "2026-11-10", [it(500, 17.0)])
 
     def rodar(escolhas=None, linhas=None, tela=True):
@@ -227,8 +227,10 @@ def test_credito_maior_que_o_da_nota(base):
     assert e110(rodar(linhas=outro)[1])[1] == "36,00"
     outro = [x.replace("|200,00|0|0|000|1102|", "|190,00|0|0|000|1102|") for x in L]    # itens diferentes: só avisa
     assert outro != L
-    q, B, _ = rodar(linhas=outro)
+    q, B, _ = rodar({"PRODUTOS#" + K_ENT: dict(acao="manter")}, linhas=outro)
     assert [x["dif_icms"] for x in q["credito"]] == [10.0] and e110(B)[1] == "46,00" and q["pendentes"] == 0
+    q, B, _ = rodar(linhas=outro)                                                       # sem o "manter", o item fica o da nota
+    assert not q["credito"] and e110(B)[1] == "36,00" and nota(B, K_ENT)[1][6] == "200,00"
 
 
 def _sem_credito(cst="090", cfop="1102"):
@@ -611,7 +613,7 @@ def test_adiada_para_o_mes_seguinte_volta_nele(base):
 def test_comodato_lancado_como_compra_perde_o_credito(base):
     xml, rodar = base
     xml("ent", K_ENT, FORN, EMP, "2026-11-05", [dict(it(200, cfop="5908", desc="FREEZER", ncm="84183000"), qtd=2),
-                                                dict(it(100, cod="P2", desc="FEIJAO", ncm="07133319"))])
+                                                dict(it(100, cod="P2", desc="FEIJAO", ncm="07133319"), qtd=10)])
     _, B, r = rodar()
     assert [(x[9], x[10], x[14]) for x in nota(B, K_ENT) if x[0] == "C170"] == [("090", "1908", "0"), ("000", "1102", "12,00")]
     assert e110(B)[1] == "12,00" and r["depois"]["erros"] == 0

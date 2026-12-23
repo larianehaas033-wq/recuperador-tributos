@@ -92,8 +92,18 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
     ncm = {g(r, 2): g(r, 8) for r in L if r[0] == "0200"}
     c170 = [L[j] for j in filhos if L[j][0] == "C170"]
     if c170:
-        return _com_sugestao(L, c, dict(fonte="SPED", nota=g(c, 8), itens=[dict(ncm=ncm.get(g(r, 3), ""),
-            num=g(r, 2), cod=g(r, 3), descricao=desc.get(g(r, 3), ""), cfop=g(r, 11), cst=g(r, 10),
+        da_nota = _itens_da_compra(con, empresa_id, c, len(c170), g(L[0], 7), L)
+
+        def produto(r):                        # a compra mostra o produto da nota da SEFAZ, que é o que vai no arquivo corrigido
+            x, d0 = da_nota.get(g(r, 2).lstrip("0")), desc.get(g(r, 3), "")
+            if not x:
+                return dict(ncm=ncm.get(g(r, 3), ""), descricao=d0)
+            from .itens_sefaz import semelhanca
+            outro = semelhanca(d0, x["descricao"]) < 0.5 or ncm.get(g(r, 3), "") != (x["ncm"] or "")
+            return dict(ncm=x["ncm"] or "", descricao=x["descricao"] or d0,
+                        no_sped=f"{d0 or g(r, 3)} (NCM {ncm.get(g(r, 3), '')})" if outro else "")
+        return _com_sugestao(L, c, dict(fonte="SPED", sefaz=bool(da_nota), nota=g(c, 8), itens=[dict(produto(r),
+            num=g(r, 2), cod=g(r, 3), cfop=g(r, 11), cst=g(r, 10),
             vl_item=num(g(r, 7)), vl_desc=num(g(r, 8)), bc=num(g(r, 13)), aliq=num(g(r, 14)), icms=num(g(r, 15)),
             bcst=num(g(r, 16)), st=num(g(r, 18)), ipi=num(g(r, 24)), outros=0.0) for r in c170]))
     rs = []
@@ -109,6 +119,19 @@ def itens_da_nota(L: list[list[str]], ref: str, con=None, empresa_id: int | None
             return _com_sugestao(L, c, dict(fonte="SPED_ORIGINAL", nota=g(c, 8), itens=[dict(x) for x in guardados]))
         return dict(fonte=None, itens=[], motivo="Sem itens no arquivo e sem o XML da nota importado.")
     return _com_sugestao(L, c, dict(fonte="XML", nota=g(c, 8), itens=[item_do_xml(x) for x in rs]))
+
+
+def _itens_da_compra(con, empresa_id, c, n: int, cnpj: str, L) -> dict:
+    """Itens da nota do fornecedor na SEFAZ, por número, quando são os mesmos do SPED e a pessoa não mandou manter o que veio."""
+    if con is None or empresa_id is None or g(c, 2) != "0" or g(c, 3) != "1" or not g(c, 9):
+        return {}
+    from .itens_sefaz import PREFIXO, lembradas
+    from .sefaz_sped import periodo
+    if PREFIXO + g(c, 9) in lembradas(cnpj, periodo(L)):
+        return {}
+    rs = con.execute("SELECT num_item, descricao, ncm FROM itens_nota WHERE empresa_id=? AND origem='XML' AND chave=?",
+                     (empresa_id, g(c, 9))).fetchall()
+    return {str(x["num_item"]).lstrip("0"): x for x in rs} if len(rs) == n else {}
 
 
 def item_do_xml(x) -> dict:
@@ -321,6 +344,12 @@ def conferir_escolhas(escolhas: dict) -> str | None:
             if prob:
                 return prob
             continue
+        if ref.startswith("PRODUTOS#"):
+            from .itens_sefaz import conferir
+            prob = conferir(ref, e)
+            if prob:
+                return prob
+            continue
         if ref == ST_CREDITO:
             if acao not in ("tirar", "manter"):
                 return "Crédito de ICMS com ST: escolha desconhecida."
@@ -464,6 +493,8 @@ class Corretor:
             self.sefaz.lancar(self)
         self._notas()
         self._compactar()
+        if self.sefaz and self.sefaz.produtos_sped:
+            self.sefaz.produtos_sped.fim(self)
         self._reclass_pares()
         self._cadastros_faltando()
         self._cadastros_repetidos()
@@ -1891,14 +1922,18 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
     from .validador_sped import Validador, comparar
     antes = Validador([list(r) for r in L], brutas).executar()
     apur0 = resumo_apuracao(L)
-    L0 = [list(r) for r in L]                  # o Corretor muda L no lugar
     escolhas = {} if escolhas is None else escolhas
     from .uso_consumo import automaticas, vendas_com_debito
-    automaticas(L0, escolhas, con, empresa_id)
     sefaz = None
     if com_sefaz:
         from . import sefaz_sped
+        from .itens_sefaz import ItensSefaz
         sefaz = sefaz_sped.abrir(L, con, empresa_id, escolhas)
+        if sefaz:                              # primeiro o produto certo em cada compra: as outras regras olham para ele
+            sefaz.produtos_sped = ItensSefaz(sefaz, escolhas)
+            sefaz.produtos_sped.aplicar(L)
+    L0 = [list(r) for r in L]                  # o Corretor muda L no lugar
+    automaticas(L0, escolhas, con, empresa_id)
     c = Corretor(L, con, empresa_id, escolhas, sefaz)
     c.st_acao = _st_lembrado(g(L[0], 7) if L else "", escolhas)
     c.vendas_icms = vendas_com_debito(L0, con, empresa_id)
@@ -1907,6 +1942,8 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         c.executar()
         if len(c.log) == n:
             break
+    if sefaz:
+        sefaz.produtos_sped.registrar(c)
     depois = validar_linhas(c.L)
     guardar_itens(g(L[0], 7) if L else "", c.itens_tirados)
     saida.parent.mkdir(parents=True, exist_ok=True)
@@ -1941,6 +1978,7 @@ def validar_e_corrigir(path: Path, saida: Path, con=None, empresa_id: int | None
         quadro["simples"] = c.simples.lista(c.L, {g(r, 2): (g(r, 3), g(r, 5) or g(r, 6)) for r in c.L if r[0] == "0150"}
                                             ) if c.simples else None
         quadro["icms_mes"] = sefaz.icms_do_mes(c.L, quadro, apur1["icms"])
+        quadro["produtos"] = sefaz.produtos_sped.quadro()
         if not quadro.get("sem_notas"):
             quadro["avaliacao"] = sefaz.avaliacao.resumo(c.L)
     return dict(arquivo=saida, antes=antes, depois=depois, mudancas=log, pendentes=pend, conferidos=c.conferidos,
@@ -2059,6 +2097,31 @@ def gerar_excel(r: dict, original: str, pasta: Path) -> Path:
                           x.get("nome", ""), x["vl"], x["icms"], x.get("motivo") or (
                               f"ICMS na SEFAZ: {x['icms_sefaz']:.2f}".replace(".", ",") if "icms_sefaz" in x else "")])
         w.auto_filter.ref = w.dimensions
+    pr = sf.get("produtos") or {}
+    if pr.get("cliente"):
+        w = wb.create_sheet("Produtos para o cliente")
+        aba(w, ["O que corrigir no sistema", "Fornecedor", "CNPJ", "Código do fornecedor", "Produto na nota", "NCM na nota",
+                "Código usado no sistema", "Produto usado no sistema", "NCM no sistema", "Notas"],
+            [44, 36, 18, 18, 48, 12, 18, 44, 12, 30])
+        for x in pr["cliente"]:
+            w.append(["Ligar o produto do fornecedor ao cadastro certo" if x["outro"] else "Corrigir o NCM do cadastro (ou conferir com o "
+                      "fornecedor)", x["fornecedor"], x["doc"], x["xcod"], x["xdescr"], x["xncm"], x["cod_sped"], x["descr"], x["ncm"],
+                      ", ".join(x["notas"])])
+        w.auto_filter.ref = w.dimensions
+    if pr.get("linhas"):
+        w = wb.create_sheet("Itens iguais à SEFAZ")
+        aba(w, ["Nota", "Emissão", "Fornecedor", "Item", "O que mudou", "Produto que veio", "Código que veio", "NCM que veio", "Produto da nota",
+                "Código no SPED", "NCM da nota", "Quantidade", "Unidade", "Valor do item"],
+            [12, 12, 36, 7, 26, 40, 16, 12, 48, 26, 12, 22, 16, 14])
+        nomes = dict(produto="produto", ncm="NCM", qtd="quantidade", vl="valor", un="unidade")
+        muda = lambda v: f"{v[0]} → {v[1]}" if v else ""  # noqa: E731
+        for x in pr["linhas"]:
+            w.append([x["nota"], _br(x["data"]), x["fornecedor"], x["item"], ", ".join(nomes[t] for t in x["tipos"]), x["descr"], x["cod_sped"],
+                      x["ncm"], x["xdescr"], x["novo"] or x["cod_sped"], x["xncm"], muda(x["qtd"]), muda(x["un"]), x["vl"]])
+        for x in pr["sem_itens"] + pr["sem_par"]:
+            w.append([x["numero"], _br(x["data"]), x["nome"], "", "nada: sem os itens na SEFAZ" if x in pr["sem_itens"] else
+                      "nada: quantidade de itens diferente", "", "", "", "", "", "", "", "", x["vl"]])
+        w.auto_filter.ref = w.dimensions
     im = (r.get("sefaz") or {}).get("icms_mes") or {}
     if im.get("creditos"):
         w = wb.create_sheet("ICMS do mês")
@@ -2136,6 +2199,9 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
     """O que a tela mostra: totais, grupos de erro antes/depois, mudanças por tipo e o que fica para o sistema."""
     def grupos(res):
         return res["resumo"]
+    sefaz = r.get("sefaz")
+    if sefaz and sefaz.get("produtos"):                       # a lista de todos os itens vai só no Excel
+        sefaz = dict(sefaz, produtos={k: v for k, v in sefaz["produtos"].items() if k not in ("linhas", "cliente")})
     return dict(antes=dict(erros=r["antes"]["erros"], advertencias=r["antes"]["advertencias"], grupos=grupos(r["antes"])),
                 depois=dict(erros=r["depois"]["erros"], advertencias=r["depois"]["advertencias"], grupos=grupos(r["depois"])),
                 erros_novos=r["comparacao"]["erros_novos"], alteracoes=len(r["mudancas"]),
@@ -2143,7 +2209,7 @@ def resumo_api(r: dict, excel: Path | None = None, arquivo: Path | None = None) 
                 pendentes=r["pendentes"][:300], total_pendentes=len(r["pendentes"]),
                 conferidos=r.get("conferidos", [])[:300], apuracao=r.get("apuracao"),
                 automaticos=r.get("automaticos", [])[:300], uso_consumo=r.get("uso_consumo"),
-                sefaz=r.get("sefaz"), st_credito=r.get("st_credito"),
+                sefaz=sefaz, st_credito=r.get("st_credito"),
                 erros_depois=[o for o in r["depois"]["ocorrencias"] if o["gravidade"] == "ERRO"][:300],
                 excel=dict(nome=excel.name, caminho=str(excel)) if excel else None,
                 sped=dict(nome=arquivo.name, caminho=str(arquivo)) if arquivo else None)

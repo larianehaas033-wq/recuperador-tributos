@@ -17,7 +17,7 @@ ITEM_COLS = [
     "num_item", "cod_item", "descricao", "ncm", "cfop", "unidade", "qtd", "vl_item", "vl_desc", "cst_icms",
     "vl_bc_icms", "aliq_icms", "vl_icms", "vl_bc_icms_st", "vl_icms_st", "vl_ipi", "cst_pis", "vl_bc_pis",
     "aliq_pis", "vl_pis", "cst_cofins", "vl_bc_cofins", "aliq_cofins", "vl_cofins", "cst_ibscbs", "cclasstrib",
-    "vl_frete", "vl_seg", "vl_outro", "vl_cred_sn", "aliq_icms_st",
+    "vl_frete", "vl_seg", "vl_outro", "vl_cred_sn", "aliq_icms_st", "gtin", "gtin_trib", "cest",
 ]
 NOTA_COLS = [
     "empresa_id", "arquivo_id", "origem", "chave", "modelo", "serie", "numero", "data", "periodo", "ind_oper",
@@ -339,6 +339,10 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
                     " AND origem='XML' AND num_item=? AND vl_frete IS NULL",
                     [(it.get("vl_frete"), it.get("vl_seg"), it.get("vl_outro"), it.get("vl_cred_sn"),
                       it.get("aliq_icms_st"), n["chave"], it.get("num_item")) for it in n["itens"]])
+                con.executemany(               # 2.1.29: código de barras e CEST, para conferir o produto do SPED
+                    "UPDATE itens_nota SET gtin=?, gtin_trib=?, cest=? WHERE chave=? AND origem='XML' AND num_item=? AND "
+                    "coalesce(gtin,'')=''", [(it.get("gtin"), it.get("gtin_trib"), it.get("cest"), n["chave"], it.get("num_item"))
+                                             for it in n["itens"] if it.get("gtin") or it.get("cest")])
             if n["chave"] in existentes and n.get("cred_sn_txt"):
                 con.execute("UPDATE notas_fiscais SET cred_sn_txt=? WHERE chave=? AND origem='XML'", (n["cred_sn_txt"], n["chave"]))
             if n["chave"] in existentes and n.get("vl_cred_sn"):  # a planilha não trazia o crédito do Simples; o XML traz

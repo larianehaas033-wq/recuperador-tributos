@@ -175,7 +175,20 @@ def vendas_com_debito(L_in, con=None, emp: int | None = None) -> dict:
                     saldo[x["c"]] = x["n"]
         except Exception:
             pass
+    for novo, velho in _equivalentes(L_in).items():
+        if novo not in saldo and velho in saldo:
+            saldo[novo] = saldo[velho]
     return saldo
+
+
+def _equivalentes(L) -> dict:
+    from .itens_sefaz import equivalentes
+    return equivalentes(g(L[0], 7), mes_do_arquivo(L))
+
+
+def _com_equivalentes(L, vendidos: set) -> set:
+    """O item que passou para o cadastro certo (ver itens_sefaz.py) e é a mesma mercadoria conta com as vendas do antigo."""
+    return vendidos | {novo for novo, velho in _equivalentes(L).items() if velho in vendidos}
 
 
 # ------------------------------------------------------------------ análise
@@ -241,8 +254,11 @@ def automaticas(L_in, escolhas: dict, con=None, empresa_id: int | None = None) -
     if not itens:
         return
     mes, mem = mes_do_arquivo(L_in), carregar(g(L_in[0], 7))
-    vendidos = _vendidos(L_in, mem, con, empresa_id, mes)
+    vendidos = _com_equivalentes(L_in, _vendidos(L_in, mem, con, empresa_id, mes))
     uso, rev = _historico(mem, con, empresa_id, mes)
+    for novo, velho in _equivalentes(L_in).items():
+        uso[novo] = uso[novo] | uso[velho]
+        rev[novo] = rev[novo] | rev[velho]
     part = _participantes(L_in)
     for c, r in itens:
         cod, doc = g(r, 3), part.get(g(c, 4), ("", ""))[0]
@@ -294,7 +310,8 @@ def analisar(L_in, L_out, escolhas: dict, con=None, empresa_id: int | None = Non
     de = _menos_meses(mes, MESES_HISTORICO)
     hist = {m: v for m, v in mem["meses"].items() if de <= m <= mes}
     hist.update(_do_banco(con, empresa_id, de, mes, set(hist)))
-    vendidos = set().union(*(v["vendidos"] for v in hist.values())) | _vendidos_sefaz(con, empresa_id, de, mes)
+    vendidos = _com_equivalentes(L_out, set().union(*(v["vendidos"] for v in hist.values())) | _vendidos_sefaz(
+        con, empresa_id, de, mes))
     uso_f, rev_f, uso_p, rev_p = (defaultdict(set) for _ in range(4))
     for m, v in hist.items():
         for tipo, por_f, por_p in (("uso", uso_f, uso_p), ("revenda", rev_f, rev_p)):
