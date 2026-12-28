@@ -24,6 +24,7 @@ from . import correcoes
 from .comum import INICIO_CBS, contem, norm
 from .consulta_ncm import aliquotas_efetivas, cesta_nacional, cesta_sc, consultar, so_digitos, tabela
 from ..parsers.sped_common import only_cnpj
+from .sugestao_icms import alcool_carburante
 
 DATA_REF = INICIO_CBS
 REGIMES = {"SIMPLES": "Simples Nacional (IBS e CBS no DAS)",
@@ -132,8 +133,11 @@ COMBUSTIVEIS = ("271012", "2710191", "2710192", "271020", "2711", "220710", "220
 PIS_COFINS_DAS = Decimal("15.5")   # parte aproximada de PIS/COFINS (hoje CBS) no DAS do comércio, segregada na monofásica
 
 
-def monofasico(ncm: str, cst_icms: str = "") -> bool:
+def monofasico(ncm: str, cst_icms: str = "", descricao: str = "") -> bool:
     n = so_digitos(ncm)
+    if n.startswith("2207") and descricao and (cst_icms or "")[-2:] != "61" \
+            and not alcool_carburante(carregar(), n, descricao):
+        return False                                   # álcool de limpeza (líquido ou gel): tributado normalmente
     if n.startswith("27101932") or n.startswith("2710193"):
         return False
     return any(n.startswith(x) for x in COMBUSTIVEIS) or (cst_icms or "")[-2:] == "61"
@@ -147,7 +151,7 @@ def calcular(c: dict, item: dict, margem_override=None) -> dict:
     simples = regime == "SIMPLES"
     regular_ibs = regime != "SIMPLES"           # IBS e CBS por fora (híbrido, Presumido, Real)
     ncm = so_digitos(item.get("ncm"))
-    mono = monofasico(ncm, item.get("cst_icms", ""))
+    mono = monofasico(ncm, item.get("cst_icms", ""), item.get("descricao", ""))
     st = bool(item.get("st")) or mono
     g = grupo_do(c, ncm)
     margem = D(margem_override if margem_override not in (None, "") else g["margem"])

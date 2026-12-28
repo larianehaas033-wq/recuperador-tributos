@@ -186,6 +186,8 @@ CREATE TABLE IF NOT EXISTS analises (
     criado_em     TEXT DEFAULT CURRENT_TIMESTAMP,
     periodo_ini   TEXT,
     periodo_fim   TEXT,
+    filtro_ini    TEXT,                      -- período escolhido por quem analisou (AAAA-MM); vazio = tudo
+    filtro_fim    TEXT,
     versao_regras TEXT,
     base_atualizada_em TEXT,
     selic_ate     TEXT,

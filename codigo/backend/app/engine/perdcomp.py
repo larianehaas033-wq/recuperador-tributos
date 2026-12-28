@@ -17,6 +17,7 @@ from pathlib import Path
 from .. import config, db
 from .comum import ZERO, D, data_pagamento, r2
 from .liquido import TESES_DESCONTO
+from .periodo import vendas_fora_da_efd
 
 CODIGO_RECEITA = {("PIS", True): "6912", ("COFINS", True): "5856", ("PIS", False): "8109", ("COFINS", False): "2172"}
 INICIO_MIT = "2025-01"      # DCTF extinta: PIS/COFINS declarados na DCTFWeb, pelo MIT (IN RFB 2.237/2024)
@@ -58,25 +59,6 @@ def _valor_pedido(c: dict, darf: dict) -> tuple[Decimal, Decimal]:
     return r2(indevido), r2(acrescimos)
 
 
-def vendas_fora_da_efd(con, empresa_id: int) -> list[dict]:
-    """Vendas autorizadas (XML ou planilha da SEFAZ) que não estão na EFD-Contribuições de um mês já importado.
-    Quem retifica o mês tem de incluí-las, e o PIS/COFINS delas reduz ou passa do que há a recuperar. NF-e sem
-    PIS/COFINS destacado fica de fora: em geral é nota sobre cupom (5.929), transferência ou remessa."""
-    return db.rows(con, """
-        WITH efd AS (SELECT n.chave FROM notas_fiscais n JOIN arquivos_sped a ON a.id = n.arquivo_id
-                     WHERE n.empresa_id = :e AND a.tipo = 'EFD_CONTRIB' AND n.chave IS NOT NULL),
-             fora AS (SELECT n.periodo, n.modelo, n.vl_doc,
-                             (SELECT COALESCE(SUM(COALESCE(i.vl_pis, 0) + COALESCE(i.vl_cofins, 0)), 0)
-                              FROM itens_nota i WHERE i.nota_id = n.id) AS imposto
-                      FROM notas_fiscais n JOIN arquivos_sped a ON a.id = n.arquivo_id
-                      WHERE n.empresa_id = :e AND a.tipo = 'XML_NFE' AND n.ind_oper = '1' AND n.ind_emit = '0'
-                        AND COALESCE(n.cancelada, 0) = 0 AND n.chave NOT IN (SELECT chave FROM efd)
-                        AND n.periodo IN (SELECT substr(periodo_ini, 1, 7) FROM arquivos_sped
-                                          WHERE empresa_id = :e AND tipo = 'EFD_CONTRIB'))
-        SELECT periodo, COUNT(*) AS notas, ROUND(SUM(vl_doc), 2) AS valor, ROUND(SUM(imposto), 2) AS imposto
-        FROM fora WHERE modelo = '65' OR imposto > 0 GROUP BY periodo ORDER BY periodo""", {"e": empresa_id})
-
-
 def pago_x_efd(con, empresa_id: int, darfs: dict) -> tuple[list[dict], list[dict]]:
     """(meses com DARF maior que o devido na EFD-Contribuições, meses com valor que pode estar em aberto).
     Mês sem nenhum DARF só conta depois de lida a lista do e-CAC daquele tributo: antes disso, só falta preencher."""
@@ -97,15 +79,19 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
     hoje = hoje or date.today()
     a = con.execute("SELECT empresa_id, resumo_json FROM analises WHERE id=?", (analise_id,)).fetchone()
     eid = a["empresa_id"]
-    competencias = json.loads(a["resumo_json"] or "{}")["liquido"]["por_competencia"]
+    resumo = json.loads(a["resumo_json"] or "{}")
+    competencias = resumo["liquido"]["por_competencia"]
     darfs = {(r["periodo"], r["tributo"]): r for r in db.rows(
         con, "SELECT * FROM perdcomp_darf WHERE empresa_id=?", (eid,))}
     efds = {(r["periodo_ini"] or "")[:7]: r for r in db.rows(
         con, "SELECT * FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (eid,))}
     regime_atual = con.execute("SELECT regime FROM empresas WHERE id=?", (eid,)).fetchone()["regime"]
 
-    fora = vendas_fora_da_efd(con, eid)
-    pago_a_mais, em_aberto = pago_x_efd(con, eid, darfs)
+    conf = resumo.get("conferencia") or {}  # só os meses da análise
+    ini, fim = conf.get("ini", "0000-00"), conf.get("fim", "9999-99")
+    fora = vendas_fora_da_efd(con, eid, ini, fim)
+    pago_a_mais, em_aberto = pago_x_efd(con, eid, darfs)   # dívida de qualquer mês atinge a restituição: sem filtro
+    pago_a_mais = [x for x in pago_a_mais if ini <= x["periodo"] <= fim]
     fora_no_mes = {x["periodo"]: x for x in fora}
     out, a_pagar = [], []
     for c in competencias:

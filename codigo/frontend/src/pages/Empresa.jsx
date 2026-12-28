@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { aguardar, api, brl, cnpj, competencia, dataHora, REGIME } from '../api'
 import { Aviso, Icon, Progresso, Titulo } from '../ui'
+import { PeriodoAnalise } from '../Periodo'
 import { MalhaEmpresa } from './Malha'
 
 function meses60() {
@@ -33,10 +34,10 @@ export default function Empresa({ id, ir }) {
   if (!d) return null
   const e = d.empresa
 
-  const analisar = async () => {
+  const analisar = async (per) => {
     setErro(null)
     try {
-      const { job: j } = await api.post(`/api/empresas/${id}/analisar`)
+      const { job: j } = await api.post(`/api/empresas/${id}/analisar`, { ini: per[0], fim: per[1] })
       const aid = await aguardar(j, setJob)
       ir('analise', aid)
     } catch (err) { setErro(err.message) } finally { setJob(null) }
@@ -97,7 +98,6 @@ export default function Empresa({ id, ir }) {
           </label>
           <button className="btn-ghost" onClick={() => ir('importar')}><Icon name="importar" />Importar mais</button>
           <button className="btn-primary" onClick={() => ir('cruzamento', id)}><Icon name="busca" />Cruzamento SPED x SEFAZ</button>
-          <button className="btn-gold" disabled={!!job} onClick={analisar}><Icon name="play" />Analisar agora</button>
         </>}>
         {e.nome}
       </Titulo>
@@ -107,12 +107,8 @@ export default function Empresa({ id, ir }) {
 
       <MalhaEmpresa empresaId={id} />
 
-      {d.faltando?.length > 0 && (
-        <div className="mb-4"><Aviso>
-          <div className="font-semibold">O que ainda falta importar</div>
-          <ul className="mt-1 list-disc pl-5">{d.faltando.map((x) => <li key={x.tipo}>{x.mensagem}</li>)}</ul>
-        </Aviso></div>
-      )}
+      <PeriodoAnalise key={id} id={id} ir={ir} ocupado={!!job} onAnalisar={analisar}
+        inicial={d.analises[0]?.filtro_ini ? [d.analises[0].filtro_ini, d.analises[0].filtro_fim] : null} />
       <div className="card mb-6 p-5">
         <div className="mb-3 flex items-baseline justify-between">
           <div className="font-semibold text-navy">Cobertura dos últimos 60 meses</div>
@@ -146,12 +142,13 @@ export default function Empresa({ id, ir }) {
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="card overflow-hidden lg:col-span-2">
           <div className="px-5 py-4 font-semibold text-navy">Análises</div>
-          {d.analises.length === 0 && <div className="px-5 pb-5 text-sm text-muted">Nenhuma análise ainda. Clique em <b>Analisar agora</b>.</div>}
+          {d.analises.length === 0 && <div className="px-5 pb-5 text-sm text-muted">Nenhuma análise ainda. Escolha o período acima e clique em <b>Analisar</b>.</div>}
           {d.analises.map((a) => (
             <button key={a.id} onClick={() => ir('analise', a.id)}
               className="flex w-full items-center justify-between border-t border-line px-5 py-3 text-left hover:bg-navy-50/60">
               <div>
                 <div className="text-sm font-semibold">Análise #{a.id}{a.desatualizada ? <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">desatualizada</span> : ''}</div>
+                <div className="text-xs">{a.periodo_ini ? `${competencia(a.periodo_ini)} a ${competencia(a.periodo_fim)}` : ''}{a.completo === false ? <span className="ml-2 font-semibold text-amber-700">dados incompletos</span> : ''}</div>
                 <div className="text-xs text-muted">{dataHora(a.criado_em)} · regras {a.versao_regras?.split(' ')[0]}</div>
               </div>
               <div className="num text-right text-sm font-semibold text-navy">

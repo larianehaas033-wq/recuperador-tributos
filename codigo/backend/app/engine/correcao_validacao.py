@@ -293,7 +293,7 @@ def _com_sugestao(L, c, res: dict) -> dict:
     return res
 
 
-CST_SEM_ICMS_PROPRIO = {"30", "40", "41", "50", "60"}
+CST_SEM_ICMS_PROPRIO = {"30", "40", "41", "50", "60", "61"}
 
 
 def icms_da_nota_vale(x: dict, sug: dict, de_terceiro: bool = False) -> dict:

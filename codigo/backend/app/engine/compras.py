@@ -26,19 +26,19 @@ def listar(con, empresa_id: int, ini: str, fim: str) -> list[dict]:
     per = (ini or "0000-00", fim or "9999-99")
     efd = con.execute(
         "SELECT i.chave, i.num_doc, i.data, i.num_item, i.cod_item, i.descricao, i.ncm, i.cfop, i.cst_icms, "
-        "i.vl_item, i.vl_desc, i.vl_icms, n.cnpj_emit "
+        "i.vl_item, i.vl_desc, i.vl_icms, i.periodo, n.cnpj_emit "
         "FROM itens_nota i JOIN arquivos_sped a ON a.id=i.arquivo_id LEFT JOIN notas_fiscais n ON n.id=i.nota_id "
-        "WHERE i.empresa_id=? AND a.tipo='EFD_ICMS_IPI' AND i.ind_oper='0' AND COALESCE(n.cancelada,0)=0 "
-        "AND i.periodo BETWEEN ? AND ?", (empresa_id, *per)).fetchall()
+        "WHERE i.empresa_id=? AND a.tipo='EFD_ICMS_IPI' AND i.ind_oper='0' AND COALESCE(n.cancelada,0)=0",
+        (empresa_id,)).fetchall()
     notas_efd = {r["chave"] for r in con.execute(
-        "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='SPED_ICMS' AND ind_oper='0' "
-        "AND periodo BETWEEN ? AND ?", (empresa_id, *per)) if r["chave"]}
+        "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='SPED_ICMS' AND ind_oper='0'",
+        (empresa_id,)) if r["chave"]}  # todos os meses: a compra de dezembro pode estar lançada em janeiro
     xml = con.execute(
         "SELECT i.chave, i.num_doc, i.data, i.num_item, i.cod_item, i.descricao, i.ncm, i.cfop, i.cst_icms, "
-        "i.vl_item, i.vl_desc, i.vl_icms, n.cnpj_emit, n.crt_emit "
+        "i.vl_item, i.vl_desc, i.vl_icms, i.periodo, n.cnpj_emit, n.crt_emit "
         "FROM itens_nota i JOIN arquivos_sped a ON a.id=i.arquivo_id JOIN notas_fiscais n ON n.id=i.nota_id "
-        "WHERE i.empresa_id=? AND a.tipo='XML_NFE' AND i.ind_oper='0' AND n.ind_emit='1' AND n.cancelada=0 "
-        "AND i.periodo BETWEEN ? AND ?", (empresa_id, *per)).fetchall()
+        "WHERE i.empresa_id=? AND a.tipo='XML_NFE' AND i.ind_oper='0' AND n.ind_emit='1' AND n.cancelada=0",
+        (empresa_id,)).fetchall()
     por_item = {(r["chave"], str(int(r["num_item"])) if str(r["num_item"] or "").isdigit() else r["num_item"]): r
                 for r in xml}
     usados, out = set(), []
@@ -55,6 +55,8 @@ def listar(con, empresa_id: int, ini: str, fim: str) -> list[dict]:
         x = por_item.get(k)
         if x is not None:
             usados.add(k)
+        if not per[0] <= (e["periodo"] or "") <= per[1]:
+            continue  # lançada em outro mês: aparece na análise do mês do lançamento
         dest, cred = _dest(x), e["vl_icms"] or 0.0
         if x is None:
             sit = "SEM_XML"
@@ -76,7 +78,7 @@ def listar(con, empresa_id: int, ini: str, fim: str) -> list[dict]:
             creditado=_r(cred), diferenca=None if dest is None or sit == "SIMPLES" else _r(dest - cred),
             situacao=sit))
     for k, x in por_item.items():
-        if k in usados:
+        if k in usados or not per[0] <= (x["periodo"] or "") <= per[1]:
             continue
         sit = "SEM_C170" if x["chave"] in notas_efd else "FORA_EFD"
         dest = _dest(x)

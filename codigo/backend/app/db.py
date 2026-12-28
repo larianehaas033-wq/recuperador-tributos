@@ -31,7 +31,7 @@ MIGRACOES = {"itens_nota": [("cst_ibscbs", "TEXT"), ("cclasstrib", "TEXT"), ("vl
                                ("vl_cred_sn", "REAL"), ("resumo_pis", "TEXT"),
                                ("ind_pag", "TEXT"), ("mod_frete", "TEXT"), ("cnpj_estab", "TEXT"), ("dt_sai", "TEXT"), ("cred_sn_txt", "TEXT")],
              "creditos_identificados": [("num_item", "TEXT")],
-             "analises": [("desatualizada", "INTEGER DEFAULT 0")],
+             "analises": [("desatualizada", "INTEGER DEFAULT 0"), ("filtro_ini", "TEXT"), ("filtro_fim", "TEXT")],
              "empresas": [("regime_manual", "TEXT")],
              "correcoes_produtos": [("enviado_em", "TEXT")],
              "prec_clientes": [("cesta_sc", "INTEGER DEFAULT 1")]}

@@ -230,7 +230,7 @@ class Avaliacao:
                 return ("maior", dif, f"CST {cst[0]}20, alíquota de {sug['aliq']:g}% com base reduzida (carga de {carga:.0f}%, cesta básica).",
                         "Cesta básica" in sug["motivo"] and not any(p in norm(i["descricao"]) for p in CESTA_DUVIDA))
             return "maior", dif, f"CST {cst[0]}00, alíquota de {sug['aliq']:g}%.", False
-        if cst[1:] in CST_ST and (True in comprado or list(self.base._candidatos_st("SC", ncm, self.data))):
+        if cst[1:] in CST_ST and (True in comprado or list(self.base._candidatos_st("SC", ncm, self.data, i["descricao"]))):
             return None                                     # comprado com ST, ou NCM que tem ST: CST 60 está coerente
         if cst[1:] in ("40", "41") and novo == "00":
             return "menor", dif, (f"Saiu isento, mas o NCM {ncm} não é de produto isento: corrigir o NCM do cadastro, se for "

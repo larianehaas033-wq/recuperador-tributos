@@ -159,15 +159,15 @@ def test_venda_autorizada_fora_da_efd_vira_aviso(aid, tmp_path):
         eid = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()["empresa_id"]
         arq = con.execute("INSERT INTO arquivos_sped (empresa_id, tipo, hash) VALUES (?,'XML_NFE','fora')", (eid,)).lastrowid
 
-        def nota(n, modelo, imposto, periodo="2025-03", cancelada=0, chave=None):
+        def nota(n, modelo, imposto, periodo="2025-03", cancelada=0, chave=None, cfop="5102"):
             nid = con.execute("INSERT INTO notas_fiscais (empresa_id, arquivo_id, origem, chave, modelo, periodo, ind_oper, "
                               "ind_emit, cancelada, vl_doc) VALUES (?,?,'XML',?,?,?,'1','0',?,100)",
                               (eid, arq, chave or str(n) * 44, modelo, periodo, cancelada)).lastrowid
-            con.execute("INSERT INTO itens_nota (nota_id, empresa_id, arquivo_id, origem, vl_pis, vl_cofins) "
-                        "VALUES (?,?,?,'XML',?,0)", (nid, eid, arq, imposto))
+            con.execute("INSERT INTO itens_nota (nota_id, empresa_id, arquivo_id, origem, cfop, vl_pis, vl_cofins) "
+                        "VALUES (?,?,?,'XML',?,?,0)", (nid, eid, arq, cfop, imposto))
         nota(1, "65", 1.65)
         nota(2, "65", 0)
-        nota(3, "55", 0)                        # sem imposto: nota sobre cupom, remessa
+        nota(3, "55", 0, cfop="5929")           # nota sobre cupom já emitido
         nota(4, "65", 9, cancelada=1)
         nota(5, "65", 9, periodo="2025-07")     # mês sem EFD importada
         nota(6, "55", 9, chave=VENDA)           # está na EFD
