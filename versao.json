@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.47",
+  "versao": "2.1.48",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.47.zip",
-  "sha256": "59be0edac616ae6ef4d03ec8c5836711c0a544aec02d25c1ff44740f83a53f63",
+  "pacote": "atualizacoes/sistema-2.1.48.zip",
+  "sha256": "8aad61bd8bcbaca913e9c2c3fb399bbcc01247a5a28ac92189e54ec6ddab6f74",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "Conferência do período mais clara: meses refeitos pela ECD aparecem como 'Resolvido pela ECD' e notas soltas abaixo de R$ 1.000 como 'Valor pequeno', sem travar o período; a estimativa não lista mais os meses recompostos"
+    "Período da análise com calendário próprio; toda venda fora da EFD aparece mês a mês com o valor exato e diz se está no SPED Fiscal; nota cancelada na SEFAZ e declarada na EFD aparece em Para conferir"
   ]
 }
