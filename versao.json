@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.39",
+  "versao": "2.1.40",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.39.zip",
-  "sha256": "181404e7cea0ced771f49cf19ea8ef952e55bcb6f42305cb19055388d1032700",
+  "pacote": "atualizacoes/sistema-2.1.40.zip",
+  "sha256": "aa12432b508e36c60ca1a79aa07524e183fb0e7778c5bcfa2fd9ce44503d4a30",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.23.1",
   "notas": [
-    "Aviso \"O que ainda falta importar\": logo depois de importar e na tela da empresa, o programa mostra os meses que faltam no meio do período (EFD-Contribuições, EFD ICMS/IPI, NF-e e NFC-e), os meses em que faltam os itens das NFC-e e os meses sem a EFD-Contribuições."
+    "Cobertura dos últimos 60 meses separada por documento: EFD-Contribuições, EFD ICMS/IPI, NF-e de entrada, NF-e de saída, NFC-e com itens, cupom ECF e NFC-e só no resumo (em amarelo quando faltam os itens)."
   ]
 }
