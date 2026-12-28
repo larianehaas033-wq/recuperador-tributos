@@ -129,7 +129,7 @@ export default function ProvasPerdcomp({ id, baixar }) {
         <button className="btn-ghost" disabled={lendo} onClick={() => input.current.click()}>{lendo ? 'Lendo...' : 'Enviar lista do e-CAC (PDF)'}</button>
         <input ref={input} type="file" multiple accept=".pdf" className="hidden" onChange={(e) => { lerLista([...e.target.files]); e.target.value = '' }} />
       </div>
-      {lista && <Aviso tipo="ok">{lista.preenchidos} pagamentos preenchidos. {lista.outros_meses > 0 && `Outros ${lista.outros_meses} são de meses sem EFD-Contribuições importada e ficaram de fora.`}</Aviso>}
+      {lista && <Aviso tipo="ok">{lista.preenchidos} pagamentos preenchidos. {lista.dctfweb > 0 && `${lista.dctfweb} DARF da DCTFWeb (código 1410) reconhecidos como PIS/COFINS pelo valor. `}{lista.divididos > 0 && `Em ${lista.divididos} mês o PIS e a COFINS saíram num DARF só: o valor foi dividido pela alíquota; confira no comprovante. `}{lista.outros_meses > 0 && `Outros ${lista.outros_meses} são de meses sem EFD-Contribuições importada e ficaram de fora.`}</Aviso>}
       <div className="card flex flex-wrap items-center gap-4 p-5">
         <div className="min-w-[260px] flex-1 text-sm">
           <div className="font-semibold text-navy">Pacote de provas</div>

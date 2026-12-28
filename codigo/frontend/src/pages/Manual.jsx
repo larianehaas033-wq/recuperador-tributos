@@ -24,7 +24,7 @@ const OBJETIVOS = [
     quando: 'Depois da análise, quando o cliente autorizar o pedido. O programa prepara o valor e as provas; o pedido é feito por você no e-CAC.',
     passos: [
       'Na análise, abra a aba "Provas PER/DCOMP". Cada linha é um pedido: a Receita exige um para cada DARF, com PIS e COFINS separados.',
-      'No e-CAC, em Consulta Comprovante de Pagamento, baixe o PDF da lista de pagamentos de PIS (6912) e de COFINS (5856). Clique em "Enviar lista do e-CAC (PDF)" e escolha os dois: o programa preenche a data, o valor e o número de cada DARF. O prazo de 5 anos conta dessa data. Se preferir, clique na linha e preencha à mão.',
+      'No e-CAC, em Consulta Comprovante de Pagamento, baixe o PDF da lista de pagamentos de PIS (6912) e de COFINS (5856). A partir de 2025 o PIS e a COFINS podem ter sido pagos no DARF da DCTFWeb (código 1410): nesse caso baixe a lista sem filtro de receita; o programa acha o PIS e a COFINS pelo valor (o maior é cerca de 4,6 vezes o menor) e deixa de fora o INSS, o IRPJ e a CSLL. Clique em "Enviar lista do e-CAC (PDF)" e escolha os dois: o programa preenche a data, o valor e o número de cada DARF. O prazo de 5 anos conta dessa data. Se preferir, clique na linha e preencha à mão.',
       'Se aparecer "Pode haver imposto em aberto", confira a Situação Fiscal no e-CAC antes de pedir: havendo dívida, a Receita pode usar a restituição para abater.',
       'A lista não serve como comprovante. Baixe também o comprovante de cada DARF e guarde no pacote.',
       'Clique em "Baixar pacote de provas" ANTES de importar a EFD retificadora no programa. O ZIP traz o passo a passo, o memorial, o cálculo item a item, as EFD transmitidas e as notas.',
