@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.41",
+  "versao": "2.1.42",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.41.zip",
-  "sha256": "2e68e855b361fe889b474f30305b0a97eb38d3c71477151237464faafc2049b9",
+  "pacote": "atualizacoes/sistema-2.1.42.zip",
+  "sha256": "064b6f0fda4d422e29ec47819cf7e1b9525308c0c42281be524d265a125c97f8",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.28.1",
+  "versao_regras": "2026.12.28.2",
   "notas": [
-    "Malha de PIS/COFINS: a venda sem PIS/COFINS separa \"NCM provavelmente errado no cadastro\" (ex.: ovos e café com NCM de outro produto) do \"imposto a menor\", mostra o PIS/COFINS estimado e os produtos principais, e deixa de fora perdas e descartes. Na tela aparecem os 15 primeiros números; a lista completa vai no Excel."
+    "Provas para o PER/DCOMP (um pedido por DARF, pacote em ZIP, lista de pagamentos do e-CAC), análise por período, valor líquido descontando crédito tomado errado nas compras, aviso de venda fora da EFD-Contribuições, álcool de limpeza e combustíveis"
   ]
 }
