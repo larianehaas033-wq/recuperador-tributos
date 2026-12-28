@@ -129,3 +129,61 @@ def test_relatorio_de_analise_antiga_pede_nova_analise():
         with db.tx() as con:
             con.execute("DELETE FROM analises WHERE empresa_id=?", (emp,))
             con.execute("DELETE FROM empresas WHERE id=?", (emp,))
+
+
+def test_credito_tomado_pela_aliquota_do_fornecedor_presumido():
+    """Lucro Real compra de Lucro Presumido: o crédito é de 1,65% e 7,6%, não de 0,65% e 3%."""
+    compra = dict(COMPRA, vl_bc_pis=100.0, aliq_pis=0.65, vl_pis=0.65, vl_bc_cofins=100.0, aliq_cofins=3.0, vl_cofins=3.0)
+    prod = {k: {"tipo_item": "00", "descricao": d} for k, d in (("B1", "BISCOITO RECHEADO 140G"), ("L1", "LEITE UHT INTEGRAL 1L"))}
+    c = rodar([item(cod_item="B1", ncm="19053100", descricao="BISCOITO RECHEADO 140G", **compra),
+               item(cod_item="L1", ncm="04012010", descricao="LEITE UHT INTEGRAL 1L", **compra)], produtos=prod)
+    assert {(x.cod_item, x.tese, x.tributo): x.valor_recuperar for x in c} == {
+        ("B1", "PISCOF_CREDITO_ENTRADA", "PIS"): Dec("1.00"), ("B1", "PISCOF_CREDITO_ENTRADA", "COFINS"): Dec("4.60"),
+        ("L1", "RISCO_CRED_ALIQ_ZERO", "PIS"): Dec("0.65"), ("L1", "RISCO_CRED_ALIQ_ZERO", "COFINS"): Dec("3.00")}
+
+
+def test_nota_do_mes_anterior_conta_na_competencia_do_arquivo(tmp_path):
+    from app.engine.runner import _itens
+    from app.importador import importar
+    from tests import fixtures
+    p = fixtures.efd_contribuicoes(tmp_path / "c.txt")
+    p.write_text(p.read_text("latin-1").replace(fixtures.CNPJ, "74111222000118").replace("05032024", "28022024"), "latin-1")
+    db.init()
+    try:
+        assert importar([p])[0]["status"] == "IMPORTADO"
+        with db.tx() as con:
+            emp = con.execute("SELECT id FROM empresas WHERE cnpj='74111222000118'").fetchone()["id"]
+            df = _itens(con, emp, "EFD_CONTRIB", "AND i.ind_oper='0'")
+        assert set(df["periodo"]) == {"2024-03"} and set(df["data"]) == {"2024-02-28"}
+    finally:
+        with db.tx() as con:
+            r = con.execute("SELECT id FROM empresas WHERE cnpj='74111222000118'").fetchone()
+        if r:
+            from app.main import excluir_empresa
+            excluir_empresa(r["id"])
+
+
+def _resumo_c175(itens, grupos, cst_efd=None):
+    from app.engine.runner import _pis_pelo_resumo
+    df = to_frame([item(chave="K", origem="XML", **i) for i in itens], COLS)
+    g = [dict(cfop="5102", vl_opr=o, vl_desc=0, cst_pis=c, vl_bc_pis=b, aliq_pis=1.65, vl_pis=round(b * .0165, 2) if c == "01" else 0,
+              cst_cofins=c, vl_bc_cofins=b, aliq_cofins=7.6, vl_cofins=0) for c, o, b in grupos]
+    d = _pis_pelo_resumo(df, {"K": json.dumps(g)}, cst_efd)
+    return [(r["cst_pis"], r["vl_bc_pis"], r["vl_pis"], r["pis_c175"]) for r in d.iter_rows(named=True)]
+
+
+def test_c175_manda_no_que_foi_pago():
+    a = dict(cod_item="A", vl_item=100.0, vl_icms=17.0)                                     # CST 01 na nota
+    b = dict(cod_item="B", vl_item=50.0, vl_icms=6.0, cst_pis="06", cst_cofins="06", vl_pis=0.0)
+    # EFD já tirou o ICMS da base: não existe ICMS na base para recuperar, mesmo com a nota destacando sobre 100
+    assert _resumo_c175([a, b], [("01", 100, 83), ("06", 50, 44)]) == [("01", 83, 1.37, "OK"), ("06", 0, 0, "")]
+    # nota com CST 06, EFD tributou tudo: os dois foram pagos
+    assert _resumo_c175([a, b], [("01", 150, 127)]) == [("01", 83, 1.37, "OK"), ("01", 44, .73, "OK")]
+    # nota com CST 01, EFD não tributou: nada foi pago
+    assert _resumo_c175([a], [("06", 100, 83)]) == [("06", 0, 0, "")]
+    # o produto certo sai pelo CST do mesmo código na EFD do mês
+    efd = {("2024-03", "A"): {False}, ("2024-03", "B"): {True}}
+    assert _resumo_c175([a, b], [("01", 50, 44), ("06", 100, 83)], efd) == [("06", 0, 0, ""), ("01", 44, .73, "OK")]
+    # não fecha: cabe no tributado = parcial; não cabe = a conferir
+    assert _resumo_c175([a], [("01", 120, 103), ("06", 5, 5)])[0][3] == "PARCIAL"
+    assert _resumo_c175([a], [("01", 60, 43), ("06", 40, 40)])[0][3] == "DUVIDA"

@@ -29,6 +29,9 @@ CST_CREDITO = {"50", "51", "52", "53", "54", "55", "56"}
 TIPO_REVENDA = {"00"}
 TIPO_INSUMO = {"01", "02", "06", "10"}
 TIPO_SEM_CREDITO = {"07", "08", "09"}  # uso e consumo, ativo imobilizado (crédito próprio), serviços
+DUVIDA_C175 = ("Não comprovado: o valor tributado no resumo da nota na EFD-Contribuições (C175) é menor que o dos "
+               "produtos tributados na nota.")
+ALIQ_CUMULATIVA = {"PIS": Decimal("0.65"), "COFINS": Decimal("3")}
 INICIO_TEMA_69 = "2017-03-16"
 INICIO_LEI_14592 = "2023-05-01"
 
@@ -201,6 +204,8 @@ class MotorPisCofins:
                         conf, motivo = "BAIXA", cn.alerta
                     elif cn.alerta:
                         motivo = f"{motivo} {cn.alerta}"
+                    if row.get("pis_c175") == "DUVIDA":
+                        conf, motivo = "BAIXA", DUVIDA_C175
                 devido, nota_lc224 = self._residual_lc224(regra, ncm, data, row, trib, bc, mono)
                 recuperar = r2(vl - devido)
                 marcados.add((row["rid"], trib))
@@ -218,8 +223,8 @@ class MotorPisCofins:
                                                    if devido > 0 else ""),
                     confianca=conf, regra_codigo=regra.codigo,
                     observacao=(f"{regra.grupo}. {motivo} {regra.observacao}"
-                                + (" Valor pago conforme o resumo da nota na EFD-Contribuições (C175), rateado pelo "
-                                   "valor do item: o XML da NFC-e veio sem PIS/COFINS." if row.get("pis_c175") else "")
+                                + (" Valor pago conforme o resumo da nota na EFD-Contribuições (C175)."
+                                   if row.get("pis_c175") else "")
                                 + nota_lc224).strip(),
                 ))
         return out
@@ -265,6 +270,8 @@ class MotorPisCofins:
                 else:
                     excesso = bc - (bruto - icms)
                     conf, obs = "BAIXA", "Exclusão parcial do ICMS na base; conferir composição da base."
+                if row.get("pis_c175") == "DUVIDA":
+                    conf, obs = "BAIXA", DUVIDA_C175
                 valor = min(vl, excesso * aliq / 100)
                 if valor < 0.01:
                     continue
@@ -384,24 +391,33 @@ class MotorPisCofins:
                 if cst == "73":
                     if zero:
                         continue  # aquisição a alíquota zero: sem crédito, CST correto
-                elif cst not in CST_SEM_CREDITO:
-                    continue
                 elif zero:
                     continue
                 aliq_c = self.aliq_em(row["periodo"])[0 if trib == "PIS" else 1]
-                valor = base_cred * aliq_c / 100
+                a_menor = cst in CST_CREDITO and vl > 0 and aliq == ALIQ_CUMULATIVA[trib]
+                if a_menor:  # copiou a alíquota do fornecedor do Lucro Presumido: falta a diferença
+                    valor = min(bc, base_cred) * (aliq_c - aliq) / 100
+                elif cst == "73" or cst in CST_SEM_CREDITO:
+                    valor = base_cred * aliq_c / 100
+                else:
+                    continue
                 if valor < 0.01:
                     continue
                 obs = motivo
                 if icms_fora:
                     obs += " Base sem o ICMS da compra (Lei 14.592/2023)."
+                if a_menor:
+                    obs += (f" Crédito tomado a {f'{aliq.normalize():f}'.replace('.', ',')}%, a alíquota do fornecedor. No Lucro Real "
+                            f"o crédito é de {f'{aliq_c.normalize():f}'.replace('.', ',')}% (Leis 10.637/2002 e 10.833/2003, art. 3º, "
+                            "§ 1º): aqui está só a diferença.")
                 if cst == "73":
                     obs += " CST 73 informado, mas o NCM não está na lista de alíquota zero."
                 out.append(Credito(
                     modulo="PIS_COFINS", tese=tese, tributo=trib, periodo=row["periodo"], data=data,
                     chave=row["chave"], num_doc=row["num_doc"], num_item=row.get("num_item"), cod_item=row["cod_item"],
                     descricao=row["descricao"], ncm=row["ncm"], cfop=cfop, cst_escriturado=cst, cst_correto="50",
-                    base_original=r2(bc), base_correta=r2(base_cred), valor_pago=0.0, valor_recuperar=r2(valor),
+                    base_original=r2(bc), base_correta=r2(min(bc, base_cred) if a_menor else base_cred),
+                    valor_pago=0.0, valor_recuperar=r2(valor),
                     natureza="CREDITO_EXTEMPORANEO", via="ADMINISTRATIVO_FEDERAL", fundamento=fund,
                     confianca=conf, regra_codigo="ART3_LEIS_10637_10833",
                     observacao=obs,

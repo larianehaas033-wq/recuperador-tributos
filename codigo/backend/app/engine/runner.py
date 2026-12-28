@@ -32,7 +32,9 @@ CRED_COLS = ["analise_id", "modulo", "tese", "tributo", "periodo", "data", "chav
 
 
 def _itens(con, empresa_id: int, tipo_arquivo: str, extra: str = "", params=()) -> pl.DataFrame:
-    cols = ", ".join(f"i.{c}" for c in ITEM_SELECT + ITEM_SELECT_EXTRA)
+    # nota do mês anterior escriturada neste: o PIS/COFINS entrou na apuração (e no DARF) do mês do arquivo
+    origem = {"periodo": "COALESCE(substr(a.periodo_ini, 1, 7), i.periodo)"} if tipo_arquivo == "EFD_CONTRIB" else {}
+    cols = ", ".join(f"{origem.get(c, 'i.' + c)} AS {c}" for c in ITEM_SELECT + ITEM_SELECT_EXTRA)
     sql = (f"SELECT {cols}, n.modelo AS modelo FROM itens_nota i JOIN arquivos_sped a ON a.id = i.arquivo_id "
            f"LEFT JOIN notas_fiscais n ON n.id = i.nota_id "
            f"WHERE i.empresa_id = ? AND a.tipo = ? AND COALESCE(n.cancelada, 0) = 0 {extra}")
@@ -190,29 +192,63 @@ def _preencher_regime_antigo(con, empresa_id: int) -> None:
             continue
 
 
-def _pis_pelo_resumo(do_xml: pl.DataFrame, resumos: dict) -> pl.DataFrame:
-    """NFC-e com PIS/COFINS zerado no XML, mas tributado no resumo da nota na EFD-Contribuições (C175): o que foi
-    pago está no C175. Rateia pelo valor do item, na mesma base (o C175 já pode excluir o ICMS) e alíquota do resumo,
-    só para itens com CST tributado no XML e quando o resumo da mesma nota tem CST tributado com valor."""
+def _pis_pelo_resumo(do_xml: pl.DataFrame, resumos: dict, cst_efd: dict | None = None) -> pl.DataFrame:
+    """Venda só resumida na EFD-Contribuições (C175) com os produtos vindos do XML ou da planilha da SEFAZ: o PIS/COFINS
+    pago é o do C175, e não o destacado na nota. Os dois podem divergir (produto com CST 06 na nota e 01 na EFD, ICMS
+    já excluído da base só na EFD), e usar o da nota inventaria ou esconderia crédito.
+
+    Itens tributados na EFD: o conjunto cuja soma bate com o valor tributado do C175 (pelo CST da nota; todos, se o
+    resumo só tem CST tributado; ou pelo CST do mesmo produto na EFD do mês). Se nada bate, ficam os tributados na nota:
+    provados quando cabem no valor tributado do C175 (pis_c175 = PARCIAL); senão, a conferir (DUVIDA)."""
     import json as _json
     trib = {"01", "02", "03"}
+    cst_efd = cst_efd or {}
+    notas = defaultdict(list)
     linhas_out = []
     for row in do_xml.iter_rows(named=True):
-        row = dict(row, pis_c175=False)
-        res = resumos.get(row["chave"])
-        if res and (row.get("vl_pis") or 0) <= 0 and (row.get("cst_pis") or "") in trib:
-            c = [x for x in _json.loads(res) if x.get("cst_pis") in trib and (x.get("vl_pis") or 0) > 0]
-            opr = sum(x["vl_opr"] for x in c)
-            if c and opr > 0:
-                fator = sum(x["vl_bc_pis"] for x in c) / opr
-                bruto = (row.get("vl_item") or 0) - (row.get("vl_desc") or 0)
-                bc = round(bruto * fator, 2)
-                ap = c[0]["aliq_pis"] or 0
-                ac = c[0]["aliq_cofins"] or 0
-                row.update(vl_bc_pis=bc, aliq_pis=ap, vl_pis=round(bc * ap / 100, 2),
-                           cst_cofins=row.get("cst_cofins") or row["cst_pis"], vl_bc_cofins=bc, aliq_cofins=ac,
-                           vl_cofins=round(bc * ac / 100, 2), pis_c175=True)
+        row = dict(row, pis_c175="")
         linhas_out.append(row)
+        if resumos.get(row["chave"]):
+            notas[row["chave"]].append(row)
+
+    def net(r):
+        return (r.get("vl_item") or 0) - (r.get("vl_desc") or 0)
+
+    for chave, itens in notas.items():
+        grupos = _json.loads(resumos[chave])
+        if not grupos:
+            continue
+        pagos = [g for g in grupos if g.get("cst_pis") in trib and (g.get("vl_pis") or 0) > 0]
+        livres = [g["cst_pis"] for g in grupos if g.get("cst_pis") not in trib]
+        opr = sum(g["vl_opr"] for g in pagos)
+        pela_nota = [r for r in itens if (r.get("cst_pis") or "") in trib]
+        situacao, tributados = "OK", []
+        if pagos:
+            pelo_cadastro = [r for r in itens if cst_efd.get((r["periodo"], r["cod_item"])) == {True}]
+            opcoes = [pela_nota] + ([itens] if len(pagos) == len(grupos) else []) + [pelo_cadastro]
+            tributados = next((o for o in opcoes if o and abs(sum(map(net, o)) - opr) <= 0.05), None)
+            if tributados is None:
+                tributados = pela_nota
+                situacao = "PARCIAL" if sum(map(net, pela_nota)) <= opr + 0.05 else "DUVIDA"
+        # a EFD tirou o ICMS da base? (na nota inteira a diferença entre operação e base é o ICMS dos itens)
+        icms = sum(r.get("vl_icms") or 0 for r in itens)
+        fora = sum(g["vl_opr"] - g["vl_bc_pis"] for g in grupos)
+        icms_trib = sum(r.get("vl_icms") or 0 for r in tributados)
+        fora_trib = sum(g["vl_opr"] - g["vl_bc_pis"] for g in pagos)
+        sem_icms = icms > 0 and (abs(fora - icms) <= 0.05 or abs(fora_trib - icms_trib) <= 0.05)
+        ids = {id(r) for r in tributados}
+        for r in itens:
+            if id(r) not in ids:
+                cst = r["cst_pis"] if (r.get("cst_pis") or "") not in trib else (livres[0] if livres else r["cst_pis"])
+                r.update(cst_pis=cst, vl_bc_pis=0.0, vl_pis=0.0, cst_cofins=cst, vl_bc_cofins=0.0, vl_cofins=0.0)
+                continue
+            g = pagos[0]
+            bc = net(r) - (r.get("vl_icms") or 0) if sem_icms else net(r) * sum(x["vl_bc_pis"] for x in pagos) / opr
+            bc = round(max(bc, 0), 2)
+            ap, ac = g["aliq_pis"] or 0, g["aliq_cofins"] or 0
+            r.update(cst_pis=g["cst_pis"], vl_bc_pis=bc, aliq_pis=ap, vl_pis=round(bc * ap / 100, 2),
+                     cst_cofins=g.get("cst_cofins") or g["cst_pis"], vl_bc_cofins=bc, aliq_cofins=ac,
+                     vl_cofins=round(bc * ac / 100, 2), pis_c175=situacao)
     return pl.DataFrame(linhas_out, schema_overrides={k: v for k, v in do_xml.schema.items()}, infer_schema_length=None)
 
 
@@ -478,7 +514,11 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         do_xml = xml_saidas.filter(pl.col("chave").is_in(list(chaves)))
         cobertas = set(do_xml["chave"].unique().to_list()) if do_xml.height else set()
         if do_xml.height:  # os produtos dessas vendas vêm do XML da própria nota
-            do_xml = _pis_pelo_resumo(do_xml, {r["chave"]: r["resumo_pis"] for r in sem_itens if r["chave"]})
+            cst_efd = defaultdict(set)  # o produto sai tributado na EFD do mês? (C170 e cupom ECF)
+            for per, cod, cst in itens_contrib.filter(pl.col("ind_oper") == "1").select(
+                    "periodo", "cod_item", "cst_pis").drop_nulls().iter_rows():
+                cst_efd[(per, cod)].add(cst in ("01", "02", "03"))
+            do_xml = _pis_pelo_resumo(do_xml, {r["chave"]: r["resumo_pis"] for r in sem_itens if r["chave"]}, cst_efd)
             itens_contrib = pl.concat([itens_contrib.drop("rid"), do_xml.drop("rid")], how="diagonal_relaxed")
             itens_contrib = itens_contrib.with_row_index("rid")
         faltam = [r for r in sem_itens if r["chave"] not in cobertas and dentro(r["periodo"])]
