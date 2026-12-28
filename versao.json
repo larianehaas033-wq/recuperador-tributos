@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.44",
+  "versao": "2.1.45",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.44.zip",
-  "sha256": "b7887f94adc9240c6ed974953e7bcc53996e89e49ebe151823c06c467d03e5a6",
+  "pacote": "atualizacoes/sistema-2.1.45.zip",
+  "sha256": "dbdb18ef502bb2f0684c3903b2900df2083c50b1c3a9ac71541d9bc4d98d59c6",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "Tela da empresa: período e botão Analisar no alto; malha em resumo por tipo de alerta; carregando em cada quadro; vendas fora da EFD por valor e meses pequenos juntos; marcar mês como conferido com observação; cobertura abre nos meses recentes; nomes de arquivo longos não empurram as tabelas"
+    "Análise: estimativa separada dos meses em que a EFD-Contribuições não traz as vendas (NFC-e/NF-e e crédito do SPED Fiscal); coluna Cálculo no mês a mês com ✓, ! (estimado) e ✗ dizendo o arquivo a buscar e onde; DARF de mês sem EFD entra pela lista do e-CAC"
   ]
 }
