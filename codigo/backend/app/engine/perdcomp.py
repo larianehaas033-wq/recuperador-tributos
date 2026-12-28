@@ -53,6 +53,25 @@ def _valor_pedido(c: dict, darf: dict) -> tuple[Decimal, Decimal]:
     return r2(indevido), r2(acrescimos)
 
 
+def vendas_fora_da_efd(con, empresa_id: int) -> list[dict]:
+    """Vendas autorizadas (XML ou planilha da SEFAZ) que não estão na EFD-Contribuições de um mês já importado.
+    Quem retifica o mês tem de incluí-las, e o PIS/COFINS delas reduz ou passa do que há a recuperar. NF-e sem
+    PIS/COFINS destacado fica de fora: em geral é nota sobre cupom (5.929), transferência ou remessa."""
+    return db.rows(con, """
+        WITH efd AS (SELECT n.chave FROM notas_fiscais n JOIN arquivos_sped a ON a.id = n.arquivo_id
+                     WHERE n.empresa_id = :e AND a.tipo = 'EFD_CONTRIB' AND n.chave IS NOT NULL),
+             fora AS (SELECT n.periodo, n.modelo, n.vl_doc,
+                             (SELECT COALESCE(SUM(COALESCE(i.vl_pis, 0) + COALESCE(i.vl_cofins, 0)), 0)
+                              FROM itens_nota i WHERE i.nota_id = n.id) AS imposto
+                      FROM notas_fiscais n JOIN arquivos_sped a ON a.id = n.arquivo_id
+                      WHERE n.empresa_id = :e AND a.tipo = 'XML_NFE' AND n.ind_oper = '1' AND n.ind_emit = '0'
+                        AND COALESCE(n.cancelada, 0) = 0 AND n.chave NOT IN (SELECT chave FROM efd)
+                        AND n.periodo IN (SELECT substr(periodo_ini, 1, 7) FROM arquivos_sped
+                                          WHERE empresa_id = :e AND tipo = 'EFD_CONTRIB'))
+        SELECT periodo, COUNT(*) AS notas, ROUND(SUM(vl_doc), 2) AS valor, ROUND(SUM(imposto), 2) AS imposto
+        FROM fora WHERE modelo = '65' OR imposto > 0 GROUP BY periodo ORDER BY periodo""", {"e": empresa_id})
+
+
 def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
     hoje = hoje or date.today()
     a = con.execute("SELECT empresa_id, resumo_json FROM analises WHERE id=?", (analise_id,)).fetchone()
@@ -64,6 +83,8 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
         con, "SELECT * FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (eid,))}
     regime_atual = con.execute("SELECT regime FROM empresas WHERE id=?", (eid,)).fetchone()["regime"]
 
+    fora = vendas_fora_da_efd(con, eid)
+    fora_no_mes = {x["periodo"]: x for x in fora}
     out, a_pagar = [], []
     for c in competencias:
         per, trib = c["periodo"], c["tributo"]
@@ -92,6 +113,10 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
                 falta.append("Trocar pela EFD-Contribuições transmitida (a importada não tem assinatura)")
             if c["recolhido"] is None:
                 falta.append("Conferir o valor devido no mês (M200/M600 não importado)")
+            if per in fora_no_mes:
+                n = fora_no_mes[per]["notas"]
+                falta.append(f"Incluir na EFD retificadora {'a venda que ficou' if n == 1 else f'as {n} vendas que ficaram'}"
+                             " de fora e refazer a conta")
             if not informado or not D(darf.get("principal")):
                 falta.append("Informar a data e o valor do DARF")
             elif principal <= 0:
@@ -114,7 +139,7 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
             "darf": {k: darf.get(k) for k in CAMPOS}, "falta": falta,
             "situacao": "ENVIADO" if enviado else ("PRONTO" if not falta else "FALTA"),
         })
-    return {"empresa_id": eid, "fichas": out, "a_pagar": a_pagar,
+    return {"empresa_id": eid, "fichas": out, "a_pagar": a_pagar, "vendas_fora": fora,
             "total_pedido": r2(sum((f["valor_pedido"] for f in out), ZERO)),
             "prontos": sum(f["situacao"] == "PRONTO" for f in out),
             "enviados": sum(f["situacao"] == "ENVIADO" for f in out)}

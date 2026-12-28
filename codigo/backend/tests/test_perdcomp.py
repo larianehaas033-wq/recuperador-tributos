@@ -134,6 +134,54 @@ def test_pacote(aid):
     assert any("sem o XML" in x for x in r["faltando"])
 
 
+def test_pacote_so_traz_o_que_foi_pedido(aid):
+    """Item de mês sem pedido não entra no memorial nem no Excel: a soma tem de fechar com os pedidos."""
+    with db.tx() as con:
+        c = dict(con.execute("SELECT * FROM creditos_identificados WHERE analise_id=? AND tributo='PIS' "
+                             "AND natureza<>'RISCO' LIMIT 1", (aid,)).fetchone())
+        c.pop("id")
+        c.update(periodo="2025-04", chave="9" * 44)
+        novo = con.execute(f"INSERT INTO creditos_identificados ({', '.join(c)}) VALUES ({','.join('?' * len(c))})",
+                           tuple(c.values())).lastrowid
+    try:
+        r = gerar_pacote(aid, hoje=HOJE)
+        assert r["notas"] == 2
+        with zipfile.ZipFile(r["caminho"]) as z:
+            wb = load_workbook(io.BytesIO(z.read("2 - Memoria de calculo.xlsx")))
+        assert {x[0] for x in wb["Itens pagos a mais"].iter_rows(min_row=2, values_only=True)} == {"03/2025"}
+    finally:
+        with db.tx() as con:
+            con.execute("DELETE FROM creditos_identificados WHERE id=?", (novo,))
+
+
+def test_venda_autorizada_fora_da_efd_vira_aviso(aid, tmp_path):
+    with db.tx() as con:
+        eid = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()["empresa_id"]
+        arq = con.execute("INSERT INTO arquivos_sped (empresa_id, tipo, hash) VALUES (?,'XML_NFE','fora')", (eid,)).lastrowid
+
+        def nota(n, modelo, imposto, periodo="2025-03", cancelada=0, chave=None):
+            nid = con.execute("INSERT INTO notas_fiscais (empresa_id, arquivo_id, origem, chave, modelo, periodo, ind_oper, "
+                              "ind_emit, cancelada, vl_doc) VALUES (?,?,'XML',?,?,?,'1','0',?,100)",
+                              (eid, arq, chave or str(n) * 44, modelo, periodo, cancelada)).lastrowid
+            con.execute("INSERT INTO itens_nota (nota_id, empresa_id, arquivo_id, origem, vl_pis, vl_cofins) "
+                        "VALUES (?,?,?,'XML',?,0)", (nid, eid, arq, imposto))
+        nota(1, "65", 1.65)
+        nota(2, "65", 0)
+        nota(3, "55", 0)                        # sem imposto: nota sobre cupom, remessa
+        nota(4, "65", 9, cancelada=1)
+        nota(5, "65", 9, periodo="2025-07")     # mês sem EFD importada
+        nota(6, "55", 9, chave=VENDA)           # está na EFD
+    try:
+        f = _fichas(aid)
+        assert f["vendas_fora"] == [dict(periodo="2025-03", notas=2, valor=200.0, imposto=1.65)]
+        assert any("as 2 vendas que ficaram de fora" in x for x in f["fichas"][0]["falta"])
+        assert gerar_pacote(aid, hoje=HOJE)["caminho"]
+    finally:
+        with db.tx() as con:
+            con.execute("DELETE FROM arquivos_sped WHERE id=?", (arq,))
+    assert _fichas(aid)["vendas_fora"] == []
+
+
 def test_planilha_de_varias_empresas_fica_fora(aid, tmp_path):
     from app.reports.provas import _origens
     p = tmp_path / "itens.xlsx"

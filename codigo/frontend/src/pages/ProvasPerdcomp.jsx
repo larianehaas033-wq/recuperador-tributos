@@ -99,7 +99,7 @@ export default function ProvasPerdcomp({ id, baixar }) {
 
   if (erro && !d) return <Aviso tipo="erro">{erro}</Aviso>
   if (!d) return <div className="card p-6 text-sm text-muted">Montando os pedidos...</div>
-  if (!d.fichas.length) return <Aviso tipo="info">Não há PIS/COFINS pago a mais para pedir de volta nesta análise.</Aviso>
+  if (!d.fichas.length && !d.vendas_fora.length) return <Aviso tipo="info">Não há PIS/COFINS pago a mais para pedir de volta nesta análise.</Aviso>
   return (
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-4">
@@ -124,6 +124,14 @@ export default function ProvasPerdcomp({ id, baixar }) {
       )}
       {d.a_pagar.length > 0 && (
         <Aviso>Em {d.a_pagar.map((x) => `${competencia(x.periodo)} (${x.tributo}, ${brl(x.valor)})`).join('; ')}, o crédito errado nas compras passa do que há a recuperar. Ao retificar, aparece esse valor a pagar, mais multa e juros.</Aviso>
+      )}
+      {d.vendas_fora.length > 0 && (
+        <Aviso tipo="erro"><b>Resolva antes de pedir: há vendas que não estão na EFD-Contribuições.</b>
+          <ul className="mt-1 list-disc pl-5">{d.vendas_fora.map((x) => (
+            <li key={x.periodo}>{competencia(x.periodo)}: {x.notas} {x.notas === 1 ? 'nota' : 'notas'}, {brl(x.valor)} em vendas, {brl(x.imposto)} de PIS/COFINS destacado</li>
+          ))}</ul>
+          <p className="mt-1">Confira se foram declaradas de outra forma. Se não foram, esse imposto é devido (menos o crédito das compras do mês) e pode passar do que há a recuperar.</p>
+        </Aviso>
       )}
       <div className="card overflow-x-auto">
         <table className="w-full">

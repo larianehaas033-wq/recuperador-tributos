@@ -122,6 +122,12 @@ class _Planilha:
         return n
 
 
+def _dos_pedidos(filtro: str, f: dict) -> str:
+    """Só os itens dos meses e tributos que viram pedido: os outros não fazem parte do valor nem da prova."""
+    pares = ", ".join(f"('{x['periodo']}','{x['tributo']}')" for x in f["fichas"])
+    return f"{filtro} AND (periodo, tributo) IN (VALUES {pares})"
+
+
 def _itens(aid: int, filtro: str):
     """Itens do banco em lotes, sem segurar a trava enquanto o Excel é gravado."""
     ultimo = 0
@@ -151,6 +157,7 @@ SITUACAO = {"PRONTO": "Pronto para pedir", "ENVIADO": "Pedido enviado", "FALTA":
 
 
 def _excel(destino: Path, aid: int, f: dict, base, arquivos: list[dict]) -> None:
+    pago_a_mais, credito_errado = _dos_pedidos(pc.FILTRO_PAGO_A_MAIS, f), _dos_pedidos(pc.FILTRO_CREDITO_ERRADO, f)
     p = _Planilha()
     nome = lambda t: base.teses.get(t, {}).get("nome", t)  # noqa: E731
     p.aba("Pedidos (1 por DARF)", [
@@ -172,7 +179,7 @@ def _excel(destino: Path, aid: int, f: dict, base, arquivos: list[dict]) -> None
                   ("Como foi conferido", 70, "")]
     p.aba("Por que é indevido", col_motivo, (
         [nome(m["tese"]), m["ncm"], m["de"], m["para"], m["exemplo"], m["produtos"], m["itens"], m["pis"], m["cofins"],
-         m["fundamento"], m["observacao"]] for m in _motivos(aid, pc.FILTRO_PAGO_A_MAIS)))
+         m["fundamento"], m["observacao"]] for m in _motivos(aid, pago_a_mais)))
     col_item = [("Competência", 12, ""), ("Data", 11, ""), ("Chave da nota", 47, ""), ("Nota (item)", 16, ""), ("Cód. item", 12, ""),
                 ("Produto", 36, ""), ("NCM", 11, ""), ("CFOP", 7, ""), ("Tributo", 9, ""), ("CST na EFD", 8, ""),
                 ("CST certo", 8, ""), ("Base na EFD", 13, "R$"), ("Base certa", 13, "R$")]
@@ -183,9 +190,9 @@ def _excel(destino: Path, aid: int, f: dict, base, arquivos: list[dict]) -> None
                 c["base_correta"], *fim, nome(c["tese"]), c["regra_codigo"]]
     fim = [("Motivo", 40, ""), ("Regra", 24, "")]
     p.aba("Itens pagos a mais", col_item + [("Valor pago", 12, "R$"), ("Pago a mais", 12, "R$")] + fim,
-          (linha(c, c["valor_pago"], c["valor_recuperar"]) for c in _itens(aid, pc.FILTRO_PAGO_A_MAIS)))
+          (linha(c, c["valor_pago"], c["valor_recuperar"]) for c in _itens(aid, pago_a_mais)))
     p.aba("Crédito a retirar", col_item + [("Crédito a retirar", 13, "R$")] + fim,
-          (linha(c, c["valor_recuperar"]) for c in _itens(aid, pc.FILTRO_CREDITO_ERRADO)),
+          (linha(c, c["valor_recuperar"]) for c in _itens(aid, credito_errado)),
           "Nenhum crédito tomado errado comprovado nas compras.")
     p.aba("Documentos a juntar", [("Documento", 60, ""), ("Onde pegar", 60, ""), ("Para que serve", 70, "")], DOCUMENTOS)
     p.aba("Arquivos do pacote", [("Arquivo", 80, ""), ("O que é", 40, ""), ("Assinatura digital", 20, ""),
@@ -250,7 +257,7 @@ def _leia_primeiro(destino: Path, e: dict, f: dict, faltando: list[str]) -> None
     d = _Pdf("Leia primeiro: como pedir e como provar", f"{e['nome']}  |  CNPJ {_cnpj(e['cnpj'])}  |  uso do escritório")
     d.texto(f"{len(f['fichas'])} pedidos, um para cada DARF, somando {_brl(f['total_pedido'])} em valor original. A Selic é "
             "calculada pela Receita e não entra no valor digitado.", True, 10.5)
-    if faltando or f["a_pagar"] or any(x["falta"] for x in f["fichas"]):
+    if faltando or f["a_pagar"] or f["vendas_fora"] or any(x["falta"] for x in f["fichas"]):
         d.titulo("Antes de pedir, falta")
         contagem = defaultdict(list)
         for x in f["fichas"]:
@@ -263,6 +270,15 @@ def _leia_primeiro(destino: Path, e: dict, f: dict, faltando: list[str]) -> None
         for x in f["a_pagar"]:
             d.texto(f"- {_mes(x['periodo'])} {x['tributo']}: o crédito errado nas compras passa do que há a recuperar. "
                     f"Ao retificar esse mês aparecem {_brl(x['valor'])} a pagar, mais multa e juros.")
+    if f["vendas_fora"]:
+        d.titulo("Atenção: vendas que não estão na EFD")
+        d.texto("Estas notas foram autorizadas na SEFAZ e não aparecem na EFD-Contribuições do mês. Confira se foram "
+                "declaradas de outra forma. Se não foram, o imposto delas é devido e pode passar do que há a recuperar: "
+                "resolva isso antes de enviar qualquer pedido.")
+        d.tabela(["Mês", "Notas", "Valor das vendas", "PIS/COFINS nas notas"],
+                 [[_mes(x["periodo"]), str(x["notas"]), _brl(x["valor"]), _brl(x["imposto"])] for x in f["vendas_fora"]],
+                 (40, 32, 55, 55), direita=(1, 2, 3))
+        d.texto("O PIS/COFINS acima é o destacado nas notas, sem descontar o crédito das compras desses meses.")
     d.titulo("Passo a passo")
     for i, (a, b) in enumerate(PASSOS, 1):
         d.texto(f"{i}. {a}", True)
@@ -290,7 +306,8 @@ def _memorial(destino: Path, a: dict, e: dict, f: dict, aid: int, base, n_xml: i
             f"{'na competência de ' + _mes(meses[0]) if len(meses) == 1 else f'nas competências de {_mes(meses[0])} a {_mes(meses[-1])}'}, com atualização pela Selic na forma da lei. "
             "Base: CTN, arts. 165 e 168; Lei 9.430/1996, art. 74; IN RFB 2.055/2021.")
     d.titulo("2. O erro")
-    pagos, errados = _motivos(aid, pc.FILTRO_PAGO_A_MAIS), _motivos(aid, pc.FILTRO_CREDITO_ERRADO)
+    pagos = _motivos(aid, _dos_pedidos(pc.FILTRO_PAGO_A_MAIS, f))
+    errados = _motivos(aid, _dos_pedidos(pc.FILTRO_CREDITO_ERRADO, f))
 
     def por_tese(ms):
         g = {}
@@ -317,6 +334,13 @@ def _memorial(destino: Path, a: dict, e: dict, f: dict, aid: int, base, n_xml: i
             "a descrição do produto foram conferidos com a lei vigente na data da nota. Do valor pago a mais foi descontado "
             "o crédito tomado errado nas compras, dentro do mesmo mês e tributo, e o resultado ficou limitado ao valor "
             "devido apurado no mês (registros M200 e M600). O cálculo item a item está em \"2 - Memoria de calculo.xlsx\".")
+    bruto = r2(sum((D(x["bruto"]) for x in fs), ZERO))
+    desconto = r2(sum((D(x["desconto"]) for x in fs), ZERO))
+    outros = r2(D(f["total_pedido"]) - (bruto - desconto))
+    d.texto(f"A conta: {_brl(bruto)} pagos a mais, menos {_brl(desconto)} de crédito errado nas compras"
+            + (f", {'mais' if outros > 0 else 'menos'} {_brl(abs(outros))} de ajuste (parte que fica como saldo credor, valor "
+               "do DARF informado e multa e juros proporcionais)" if outros else "")
+            + f", igual a {_brl(f['total_pedido'])}.", True)
     d.titulo("Valor por DARF")
     d.tabela(["Mês", "Tributo", "Código", "Pago em", "Devido na EFD", "Valor certo", "A maior"],
              [[_mes(x["periodo"]), x["tributo"], x["codigo_receita"] or "ver DARF",
@@ -340,18 +364,21 @@ def _memorial(destino: Path, a: dict, e: dict, f: dict, aid: int, base, n_xml: i
 
 
 # ------------------------------------------------------------------------------------------ arquivos
-def _chaves(aid: int) -> set[str]:
+def _chaves(aid: int, f: dict) -> set[str]:
     with db.tx() as con:
         return {r["chave"] for r in con.execute(
             f"SELECT DISTINCT chave FROM creditos_identificados WHERE analise_id=? AND chave IS NOT NULL AND chave<>'' "
-            f"AND (({pc.FILTRO_PAGO_A_MAIS}) OR ({pc.FILTRO_CREDITO_ERRADO}))", (aid,))}
+            f"AND (({_dos_pedidos(pc.FILTRO_PAGO_A_MAIS, f)}) OR ({_dos_pedidos(pc.FILTRO_CREDITO_ERRADO, f)}))", (aid,))}
 
 
-def _origens(eid: int) -> tuple[list[Path], list[tuple[Path, bool]]]:
-    """Onde estão os XMLs importados e as planilhas da SEF (com a marca de planilha que também tem outra empresa)."""
+def _origens(eid: int, chaves: set[str] | None = None) -> tuple[list[Path], list[tuple[Path, bool]]]:
+    """Onde estão os XMLs importados e as planilhas da SEF (com a marca de planilha que também tem outra empresa).
+    Com as chaves do pedido, só as planilhas que têm alguma dessas notas."""
     xmls, planilhas = [], []
     with db.tx() as con:
-        arqs = db.rows(con, "SELECT caminho, hash FROM arquivos_sped WHERE empresa_id=? AND tipo='XML_NFE'", (eid,))
+        arqs = db.rows(con, "SELECT id, caminho, hash FROM arquivos_sped WHERE empresa_id=? AND tipo='XML_NFE'", (eid,))
+        do_pedido = None if chaves is None else {r["arquivo_id"] for r in con.execute(
+            "SELECT arquivo_id, chave FROM notas_fiscais WHERE empresa_id=? AND origem='XML'", (eid,)) if r["chave"] in chaves}
         for a in arqs:
             # o hash do lote leva a empresa no fim: outro sufixo com o mesmo começo é outra empresa no mesmo arquivo
             comeco = (a["hash"] or "").rsplit("-", 1)[0]
@@ -362,6 +389,8 @@ def _origens(eid: int) -> tuple[list[Path], list[tuple[Path, bool]]]:
                 if not c or not p.exists():
                     continue
                 if p.suffix.lower() in PLANILHAS:
+                    if do_pedido is not None and a["id"] not in do_pedido:
+                        continue
                     planilhas.append((p, bool(outras)))
                 elif p.suffix.lower() == ".xml" and config.DATA_DIR in p.parents:
                     xmls.append(p.parent)     # lote enviado pela tela: a lista gravada é cortada, a pasta tem todos
@@ -443,8 +472,8 @@ def gerar_pacote(aid: int, progress=None, hoje: date | None = None) -> dict:
                 arquivos.append(dict(nome=n, tipo=f"EFD-Contribuições {q['finalidade'] or ''} {_mes(per)}",
                                      assinado="Sim" if q["assinado"] else "Não", sha=q["hash"]))
             avisar("Procurando os XMLs das notas", 0.15)
-            chaves = _chaves(aid)
-            xmls, planilhas = _origens(f["empresa_id"])
+            chaves = _chaves(aid, f)
+            xmls, planilhas = _origens(f["empresa_id"], chaves)
             achados = 0
             for k, dados in _procurar_xmls(xmls, chaves):
                 n = f"{P_DOCS}/XML/{k}.xml"
