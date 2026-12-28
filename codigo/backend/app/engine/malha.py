@@ -152,6 +152,11 @@ INFO = {
         fundamento="CST 04/06/07 exige previsão legal (Lei 10.147/2000, 10.925/2004, 10.865/2004 e outras). Sem ela, a "
                    "receita é tributada: PIS/COFINS declarado a menor.",
         corrigir="Corrigir o CST no cadastro, retificar a EFD-Contribuições e recolher a diferença."),
+    "SAIDA_SEM_TRIBUTO_NCM": dict(
+        titulo="Venda sem PIS/COFINS com NCM provavelmente errado no cadastro", tributo="PIS/COFINS",
+        fundamento="A descrição indica produto com alíquota zero ou monofásico pela lei (base de regras do programa), "
+                   "mas o NCM do cadastro é de outro produto, sem esse benefício. Na fiscalização vale o NCM informado.",
+        corrigir="Corrigir o NCM no cadastro do produto (e na EFD, se for retificar). O CST sem tributo pode estar certo."),
     "COMPRA_COMO_ST_FORA_DA_ST": dict(
         titulo="Compra escriturada como ST de produto que não tem mais ST", tributo="ICMS",
         fundamento="RICMS/SC-01, Anexo 1-A: o produto não consta da lista de ST vigente na data (medicamentos, "
@@ -175,12 +180,18 @@ INFO = {
 OPERACAO = {"0": "Entrada", "1": "Saída"}
 
 
+MAX_NUMEROS_TELA = 15
+
+
 def _alerta(codigo, gravidade, periodo=None, documento=None, valor=None, detalhe="", operacao=None, numeros=None,
             **extra):
     i = INFO[codigo]
     nums = [str(x) for x in (numeros or []) if x not in (None, "")]
+    tela = ", ".join(nums[:MAX_NUMEROS_TELA]) + (f" e mais {len(nums) - MAX_NUMEROS_TELA} (lista completa no Excel)"
+                                                 if len(nums) > MAX_NUMEROS_TELA else "")
     return dict(codigo=codigo, gravidade=gravidade, titulo=i["titulo"], tributo=i["tributo"], periodo=periodo,
-                operacao=OPERACAO.get(operacao, operacao), numero=", ".join(nums), documento=documento,
+                operacao=OPERACAO.get(operacao, operacao), numero=tela, numero_completo=", ".join(nums),
+                documento=documento,
                 valor=round(valor, 2) if valor is not None else None, detalhe=detalhe,
                 fundamento=i["fundamento"], corrigir=i["corrigir"], **extra)
 
@@ -409,7 +420,8 @@ def verificar(con, empresa_id: int, regras=None) -> list[dict]:
 
     # saída sem tributo sem previsão legal (usa as regras do programa)
     if regras is not None:
-        from .coerencia import conferir
+        from .coerencia import conferir, controle_interno
+        tipicos = {t[0]: t for t in (regras.coerencia or {}).get("descricao_beneficio", [])}
 
         cache: dict = {}
 
@@ -424,23 +436,42 @@ def verificar(con, empresa_id: int, regras=None) -> list[dict]:
             if cn.grave:
                 return None
             return base.classificar(cn.ncm, data, "MONOFASICO", desc) or base.classificar(cn.ncm, data, "ALIQ_ZERO", desc)
-        agrup = defaultdict(lambda: [0.0, 0, set()])
-        nums_sai = defaultdict(set)
+        def ncm_tipico(desc, data):
+            """Produto que, pela descrição, é de um NCM com benefício (o do cadastro está provavelmente errado)."""
+            palavra = (str(desc or "").upper().split() or [""])[0]
+            t = tipicos.get(palavra)
+            if t and classificar_ncm(regras, t[2], desc, data) is not None:
+                return t
+            return None
+
+        # (código, período) -> [receita, qtd, {produto: receita}, números]
+        agrup = defaultdict(lambda: [0.0, 0, defaultdict(float), set()])
         for r in itens_c:
             if r["ind_oper"] != "1" or (r["cst_pis"] or "") not in ("04", "06", "07") or (r["cfop"] or "") in DEVOLUCAO:
                 continue
+            if controle_interno(r["descricao"], regras):
+                continue                  # perda, quebra, descarte: não é venda (OSSOS/PERDAS - DESCARTE)
             if classificar_ncm(regras, r["ncm"], r["descricao"], r["data"]) is not None:
                 continue
-            k = r["periodo"]
-            agrup[k][0] += (r["vl_item"] or 0) - (r["vl_desc"] or 0)
-            agrup[k][1] += 1
-            nums_sai[k].add(r["num_doc"])
-            if len(agrup[k][2]) < 3:
-                agrup[k][2].add(f"{r['descricao'] or r['cod_item']} (NCM {r['ncm'] or '-'})")
-        for per, (valor, qtd, ex) in sorted(agrup.items()):
-            alertas.append(_alerta("SAIDA_SEM_TRIBUTO_INDEVIDA", "ALTA", per, f"{qtd} itens", valor,
-                                   f"Receita sem PIS/COFINS {valor:.2f}. Ex.: {'; '.join(sorted(ex))}.", operacao="1",
-                                   numeros=sorted(nums_sai[per] - {None, ""}, key=_ordem_num)))
+            t = ncm_tipico(r["descricao"], r["data"])
+            cod = "SAIDA_SEM_TRIBUTO_NCM" if t else "SAIDA_SEM_TRIBUTO_INDEVIDA"
+            g = agrup[(cod, r["periodo"])]
+            v = (r["vl_item"] or 0) - (r["vl_desc"] or 0)
+            g[0] += v
+            g[1] += 1
+            nome = f"{r['descricao'] or r['cod_item']} (NCM {r['ncm'] or '-'}" + (f"; parece {t[1]}, NCM {t[2][:4]}.{t[2][4:6]}.{t[2][6:]}" if t else "") + ")"
+            g[2][nome] += v
+            g[3].add(r["num_doc"])
+        for (cod, per), (valor, qtd, prods, nums) in sorted(agrup.items(), key=lambda x: (x[0][1] or "", x[0][0])):
+            nc = (contrib.get(per) or "") in ("LUCRO_REAL", "MISTO")
+            aliq = 9.25 if nc else 3.65
+            principais = sorted(prods.items(), key=lambda x: -x[1])[:5]
+            ex = "; ".join(f"{p} {v:.2f}" for p, v in principais)
+            alertas.append(_alerta(
+                cod, "MEDIA" if cod == "SAIDA_SEM_TRIBUTO_NCM" else "ALTA", per, f"{qtd} itens", valor,
+                f"Venda sem PIS/COFINS: {valor:.2f}. PIS/COFINS estimado: {valor * aliq / 100:.2f} ({aliq:.2f}%, "
+                f"{'não cumulativo' if nc else 'cumulativo'}). Principais: {ex}.", operacao="1",
+                numeros=sorted(nums - {None, ""}, key=_ordem_num), pis_cofins_estimado=round(valor * aliq / 100, 2)))
 
     # faturamento EFD ICMS x EFD-Contribuições
     rec_icms, rec_contrib = defaultdict(float), defaultdict(float)

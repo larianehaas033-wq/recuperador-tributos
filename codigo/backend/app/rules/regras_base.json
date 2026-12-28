@@ -1,6 +1,6 @@
 {
- "versao": "2026.12.23.1",
- "publicado_em": "2026-12-23",
+ "versao": "2026.12.28.1",
+ "publicado_em": "2026-12-28",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -4803,7 +4803,30 @@
    " AVARIA",
    "DESOSSA",
    "RECLASSIFIC"
-  ]
+  ],
+  "descricao_beneficio": [
+   [
+    "OVOS",
+    "ovos com casca",
+    "04072100"
+   ],
+   [
+    "OVO",
+    "ovos com casca",
+    "04072100"
+   ],
+   [
+    "CAFE",
+    "café",
+    "09012100"
+   ],
+   [
+    "MARGARINA",
+    "margarina",
+    "15171000"
+   ]
+  ],
+  "_descricao_beneficio": "Palavra que abre a descrição do produto -> NCM típico. Na malha de venda sem PIS/COFINS, se o NCM do cadastro não tem benefício mas o NCM típico tem (pela regra da lei na base), o alerta vira 'NCM provavelmente errado' em vez de 'imposto a menor'. Não muda nenhum cálculo."
  },
  "icms_st_excluidos": [
   {

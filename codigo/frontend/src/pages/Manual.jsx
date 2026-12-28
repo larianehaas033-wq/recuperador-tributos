@@ -49,8 +49,9 @@ const OBJETIVOS = [
     passos: [
       'Importe os SPEDs (e, se tiver, as notas da SEFAZ) e analise a empresa.',
       'O quadro de malha mostra gravidade, mês, entrada ou saída, número da nota, o detalhe, como corrigir e o fundamento. Clique em "Ver todos".',
-      'A lista também sai na aba "Malha fiscal" do Excel completo.',
+      'A lista também sai na aba "Malha fiscal" do Excel completo, com todos os números de nota e de Redução Z (na tela aparecem os 15 primeiros).',
     ],
+    cuidado: 'Venda sem PIS/COFINS aparece em dois alertas: "imposto a menor" (produto sem previsão legal para ficar sem imposto, com o PIS/COFINS estimado e os produtos principais) e "NCM provavelmente errado" (a descrição indica produto com benefício, como ovos ou café, mas o NCM do cadastro é de outro produto: corrija o NCM). Perdas e descartes não entram. Isso é risco, não crédito: o crédito a recuperar fica na análise.',
   },
   {
     id: 'credito-nao-usado',

@@ -82,3 +82,40 @@ def test_analise_recupera_o_tributado_indevido_no_ecf():
         c2.execute("DELETE FROM empresas WHERE id=?", (emp,))
     assert {(r["cod_item"], r["tributo"], r["valor_pago"]) for r in rows} == {("A1", "PIS", 1.65), ("A1", "COFINS", 7.6)}
     assert rows[0]["num_doc"] == "ECF 1 CRZ 100"
+
+
+def test_malha_venda_sem_tributo_separa_ncm_errado_e_ignora_perda():
+    from app.engine.malha import verificar
+    from app.rules.loader import carregar
+    L = [
+        _l("0000", "006", "0", "", "", "01012023", "31012023", "MERCADO MALHA LTDA", "63222111000144", "SC", "4202008", "", "00", "9"),
+        _l("0001", "0"), _l("0110", "1", "2", "1", ""),
+        _l("0200", "O1", "OVOS EMBALADO", "", "", "DZ", "00", "04089100", "", "", "", ""),
+        _l("0200", "L1", "LINGUICA TESTE", "", "", "KG", "00", "16010000", "", "", "", ""),
+        _l("0200", "X1", "OSSOS/OUTRAS PERDAS - DESCARTE", "", "", "KG", "00", "05061000", "", "", "", ""),
+        _l("C001", "0"), _l("C010", "63222111000144", "2"),
+        _l("C400", "2D", "2D", "BE0000000000000009", "3"),
+        _l("C405", "05012023", "1", "200", "900", "1000,00", "100,00"),
+        _l("C481", "06", "60,00", "0", "0", "", "", "0", "O1", ""),
+        _l("C481", "06", "40,00", "0", "0", "", "", "0", "L1", ""),
+        _l("C481", "06", "30,00", "0", "0", "", "", "0", "X1", ""),
+        _l("C485", "06", "60,00", "0", "0", "", "", "0", "O1", ""),
+        _l("C485", "06", "40,00", "0", "0", "", "", "0", "L1", ""),
+        _l("C485", "06", "30,00", "0", "0", "", "", "0", "X1", ""),
+        _l("C990", "1"), _l("9999", "20"),
+    ]
+    p = TMP / "malha.txt"
+    p.write_text("\n".join(L) + "\n", encoding="latin-1")
+    db.init()
+    importar([p])
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    emp = con.execute("SELECT id FROM empresas WHERE cnpj='63222111000144'").fetchone()["id"]
+    al = {a["codigo"]: a for a in verificar(con, emp, carregar()) if a["codigo"].startswith("SAIDA_SEM")}
+    assert al["SAIDA_SEM_TRIBUTO_INDEVIDA"]["valor"] == 40.0                  # só a linguiça; a perda fica fora
+    assert al["SAIDA_SEM_TRIBUTO_INDEVIDA"]["pis_cofins_estimado"] == 3.7    # 9,25% no não cumulativo
+    assert al["SAIDA_SEM_TRIBUTO_NCM"]["valor"] == 60.0 and al["SAIDA_SEM_TRIBUTO_NCM"]["gravidade"] == "MEDIA"
+    assert "0407.21.00" in al["SAIDA_SEM_TRIBUTO_NCM"]["detalhe"]
+    con.close()
+    with db.tx() as c2:
+        c2.execute("DELETE FROM empresas WHERE id=?", (emp,))

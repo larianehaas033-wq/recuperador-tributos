@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.40",
+  "versao": "2.1.41",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.40.zip",
-  "sha256": "aa12432b508e36c60ca1a79aa07524e183fb0e7778c5bcfa2fd9ce44503d4a30",
+  "pacote": "atualizacoes/sistema-2.1.41.zip",
+  "sha256": "2e68e855b361fe889b474f30305b0a97eb38d3c71477151237464faafc2049b9",
   "exige_pacote_completo": false,
-  "versao_regras": "2026.12.23.1",
+  "versao_regras": "2026.12.28.1",
   "notas": [
-    "Cobertura dos últimos 60 meses separada por documento: EFD-Contribuições, EFD ICMS/IPI, NF-e de entrada, NF-e de saída, NFC-e com itens, cupom ECF e NFC-e só no resumo (em amarelo quando faltam os itens)."
+    "Malha de PIS/COFINS: a venda sem PIS/COFINS separa \"NCM provavelmente errado no cadastro\" (ex.: ovos e café com NCM de outro produto) do \"imposto a menor\", mostra o PIS/COFINS estimado e os produtos principais, e deixa de fora perdas e descartes. Na tela aparecem os 15 primeiros números; a lista completa vai no Excel."
   ]
 }

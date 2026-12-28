@@ -427,7 +427,7 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
               [10, 46, 15, 11, 11, 11, 11, 17, 7, 40, 16, 16, 16, 12, 45, 55, 55, 47])
     for a in r["inconsistencias"]:
         ws.append([nome_g[a["gravidade"]], a["titulo"], a["escrituracao"], a["operacao"],
-                   f"{a['periodo'][5:]}/{a['periodo'][:4]}" if a["periodo"] else "", _data_br(a["data"]), a["numero"],
+                   f"{a['periodo'][5:]}/{a['periodo'][:4]}" if a["periodo"] else "", _data_br(a["data"]), a.get("numero_completo") or a["numero"],
                    _cnpj(a["participante"]), a["num_item"], a["produto"], a["campo"], a["sped"], a["sefaz"],
                    a["diferenca"], a["detalhe"], a["corrigir"], a["fundamento"], a["chave"]])
         ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color=cor[a["gravidade"]])
