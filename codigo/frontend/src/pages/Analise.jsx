@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { aguardar, api, brl, cnpj, competencia, dataHora, NATUREZA, VIA } from '../api'
 import { Aviso, Confianca, Icon, Kpi, Progresso, Titulo } from '../ui'
+import { Conferencia } from '../Periodo'
 
 const CORES = { PIS: '#0B1F3A', COFINS: '#4E6A93', ICMS: '#C9A24B' }
 
@@ -387,9 +388,11 @@ export default function Analise({ id, ir }) {
   const r = a.resumo
   const e = d.empresa
   const teses = a.teses_info
+  // o quadro "Dados usados nesta análise" já diz o que falta; a frase fica para o Excel e o PDF
+  const avisos = (a.avisos || []).filter((t) => !(r.conferencia && t.startsWith('DADOS INCOMPLETOS')))
 
   const reanalisar = async () => {
-    const { job: j } = await api.post(`/api/empresas/${e.id}/analisar`)
+    const { job: j } = await api.post(`/api/empresas/${e.id}/analisar`, a.filtro_ini ? { ini: a.filtro_ini, fim: a.filtro_fim } : {})
     const nova = await aguardar(j, setJob)
     setJob(null)
     ir('analise', nova)
@@ -411,7 +414,8 @@ export default function Analise({ id, ir }) {
 
       {job && <div className="mb-4"><Progresso job={job} /></div>}
       {arquivo && <div className="mb-4"><ArquivoGerado arquivo={arquivo} /></div>}
-      {a.avisos?.length > 0 && <div className="mb-5 space-y-2">{a.avisos.map((t, i) => <Aviso key={i}>{t}</Aviso>)}</div>}
+      {r.conferencia && <div className="card mb-5 p-5"><div className="mb-3 font-semibold text-navy">Dados usados nesta análise</div><Conferencia c={r.conferencia} /></div>}
+      {avisos.length > 0 && <div className="mb-5 space-y-2">{avisos.map((t, i) => <Aviso key={i}>{t}</Aviso>)}</div>}
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Kpi rotulo="Líquido a recuperar" valor={r.liquido ? brl(r.liquido.liquido) : '—'} detalhe={r.liquido ? 'Já sem o crédito tomado errado nas compras' : 'Clique em "Analisar de novo"'} destaque />

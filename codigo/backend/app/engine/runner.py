@@ -15,6 +15,8 @@ from .comum import (INICIO_CBS, NUM_COLS, ZERO, Credito, D, operacao, data_corte
 from .icms import MotorIcms
 from .lc224 import MotorLC224
 from .liquido import apurar_liquido
+from .periodo import aviso as aviso_periodo
+from .periodo import conferir_periodo, periodo_importado
 from .pis_cofins import MotorPisCofins
 
 ITEM_SELECT_EXTRA = ["cst_ibscbs", "cclasstrib"]
@@ -214,10 +216,12 @@ def _pis_pelo_resumo(do_xml: pl.DataFrame, resumos: dict) -> pl.DataFrame:
     return pl.DataFrame(linhas_out, schema_overrides={k: v for k, v in do_xml.schema.items()}, infer_schema_length=None)
 
 
-def regimes_por_periodo(con, empresa_id: int) -> tuple[dict, list[str]]:
+def regimes_por_periodo(con, empresa_id: int, periodo: tuple[str, str] | None = None) -> tuple[dict, list[str]]:
     """Regime de cada competência. Fonte principal: registro 0110 da EFD-Contribuições do mês. Sem ela, o CRT das
-    notas emitidas pela empresa (1, 2 ou 4 = Simples Nacional). Avisa mudança de regime e informação conflitante."""
+    notas emitidas pela empresa (1, 2 ou 4 = Simples Nacional). Avisa mudança de regime e informação conflitante.
+    Com o período da análise, os avisos falam só dos meses dele; o regime volta de todos os meses."""
     regimes, avisos = {}, []
+    dentro = lambda p: not periodo or periodo[0] <= p <= periodo[1]  # noqa: E731
     _preencher_regime_antigo(con, empresa_id)
     # arquivos importados antes da versão 1.4.1 não guardaram o regime: vale o da empresa (lido do 0110 na época)
     for r in con.execute("SELECT substr(a.periodo_ini,1,7) p, coalesce(a.regime, e.regime) regime FROM arquivos_sped a "
@@ -236,7 +240,7 @@ def regimes_por_periodo(con, empresa_id: int) -> tuple[dict, list[str]]:
             "SELECT DISTINCT substr(periodo_ini,1,7) p FROM arquivos_sped WHERE empresa_id=? AND periodo_ini IS NOT NULL "
             "UNION SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND periodo IS NOT NULL",
             (empresa_id, empresa_id))}
-        divergente = sorted(p for p in meses if p in regimes and regimes[p] != manual)
+        divergente = sorted(p for p in meses if dentro(p) and p in regimes and regimes[p] != manual)
         for p in meses:
             regimes.setdefault(p, manual)
         avisos.append(f"Regime informado manualmente: {NOME_REGIME.get(manual, manual)} (vale nos meses sem "
@@ -262,7 +266,7 @@ def regimes_por_periodo(con, empresa_id: int) -> tuple[dict, list[str]]:
     conflito = []
     for per, tipos in crt.items():
         if per in regimes:
-            if "SIMPLES_NACIONAL" in tipos and regimes[per] != "SIMPLES_NACIONAL":
+            if dentro(per) and "SIMPLES_NACIONAL" in tipos and regimes[per] != "SIMPLES_NACIONAL":
                 conflito.append(per)
         elif tipos == {"SIMPLES_NACIONAL"}:
             regimes[per] = "SIMPLES_NACIONAL"
@@ -276,16 +280,18 @@ def regimes_por_periodo(con, empresa_id: int) -> tuple[dict, list[str]]:
                       "Importe a EFD-Contribuições do mesmo período para a análise de PIS/COFINS de entradas e saídas.")
         return regimes, avisos
     faixas, atual = [], None
-    for per in sorted(regimes):
+    for per in sorted(p for p in regimes if dentro(p)):
         if atual and atual[0] == regimes[per]:
             atual[2] = per
         else:
             atual = [regimes[per], per, per]
             faixas.append(atual)
     texto = "; ".join(f"{NOME_REGIME.get(r, r)} de {a[5:]}/{a[:4]} a {b[5:]}/{b[:4]}" for r, a, b in faixas)
+    if not faixas:
+        return regimes, avisos
     avisos.append(("Regime identificado por competência: " if len(faixas) > 1 else "Regime identificado: ") + texto
                   + (". Cada competência foi analisada pelas regras do seu regime." if len(faixas) > 1 else "."))
-    if any(r == "LUCRO_PRESUMIDO" for r in regimes.values()):
+    if any(r == "LUCRO_PRESUMIDO" for r, _, _ in faixas):
         avisos.append("Nas competências do regime cumulativo não há crédito de entradas (Lei 10.637/2002, art. 8º, e "
                       "Lei 10.833/2003, art. 10).")
     if conflito:
@@ -390,8 +396,13 @@ def _resumo(creditos: list[Credito], base) -> dict:
     }
 
 
-def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, analise_id: int | None = None) -> int:
+def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, analise_id: int | None = None,
+                     periodo: tuple[str, str] | None = None) -> int:
+    """periodo (AAAA-MM, AAAA-MM): só os valores desses meses entram no resultado. As regras rodam com tudo o que foi
+    importado, porque um mês depende do outro (compra de dezembro lançada em janeiro, devolução da venda do mês
+    anterior, produto que entrou com ST meses antes): assim o ano analisado sozinho dá o mesmo que dentro do total."""
     hoje = hoje or date.today()
+    dentro = lambda p: not periodo or bool(p) and periodo[0] <= p <= periodo[1]  # noqa: E731
     base = carregar()
     avisos: list[str] = []
 
@@ -426,23 +437,28 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         ajustes_contrib = db.rows(con, "SELECT * FROM ajustes_contrib WHERE empresa_id=?", (empresa_id,))
         contrib_arqs = db.rows(con, "SELECT substr(periodo_ini,1,7) p, le_ajustes, nome FROM arquivos_sped "
                                     "WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (empresa_id,))
-        regimes, avisos_regime = regimes_por_periodo(con, empresa_id)
+        regimes, avisos_regime = regimes_por_periodo(con, empresa_id, periodo)
         empresa["regimes"] = regimes
+        faixa = periodo or periodo_importado(con, empresa_id)
+        conferencia = conferir_periodo(con, empresa_id, *faixa, regimes) if faixa else None
         ultima_atual = con.execute(
             "SELECT max(executado_em) m FROM atualizacoes WHERE status IN ('OK','SEM_MUDANCA','ALTERADA')").fetchone()["m"]
         pendentes = [r["nome"] for r in con.execute("SELECT nome FROM fontes_monitoradas WHERE pendente_revisao=1")]
         nao_assinados = [f"{'EFD ICMS/IPI' if r['tipo'] == 'EFD_ICMS_IPI' else 'EFD-Contribuições'} "
                          f"{r['periodo_ini'][5:7]}/{r['periodo_ini'][:4]} ({r['nome']})" for r in con.execute(
             "SELECT tipo, periodo_ini, nome FROM arquivos_sped WHERE empresa_id=? AND assinado=0 "
-            "AND tipo IN ('EFD_ICMS_IPI','EFD_CONTRIB') ORDER BY periodo_ini", (empresa_id,))]
+            "AND tipo IN ('EFD_ICMS_IPI','EFD_CONTRIB') ORDER BY periodo_ini", (empresa_id,)) if dentro(r["periodo_ini"][:7])]
         if analise_id is None:
-            cur = con.execute("INSERT INTO analises (empresa_id, status) VALUES (?, 'PROCESSANDO')", (empresa_id,))
+            cur = con.execute("INSERT INTO analises (empresa_id, status, filtro_ini, filtro_fim) VALUES (?, 'PROCESSANDO', ?, ?)",
+                              (empresa_id, *(periodo or (None, None))))
             analise_id = cur.lastrowid
         else:
             con.execute("DELETE FROM creditos_identificados WHERE analise_id=?", (analise_id,))
 
     if not itens_contrib.height and not xml_itens.height and not entradas_icms.height:
         avisos.append("Nenhum dado importado para esta empresa.")
+    if conferencia and (texto := aviso_periodo(conferencia)):
+        avisos.append(texto)
     avisos += avisos_regime
     if nao_assinados:
         avisos.append("ATENÇÃO: arquivo(s) SPED sem assinatura digital, ou seja, não são o arquivo transmitido ao fisco: "
@@ -465,7 +481,9 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             do_xml = _pis_pelo_resumo(do_xml, {r["chave"]: r["resumo_pis"] for r in sem_itens if r["chave"]})
             itens_contrib = pl.concat([itens_contrib.drop("rid"), do_xml.drop("rid")], how="diagonal_relaxed")
             itens_contrib = itens_contrib.with_row_index("rid")
-        faltam = [r for r in sem_itens if r["chave"] not in cobertas]
+        faltam = [r for r in sem_itens if r["chave"] not in cobertas and dentro(r["periodo"])]
+        if periodo:
+            cobertas &= {r["chave"] for r in sem_itens if dentro(r["periodo"])}
         sem_itens_faltando = faltam
         if cobertas:
             avisos.append(f"{len(cobertas)} notas de venda estão só resumidas na EFD-Contribuições (C175, sem os "
@@ -494,18 +512,20 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                                                 evidencias).executar()
     else:  # sem regime não há como saber quais regras de PIS/COFINS valem: nada é calculado
         creditos, consolidados = [], set()
+    consolidados = {p for p in consolidados if dentro(p)}
     if consolidados and not xml_saidas.height:
         avisos.append("EFD-Contribuições consolidada (C180/C181) em " + ", ".join(sorted(consolidados))
                       + " sem XMLs de venda: a exclusão do ICMS da base não pôde ser verificada nesses meses.")
     inicio_lc224 = min((f["inicio"][:7] for f in (base.reducao_linear or {}).get("faixas", [])), default="9999")
     antigos = [f"{p[5:]}/{p[:4]}" for p in sorted(r["p"] for r in contrib_arqs
-                                                 if not r["le_ajustes"] and r["p"] >= inicio_lc224)]
+                                                 if not r["le_ajustes"] and dentro(r["p"]) and r["p"] >= inicio_lc224)]
     if antigos:
         avisos.append("EFD-Contribuições de " + ", ".join(antigos) + " importada(s) por versão anterior à 1.4.25: os "
                       "ajustes da LC 224/2025 (M220/M620) não foram lidos. Exclua e importe de novo esses arquivos "
                       "para conferir a redução linear.")
     if regimes:
-        cred_lc224, av_lc224 = MotorLC224(base, empresa, ajustes_contrib, xml_saidas,
+        cred_lc224, av_lc224 = MotorLC224(base, empresa, [a for a in ajustes_contrib if dentro(a["periodo"])],
+                                          xml_saidas.filter(pl.col("periodo").is_between(pl.lit(periodo[0]), pl.lit(periodo[1]))) if periodo else xml_saidas,
                                           {r["p"] for r in contrib_arqs if r["le_ajustes"]}).executar()
         creditos += cred_lc224
         avisos += av_lc224
@@ -518,6 +538,10 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                                    revisoes, hoje, produtos, analitico, apuracoes_icms).executar()
     creditos += cred_icms
     avisos += av_icms
+    if periodo:
+        creditos = [c for c in creditos if dentro(c.periodo)]
+        itens_contrib = itens_contrib.filter(pl.col("periodo").is_between(pl.lit(periodo[0]), pl.lit(periodo[1])))
+        entradas_icms = entradas_icms.filter(pl.col("periodo").is_between(pl.lit(periodo[0]), pl.lit(periodo[1])))
 
     for c in creditos:
         if c.natureza == "RESTITUICAO":
@@ -532,7 +556,8 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
     resumo = _resumo(creditos, base)
     resumo["liquido"] = apurar_liquido(creditos, apuracoes, selic, hoje, base)
     resumo["operacoes"] = _por_operacao(creditos, itens_contrib, base, sem_itens_faltando, entradas_icms)
-    periodos = sorted({c.periodo for c in creditos if c.periodo})
+    resumo["conferencia"] = conferencia
+    periodos = list(periodo) if periodo else sorted({c.periodo for c in creditos if c.periodo})
 
     if progress:
         progress("Gravando resultado", 0.85)
@@ -555,8 +580,9 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
 
 def recalcular(analise_id: int, hoje: date | None = None) -> int:
     with db.tx() as con:
-        emp = con.execute("SELECT empresa_id FROM analises WHERE id=?", (analise_id,)).fetchone()["empresa_id"]
-    return executar_analise(emp, hoje=hoje, analise_id=analise_id)
+        a = con.execute("SELECT empresa_id, filtro_ini, filtro_fim FROM analises WHERE id=?", (analise_id,)).fetchone()
+    return executar_analise(a["empresa_id"], hoje=hoje, analise_id=analise_id,
+                            periodo=(a["filtro_ini"], a["filtro_fim"]) if a["filtro_ini"] else None)
 
 
 def gerar_cadastro(empresa_id: int, hoje: date | None = None) -> list[dict]:

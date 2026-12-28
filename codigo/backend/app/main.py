@@ -589,7 +589,7 @@ def empresa(eid: int):
             raise HTTPException(404, "Empresa não encontrada")
         arquivos = db.rows(con, "SELECT id, tipo, nome, periodo_ini, finalidade, qtd_registros, importado_em "
                                 "FROM arquivos_sped WHERE empresa_id=? ORDER BY tipo, periodo_ini", (eid,))
-        analises = db.rows(con, "SELECT id, criado_em, periodo_ini, periodo_fim, versao_regras, status, resumo_json, "
+        analises = db.rows(con, "SELECT id, criado_em, periodo_ini, periodo_fim, filtro_ini, filtro_fim, versao_regras, status, resumo_json, "
                                 "desatualizada "
                                 "FROM analises WHERE empresa_id=? ORDER BY id DESC", (eid,))
         cobertura = db.rows(con, "SELECT substr(periodo_ini,1,7) periodo, tipo FROM arquivos_sped "
@@ -611,6 +611,7 @@ def empresa(eid: int):
     for a in analises:
         a["resumo"] = json.loads(a.pop("resumo_json") or "{}")
         a["resumo"].pop("serie", None)
+        a["completo"] = (a["resumo"].pop("conferencia", None) or {}).get("completo")
     return {"empresa": dict(e), "arquivos": arquivos, "analises": analises, "cobertura": cobertura + docs, "xml": xml,
             "faltando": falta}
 
@@ -683,9 +684,36 @@ def excluir_arquivo(aid: int):
     return {"ok": True}
 
 
+def _periodo(ini: str | None, fim: str | None) -> tuple[str, str] | None:
+    from .engine.periodo import validar
+    try:
+        return validar(ini, fim)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/empresas/{eid}/periodo")
+def empresa_periodo(eid: int, ini: str | None = None, fim: str | None = None):
+    """Antes de analisar: mês a mês, o que há no período escolhido, o que falta e o que fica de fora."""
+    from .engine.periodo import conferir_periodo, periodo_importado
+    per = _periodo(ini, fim)
+    with db.tx() as con:
+        if not con.execute("SELECT 1 FROM empresas WHERE id=?", (eid,)).fetchone():
+            raise HTTPException(404, "Empresa não encontrada")
+        importado = periodo_importado(con, eid)
+        per = per or importado
+        return {"importado": importado, "conferencia": conferir_periodo(con, eid, *per) if per else None}
+
+
+class PeriodoAnalise(BaseModel):
+    ini: str | None = None  # AAAA-MM; sem período, analisa tudo o que foi importado
+    fim: str | None = None
+
+
 @app.post("/api/empresas/{eid}/analisar")
-def analisar(eid: int):
-    return {"job": _job(lambda progress: executar_analise(eid, progress=progress))}
+def analisar(eid: int, body: PeriodoAnalise | None = None):
+    per = _periodo(body.ini, body.fim) if body else None
+    return {"job": _job(lambda progress: executar_analise(eid, progress=progress, periodo=per))}
 
 
 @app.get("/api/analises/{aid}")
