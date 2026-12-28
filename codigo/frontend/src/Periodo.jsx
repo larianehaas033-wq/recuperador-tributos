@@ -75,13 +75,14 @@ function MesPicker({ valor, onChange, rotulo, faixa, importado }) {
     document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc) }
   }, [aberto])
-  const texto = valor ? `${NOME_MES[Number(valor.slice(5, 7)) - 1]} de ${valor.slice(0, 4)}` : 'Escolher mês'
+  const nomeMes = valor ? NOME_MES[Number(valor.slice(5, 7)) - 1] : ''
+  const texto = valor ? `${nomeMes[0].toUpperCase()}${nomeMes.slice(1)} de ${valor.slice(0, 4)}` : 'Escolher mês'
   return (
     <div className="relative" ref={ref}>
       <div className="text-xs text-muted">{rotulo}</div>
       <button type="button" onClick={() => setAberto((x) => !x)}
         className={`mt-1 flex w-48 items-center justify-between rounded-lg border bg-white px-3 py-2 text-sm text-navy shadow-sm transition ${aberto ? 'border-navy ring-2 ring-navy/15' : 'border-line hover:border-navy/50'}`}>
-        <span className="font-medium capitalize">{texto}</span>
+        <span className="font-medium">{texto}</span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
       </button>
       {aberto && (
