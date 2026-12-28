@@ -385,3 +385,20 @@ CREATE TABLE IF NOT EXISTS participantes_xml (
     bairro        TEXT,
     atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Provas para o PER/DCOMP: dados do DARF pago e andamento do pedido, por competência e tributo (um pedido por DARF)
+CREATE TABLE IF NOT EXISTS perdcomp_darf (
+    empresa_id    INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    periodo       TEXT NOT NULL,             -- AAAA-MM
+    tributo       TEXT NOT NULL,             -- PIS, COFINS
+    data_pagto    TEXT,                      -- data de arrecadação do DARF (dela conta o prazo de 5 anos)
+    principal     REAL,                      -- valor principal pago
+    multa         REAL,
+    juros         REAL,
+    num_darf      TEXT,
+    efd_retificada  INTEGER DEFAULT 0,
+    dctf_retificada INTEGER DEFAULT 0,
+    num_perdcomp  TEXT,
+    atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (empresa_id, periodo, tributo)
+);
