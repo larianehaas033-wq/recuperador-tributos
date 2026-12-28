@@ -27,7 +27,6 @@ export default function Empresa({ id, ir }) {
     if (!d) return {}
     const c = {}
     for (const x of d.cobertura) (c[x.periodo] ||= new Set()).add(x.tipo)
-    for (const x of d.xml) if (x.periodo) (c[x.periodo] ||= new Set()).add('XML_NFE')
     return c
   }, [d])
 
@@ -66,7 +65,21 @@ export default function Empresa({ id, ir }) {
   }
 
   const meses = meses60()
-  const linhas = [['EFD_CONTRIB', 'EFD-Contribuições'], ['EFD_ICMS_IPI', 'EFD ICMS/IPI'], ['XML_NFE', 'XMLs']]
+  const linhas = [
+    ['EFD_CONTRIB', 'EFD-Contribuições'], ['EFD_ICMS_IPI', 'EFD ICMS/IPI'],
+    ['NFE_ENTRADA', 'NF-e de entrada (com itens: XML, planilha ou C170)'], ['NFE_SAIDA', 'NF-e de saída (com itens: XML, planilha ou C170)'],
+    ['NFCE', 'NFC-e (com itens)'], ['ECF', 'Cupom ECF (itens na EFD)'],
+    ['NFCE_RESUMO', 'NFC-e sem itens (só o resumo)'],
+  ]
+  // célula: importado (azul), faltando (cinza); NFC-e só no resumo sem os itens do mês fica amarela (falta a planilha)
+  const celula = (k, m) => {
+    const tem = cobertura[m]?.has(k)
+    if (k === 'NFCE_RESUMO') {
+      if (!tem) return ['bg-navy-100', 'sem NFC-e no resumo da EFD']
+      return cobertura[m]?.has('NFCE') ? ['bg-navy-600/40', 'resumo da EFD; itens importados'] : ['bg-amber-400', 'só o resumo: faltam os itens das NFC-e']
+    }
+    return tem ? ['bg-navy', 'importado'] : ['bg-navy-100', 'faltando']
+  }
 
   return (
     <>
@@ -103,7 +116,7 @@ export default function Empresa({ id, ir }) {
       <div className="card mb-6 p-5">
         <div className="mb-3 flex items-baseline justify-between">
           <div className="font-semibold text-navy">Cobertura dos últimos 60 meses</div>
-          <div className="text-xs text-muted">Meses sem arquivo não entram na análise</div>
+          <div className="text-xs text-muted">Azul: importado · cinza: faltando · amarelo: NFC-e só no resumo, faltam os itens. Meses sem arquivo não entram na análise.</div>
         </div>
         <div className="overflow-x-auto">
           <table className="text-[10px]">
@@ -113,8 +126,8 @@ export default function Empresa({ id, ir }) {
                   <td className="whitespace-nowrap pr-3 text-xs text-muted">{nome}</td>
                   {meses.map((m) => (
                     <td key={m} className="p-[1.5px]">
-                      <div title={`${competencia(m)}: ${cobertura[m]?.has(k) ? 'importado' : 'faltando'}`}
-                        className={`h-4 w-3 rounded-sm ${cobertura[m]?.has(k) ? 'bg-navy' : 'bg-navy-100'}`} />
+                      <div title={`${competencia(m)}: ${celula(k, m)[1]}`}
+                        className={`h-4 w-3 rounded-sm ${celula(k, m)[0]}`} />
                     </td>
                   ))}
                 </tr>

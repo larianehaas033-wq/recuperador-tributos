@@ -598,10 +598,20 @@ def empresa(eid: int):
                            "GROUP BY periodo", (eid,))
         from .engine.faltando import faltando
         falta = faltando(con, eid)
+        # documentos por mês, separados (com itens = XML ou planilha de itens; sem itens = só o resumo da EFD)
+        docs = db.rows(con, "SELECT DISTINCT periodo, CASE WHEN modelo='65' THEN 'NFCE' "
+                            "WHEN ind_oper='1' THEN 'NFE_SAIDA' ELSE 'NFE_ENTRADA' END tipo FROM notas_fiscais "
+                            "WHERE empresa_id=? AND origem='XML' AND periodo IS NOT NULL", (eid,))
+        docs += db.rows(con, "SELECT DISTINCT periodo, CASE WHEN ind_oper='1' THEN 'NFE_SAIDA' ELSE 'NFE_ENTRADA' END "
+                             "tipo FROM itens_nota WHERE empresa_id=? AND origem='C170' AND periodo IS NOT NULL", (eid,))
+        docs += db.rows(con, "SELECT DISTINCT periodo, 'ECF' tipo FROM itens_nota WHERE empresa_id=? "
+                             "AND origem IN ('C481','C485','C491','C495') AND periodo IS NOT NULL", (eid,))
+        docs += db.rows(con, "SELECT DISTINCT periodo, 'NFCE_RESUMO' tipo FROM notas_fiscais WHERE empresa_id=? "
+                             "AND origem='SPED_CONTRIB' AND modelo='65' AND periodo IS NOT NULL", (eid,))
     for a in analises:
         a["resumo"] = json.loads(a.pop("resumo_json") or "{}")
         a["resumo"].pop("serie", None)
-    return {"empresa": dict(e), "arquivos": arquivos, "analises": analises, "cobertura": cobertura, "xml": xml,
+    return {"empresa": dict(e), "arquivos": arquivos, "analises": analises, "cobertura": cobertura + docs, "xml": xml,
             "faltando": falta}
 
 
