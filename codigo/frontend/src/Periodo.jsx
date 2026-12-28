@@ -12,6 +12,23 @@ const SIT = {
   SEM_DADOS: ['Falta arquivo', 'bg-red-50 text-bad'],
   CONFERIDO: ['Conferido', 'bg-navy-100 text-navy'],
 }
+// Última coluna do mês a mês: o mês entra inteiro no cálculo (✓) ou falta algo (✗), com o motivo
+function Calculo({ m }) {
+  const motivo = {
+    SEM_DADOS: m.simples ? 'faltam as notas de venda' : 'falta a EFD-Contribuições',
+    INCOMPLETO: `faltam os produtos de ${n(m.vendas - m.vendas_com_itens)} nota(s)`,
+    FORA_EFD: `${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`,
+    CONFERIDO: `conferido, mas ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`,
+  }[m.situacao]
+  if (!motivo) return <span title="O mês entra inteiro no cálculo" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
+  return (
+    <span className="inline-flex items-center gap-2" title={motivo}>
+      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-100 text-base font-bold text-bad">✗</span>
+      <span className="max-w-[11rem] text-xs leading-tight text-muted">{motivo}</span>
+    </span>
+  )
+}
+
 const PEQUENO = 1000 // meses com venda fora da EFD abaixo disso vão juntos numa linha
 
 // Vendas fora da EFD: os meses de maior valor primeiro, os pequenos juntos
@@ -115,6 +132,7 @@ export function Conferencia({ c, aberto = false, onConferir }) {
               <th className="th">Mês</th><th className="th">PIS/COFINS</th><th className="th">EFD-Contribuições</th>
               <th className="th">Vendas com produtos</th><th className="th">EFD ICMS/IPI</th><th className="th">Notas de compra</th>
               {onConferir && <th className="th" />}
+              <th className="th" title="✓ o mês entra inteiro no cálculo · ✗ falta algo">Cálculo</th>
             </tr></thead>
             <tbody>
               {c.meses.map((m) => (
@@ -132,6 +150,7 @@ export function Conferencia({ c, aberto = false, onConferir }) {
                       <button className="ml-2 text-xs text-muted hover:text-bad" onClick={() => onConferir(m.periodo, '')}>desfazer</button>
                     </>}
                   </td>}
+                  <td className="td"><Calculo m={m} /></td>
                 </tr>
               ))}
             </tbody>
