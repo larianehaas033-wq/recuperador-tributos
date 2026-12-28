@@ -14,6 +14,7 @@ from .comum import (INICIO_CBS, NUM_COLS, ZERO, Credito, D, operacao, data_corte
                     prescrito_restituicao, r2, to_frame)
 from .icms import MotorIcms
 from .lc224 import MotorLC224
+from .liquido import apurar_liquido
 from .pis_cofins import MotorPisCofins
 
 ITEM_SELECT_EXTRA = ["cst_ibscbs", "cclasstrib"]
@@ -529,6 +530,7 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
 
     _aplicar_limites(creditos, apuracoes, selic, hoje, avisos)
     resumo = _resumo(creditos, base)
+    resumo["liquido"] = apurar_liquido(creditos, apuracoes, selic, hoje, base)
     resumo["operacoes"] = _por_operacao(creditos, itens_contrib, base, sem_itens_faltando, entradas_icms)
     periodos = sorted({c.periodo for c in creditos if c.periodo})
 

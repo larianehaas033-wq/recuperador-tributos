@@ -22,6 +22,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from ..engine.comum import operacao
+from ..engine.liquido import TESES_DESCONTO
 from .. import config, db
 from ..rules.loader import carregar
 
@@ -98,6 +99,7 @@ def gerar_excel(analise_id: int) -> Path:
     ws = wb.active
     ws.title = "Resumo"
     r = a["resumo"]
+    liq = r["liquido"]
     ws["A1"] = "Recuperação de créditos tributários"
     ws["A1"].font = Font(bold=True, size=15, color=NAVY)
     linhas = [
@@ -108,10 +110,16 @@ def gerar_excel(analise_id: int) -> Path:
         ("Selic carregada até", a["selic_ate"] or "não carregada"),
         ("Prazo de 5 anos: considerados pagamentos/documentos a partir de", a["data_corte_prescricao"]),
         ("", ""),
-        ("Total restituível corrigido pela Selic", r.get("total_corrigido", 0)),
-        ("Créditos a aproveitar (saldo credor)", r.get("total_saldo_credor", 0)),
+        ("Total encontrado, corrigido pela Selic (bruto)", liq["bruto"]),
+        *[(f"   (-) {d['nome']}", 0 - d["corrigido"]) for d in liq["descontos"]],
+        ("VALOR LÍQUIDO A RECUPERAR", liq["liquido"]),
+        ("   Restituível (dinheiro ou compensação)", liq["restituivel"]),
+        ("   Crédito a aproveitar (saldo credor)", liq["saldo_credor"]),
+        *([("   (-) A pagar nos meses em que o crédito errado é maior (sem multa)", -liq["a_pagar"])]
+          if liq["a_pagar"] else []),
+        ("Crédito das compras a conferir (pode reduzir o líquido)", liq["a_conferir"]),
         ("Não comprovado automaticamente (fora dos totais)", r.get("a_verificar", 0)),
-        ("Riscos comprovados (valores que podem ser cobrados)", r.get("riscos", 0)),
+        ("Outros riscos comprovados (não descontados do líquido)", liq["outros_riscos"]),
         ("Riscos não comprovados (conferir)", r.get("riscos_a_verificar", 0)),
         ("Valores perdidos pelo prazo de 5 anos", r.get("prescrito", 0)),
     ]
@@ -566,6 +574,24 @@ def _texto_pdf(v) -> str:
     return "".join(ch for ch in t if ord(ch) < 0x2100 or unicodedata.category(ch).startswith("P"))
 
 
+def _explicacao_liquido(liq: dict) -> list[str]:
+    """Texto do quadro do valor líquido para o cliente."""
+    out = []
+    if liq["descontos"]:
+        out.append("O desconto é o crédito de PIS/COFINS que a empresa tomou nas compras sem ter direito. Ao retificar "
+                   "a EFD-Contribuições para pedir a restituição, esse crédito também sai da conta do mês:")
+        out += [f"- {d['nome']}: {_brl(d['corrigido'])} (sem Selic: {_brl(d['original'])})" for d in liq["descontos"]]
+    out.append(f"Do líquido, {_brl(liq['restituivel'])} é restituível (dinheiro ou compensação) e "
+               f"{_brl(liq['saldo_credor'])} é crédito a aproveitar.")
+    if liq["a_pagar"]:
+        meses = ", ".join(f"{p[5:]}/{p[:4]}" for p in liq["meses_a_pagar"])
+        out.append(f"Em {meses}, o crédito errado passa do que há a recuperar: {_brl(liq['a_pagar'])} a pagar, já "
+                   "abatido do líquido. A multa não está calculada.")
+    if liq["a_conferir"]:
+        out.append(f"Há mais {_brl(liq['a_conferir'])} de crédito das compras a conferir. Se confirmado, reduz o líquido.")
+    return out
+
+
 def gerar_pdf(analise_id: int) -> Path:
     from fpdf import FPDF
 
@@ -601,9 +627,9 @@ def gerar_pdf(analise_id: int) -> Path:
                          f"Selic até {a['selic_ate'] or 'não carregada'}.", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
-    cards = [("Restituível corrigido", r.get("total_corrigido", 0)),
-             ("Créditos a aproveitar", r.get("total_saldo_credor", 0)),
-             ("Não comprovado", r.get("a_verificar", 0)), ("Riscos", r.get("riscos", 0))]
+    liq = r["liquido"]
+    cards = [("Líquido a recuperar", liq["liquido"]), ("Encontrado (bruto)", liq["bruto"]),
+             ("Desconto: crédito errado", 0 - liq["desconto"]), ("Não comprovado", r.get("a_verificar", 0))]
     x0, y0, w = 14, pdf.get_y(), 44.5
     for i, (k, v) in enumerate(cards):
         x = x0 + i * (w + 2)
@@ -623,10 +649,21 @@ def gerar_pdf(analise_id: int) -> Path:
     pdf.set_text_color(*navy)
     pdf.cell(0, 8, "Valores por tributo", new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(30, 30, 30)
+    pdf.set_font("Figtree", "B", 9)
+    for h in ("Tributo", "Encontrado (bruto)", "Desconto", "Líquido"):
+        pdf.cell(45, 6, h)
+    pdf.ln()
     pdf.set_font("Figtree", "", 10)
-    for t, v in r.get("por_tributo", {}).items():
-        pdf.cell(60, 6, t)
-        pdf.cell(0, 6, _brl(v), new_x="LMARGIN", new_y="NEXT")
+    for t, v in [*liq["por_tributo"].items(), ("Total", liq)]:
+        if t == "Total":
+            pdf.set_font("Figtree", "B", 10)
+        for texto in (t, _brl(v["bruto"]), _brl(0 - v["desconto"]), _brl(v["liquido"])):
+            pdf.cell(45, 6, texto)
+        pdf.ln()
+    pdf.set_font("Figtree", "", 8.5)
+    pdf.ln(1)
+    for texto in _explicacao_liquido(liq):
+        pdf.multi_cell(0, 4.6, texto, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
     pdf.set_font("Figtree", "B", 12)
@@ -645,7 +682,7 @@ def gerar_pdf(analise_id: int) -> Path:
     pdf.set_font("Figtree", "", 8.5)
     for t in r.get("teses", []):
         if t["risco"]:
-            valor, sit = t["risco"], "Risco"
+            valor, sit = t["risco"], "Descontado" if t["tese"] in TESES_DESCONTO else "Risco"
         elif t["baixa"] and not (t["corrigido"] or t["saldo_credor"]):
             valor, sit = t["baixa"], "Não comprovado"
         else:

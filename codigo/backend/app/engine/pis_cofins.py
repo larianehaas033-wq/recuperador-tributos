@@ -67,6 +67,8 @@ class MotorPisCofins:
         self.produtos = produtos or {}
         self.evid = evidencias or {"MONOFASICO": set(), "ALIQ_ZERO": set()}
         self._conf_cache: dict = {}
+        # crédito da devolução de venda já abatido das restituições: (id_linha, tributo) -> valor
+        self._abatido: dict[tuple, Decimal] = defaultdict(lambda: ZERO)
         self.revendidos = set(itens.filter(pl.col("ind_oper") == "1")["cod_item"].drop_nulls().unique().to_list())
 
     def verificar(self, regra, row: dict, tese: str) -> tuple[str, str]:
@@ -311,6 +313,7 @@ class MotorPisCofins:
                     parte = min(c.valor_recuperar, abater)
                     c.valor_recuperar = r2(c.valor_recuperar - parte)
                     abater -= parte
+                    self._abatido[(row["rid"], trib)] += parte
                     c.observacao = (f"{c.observacao} Abatida devolução de venda de R$ {parte:.2f} "
                                     f"(CFOP {row['cfop']}, {row['data']}).").strip()
         creditos[:] = [c for c in creditos if c.valor_recuperar >= 0.01]
@@ -405,6 +408,11 @@ class MotorPisCofins:
                 ))
         return out
 
+    def _confianca_credito(self, regra, row: dict, cn: Conferencia, tese_venda: str) -> str:
+        if self._revisao(row["ncm"], tese_venda) == "CONFIRMADO":
+            return "ALTA"
+        return "BAIXA" if cn.grave else self.verificar(regra, dict(row, ncm=cn.ncm), tese_venda)[0]
+
     def _riscos_entradas(self, entradas: pl.DataFrame) -> list[Credito]:
         out = []
         df = entradas.filter(pl.col("cst_pis").is_in(list(CST_CREDITO)) | pl.col("cst_cofins").is_in(list(CST_CREDITO)))
@@ -412,21 +420,29 @@ class MotorPisCofins:
             cn = self._ncm(row)
             ncm, data, cfop = cn.ncm, row["data"], row["cfop"]
             mono = self._regra(ncm, data, "MONOFASICO", row["descricao"])
+            # a decisão da revisão de NCM feita na venda vale também para o crédito da compra do mesmo produto
+            if self._revisao(row["ncm"], "PISCOF_MONO_SAIDA") == "DESCARTADO":
+                mono = None
             risco_mono = bool(mono) and cfop in self.cfop_entrada_revenda and not self.industrial
             zero = None if mono else self._regra(ncm, data, "ALIQ_ZERO", row["descricao"])
+            if self._revisao(row["ncm"], "PISCOF_ALIQ_ZERO_SAIDA") == "DESCARTADO":
+                zero = None
             bruto = row["vl_item"] - row["vl_desc"]
             for trib, cst, bc, aliq, vl in self._por_tributo(row):
                 if cst not in CST_CREDITO or vl <= 0:
                     continue
+                ja_abatido = self._abatido.get((row["rid"], trib), ZERO)
+                if (mono or zero) and vl - ja_abatido < Decimal("0.01"):
+                    continue  # devolução de venda: esse crédito já saiu da restituição
                 if risco_mono:
                     out.append(Credito(
                         modulo="PIS_COFINS", tese="RISCO_CRED_MONOFASICO", tributo=trib, periodo=row["periodo"],
                         data=data, chave=row["chave"], num_doc=row["num_doc"], num_item=row.get("num_item"), cod_item=row["cod_item"],
                         descricao=row["descricao"], ncm=row["ncm"], cfop=cfop, cst_escriturado=cst, cst_correto="70",
-                        base_original=r2(bc), base_correta=0.0, valor_pago=0.0, valor_recuperar=r2(vl),
+                        base_original=r2(bc), base_correta=0.0, valor_pago=0.0,
+                        valor_recuperar=r2(vl - ja_abatido),
                         natureza="RISCO", fundamento=self.base.teses["RISCO_CRED_MONOFASICO"]["fundamento"],
-                        confianca=("BAIXA" if cn.grave else self.verificar(mono, dict(row, ncm=ncm),
-                                                                           "RISCO_CRED_MONOFASICO")[0]),
+                        confianca=self._confianca_credito(mono, row, cn, "PISCOF_MONO_SAIDA"),
                         regra_codigo=mono.codigo, observacao=cn.alerta,
                     ))
                     continue
@@ -435,15 +451,15 @@ class MotorPisCofins:
                         modulo="PIS_COFINS", tese="RISCO_CRED_ALIQ_ZERO", tributo=trib, periodo=row["periodo"],
                         data=data, chave=row["chave"], num_doc=row["num_doc"], num_item=row.get("num_item"), cod_item=row["cod_item"],
                         descricao=row["descricao"], ncm=row["ncm"], cfop=cfop, cst_escriturado=cst, cst_correto="73",
-                        base_original=r2(bc), base_correta=0.0, valor_pago=0.0, valor_recuperar=r2(vl),
+                        base_original=r2(bc), base_correta=0.0, valor_pago=0.0,
+                        valor_recuperar=r2(vl - ja_abatido),
                         natureza="RISCO", fundamento=self.base.teses["RISCO_CRED_ALIQ_ZERO"]["fundamento"],
-                        confianca=("BAIXA" if cn.grave else self.verificar(zero, dict(row, ncm=ncm),
-                                                                           "RISCO_CRED_ALIQ_ZERO")[0]),
+                        confianca=self._confianca_credito(zero, row, cn, "PISCOF_ALIQ_ZERO_SAIDA"),
                         regra_codigo=zero.codigo, observacao=cn.alerta,
                     ))
                     continue
                 if (data or "") >= INICIO_LEI_14592 and row["vl_icms"] > 0 and bc >= bruto - _tol(bruto) and aliq > 0:
-                    excesso = min(vl, row["vl_icms"] * aliq / 100)
+                    excesso = min(vl, row["vl_icms"] * aliq / 100) - ja_abatido
                     if excesso >= 0.01:
                         out.append(Credito(
                             modulo="PIS_COFINS", tese="RISCO_CRED_ICMS_BASE", tributo=trib, periodo=row["periodo"],

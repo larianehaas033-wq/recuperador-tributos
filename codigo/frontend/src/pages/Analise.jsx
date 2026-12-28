@@ -338,6 +338,29 @@ export function baixar(arquivo) {
   document.body.appendChild(a); a.click(); a.remove()
 }
 
+function Liquido({ l, verItens }) {
+  const linha = 'flex items-baseline justify-between gap-4 py-1.5 text-sm'
+  return (
+    <div className="card mb-6 p-5">
+      <div className="mb-2 font-semibold text-navy">Do valor encontrado ao valor líquido</div>
+      <div className={linha}><span>Encontrado (bruto, com Selic)</span><span className="num font-semibold">{brl(l.bruto)}</span></div>
+      {l.descontos.map((d) => (
+        <button key={d.tese} className={`${linha} w-full text-left hover:bg-navy-50/60`} onClick={() => verItens(d.tese)}>
+          <span>(−) {d.nome} <span className="text-xs text-muted">sem Selic: {brl(d.original)} · ver itens ›</span></span>
+          <span className="num text-bad">{brl(0 - d.corrigido)}</span>
+        </button>
+      ))}
+      {l.descontos.length === 0 && <div className={`${linha} text-muted`}><span>Nenhum crédito tomado errado comprovado nas compras</span><span className="num">{brl(0)}</span></div>}
+      <div className={`${linha} mt-1 border-t border-line !pt-3 text-base font-bold text-navy`}><span>Líquido a recuperar</span><span className="num">{brl(l.liquido)}</span></div>
+      <div className="mt-1 space-y-1 text-xs text-muted">
+        <div>Restituível (dinheiro ou compensação): {brl(l.restituivel)} · Crédito a aproveitar: {brl(l.saldo_credor)}</div>
+        {l.a_pagar > 0 && <div className="text-bad">Em {l.meses_a_pagar.map(competencia).join(', ')}, o crédito errado passa do que há a recuperar: {brl(l.a_pagar)} a pagar, já abatido do líquido. A multa não está calculada.</div>}
+        {l.a_conferir > 0 && <div className="text-warn">Há mais {brl(l.a_conferir)} de crédito das compras a conferir. Se confirmado, reduz o líquido.</div>}
+      </div>
+    </div>
+  )
+}
+
 export default function Analise({ id, ir }) {
   const [d, setD] = useState(null)
   const [aba, setAba] = useState('teses')
@@ -391,16 +414,20 @@ export default function Analise({ id, ir }) {
       {a.avisos?.length > 0 && <div className="mb-5 space-y-2">{a.avisos.map((t, i) => <Aviso key={i}>{t}</Aviso>)}</div>}
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Kpi rotulo="Restituível corrigido (Selic)" valor={brl(r.total_corrigido)} detalhe={`Sem correção: ${brl(r.total_restituivel)}`} destaque />
-        <Kpi rotulo="Créditos a aproveitar" valor={brl(r.total_saldo_credor)} detalhe="Saldo credor / crédito extemporâneo" />
+        <Kpi rotulo="Líquido a recuperar" valor={r.liquido ? brl(r.liquido.liquido) : '—'} detalhe={r.liquido ? 'Já sem o crédito tomado errado nas compras' : 'Clique em "Analisar de novo"'} destaque />
+        <Kpi rotulo="Encontrado (bruto)" valor={brl((r.total_corrigido || 0) + (r.total_saldo_credor || 0))} detalhe="Com Selic, antes do desconto" />
         <Kpi rotulo="Não comprovado" valor={brl(r.a_verificar)} tom="verificar" detalhe="Fora dos totais; motivo em cada item" />
-        <Kpi rotulo="Riscos" valor={brl(r.riscos)} tom="risco" detalhe="Podem ser cobrados da empresa" />
+        <Kpi rotulo="Riscos" valor={brl(r.riscos)} tom="risco" detalhe={r.liquido?.desconto ? `${brl(r.liquido.outros_riscos)} fora do desconto` : 'Podem ser cobrados da empresa'} />
         <Kpi rotulo="Perdido pelo prazo" valor={brl(r.prescrito)} detalhe={`Corte: ${a.data_corte_prescricao}`} />
       </div>
 
+      {r.liquido
+        ? <Liquido l={r.liquido} verItens={verItens} />
+        : <div className="mb-6"><Aviso>Esta análise foi feita numa versão anterior, sem o desconto do crédito tomado errado nas compras. <b>Não passe este total ao cliente:</b> clique em "Analisar de novo".</Aviso></div>}
+
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <div className="card p-5 lg:col-span-2">
-          <div className="mb-2 font-semibold text-navy">Valores por competência</div>
+          <div className="mb-2 font-semibold text-navy">Valores por competência (bruto)</div>
           <div className="h-64">
             <ResponsiveContainer>
               <BarChart data={(r.serie || []).map((s) => ({ ...s, nome: competencia(s.periodo) }))} margin={{ left: 10 }}>
@@ -416,14 +443,14 @@ export default function Analise({ id, ir }) {
           </div>
         </div>
         <div className="card p-5">
-          <div className="mb-3 font-semibold text-navy">Por tributo</div>
+          <div className="mb-3 font-semibold text-navy">Por tributo (líquido)</div>
           {['PIS', 'COFINS', 'ICMS'].map((t) => (
             <div key={t} className="flex items-center justify-between border-b border-line py-2.5 text-sm last:border-0">
               <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: CORES[t] }} />{t}</span>
-              <span className="num font-semibold">{brl(r.por_tributo?.[t])}</span>
+              <span className="num font-semibold">{r.liquido ? brl(r.liquido.por_tributo[t].liquido) : '—'}</span>
             </div>
           ))}
-          <div className="mt-3 text-xs text-muted">Selic até {a.selic_ate ? competencia(a.selic_ate) : 'não carregada'}. Só entram valores comprovados automaticamente pela lei e pelos arquivos do cliente. Riscos ficam fora.</div>
+          <div className="mt-3 text-xs text-muted">Selic até {a.selic_ate ? competencia(a.selic_ate) : 'não carregada'}. Só entram valores comprovados automaticamente pela lei e pelos arquivos do cliente. O crédito tomado errado nas compras já foi descontado; os outros riscos ficam fora.</div>
         </div>
       </div>
 

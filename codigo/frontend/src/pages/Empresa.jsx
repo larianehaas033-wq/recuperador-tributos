@@ -155,7 +155,7 @@ export default function Empresa({ id, ir }) {
                 <div className="text-xs text-muted">{dataHora(a.criado_em)} · regras {a.versao_regras?.split(' ')[0]}</div>
               </div>
               <div className="num text-right text-sm font-semibold text-navy">
-                {brl((a.resumo.total_corrigido || 0) + (a.resumo.total_saldo_credor || 0))}
+                {a.resumo.liquido ? brl(a.resumo.liquido.liquido) : <span className="text-xs text-warn">analise de novo</span>}
               </div>
             </button>
           ))}

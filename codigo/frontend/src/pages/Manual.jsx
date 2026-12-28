@@ -12,7 +12,8 @@ const OBJETIVOS = [
       'Em "Importar arquivos", arraste a EFD-Contribuições TRANSMITIDA de cada mês (a que tem a assinatura no fim do arquivo; sem ela, baixe pelo ReceitaNet BX) e os XMLs de compra e venda. Sem XML, use as planilhas de ITENS de NF-e e de NFC-e do SAT (a planilha "só de notas" não serve).',
       'Pode mandar tudo junto, até 60 meses: o programa separa por empresa (CNPJ), por tipo e por mês.',
       'No Painel, abra a empresa. Confira a "Cobertura dos últimos 60 meses" e o quadro "O que ainda falta importar" (aparece também logo depois de importar): mês sem arquivo não entra na conta.',
-      'Clique em "Analisar agora". O resultado mostra o "A recuperar comprovado", item por item, corrigido pela Selic, separado por tese e por mês.',
+      'Clique em "Analisar agora". O resultado mostra o "Líquido a recuperar", com o detalhe item por item, corrigido pela Selic, separado por tese e por mês.',
+      'Confira o quadro "Do valor encontrado ao valor líquido": do total encontrado sai o crédito de PIS/COFINS tomado errado nas compras (produto monofásico, alíquota zero e ICMS na base do crédito). O valor para passar ao cliente é o LÍQUIDO. Análise antiga, sem esse quadro: clique em "Analisar de novo".',
       'Em "Downloads", baixe o Excel e o PDF para o cliente. Só entra no total o que a lei E o documento confirmam; o resto aparece como "Não comprovado", para conferir.',
     ],
     cuidado: 'Nas vendas por NFC-e a EFD-Contribuições só traz o resumo (C175). Sem XML ou planilha de itens das NFC-e, o programa avisa e não calcula as vendas. Vendas por cupom fiscal (ECF, com Redução Z, como em 2023): não existe XML; os produtos vendidos estão na própria EFD-Contribuições (C481/C485 ou C491/C495) e o programa já usa esses registros. Basta importar a EFD-Contribuições transmitida.',
@@ -112,7 +113,7 @@ const OBJETIVOS = [
 const TELAS = [
   ['Painel', 'Todas as empresas, com o último resultado e o aviso quando a base legal está desatualizada. Clique na empresa para abrir; a lixeira na linha (só o administrador) exclui a empresa com todos os arquivos e análises.'],
   ['Empresa', 'Cobertura dos 60 meses, linha por tipo de documento (EFD-Contribuições, EFD ICMS/IPI, NF-e de entrada e de saída, NFC-e, cupom ECF e NFC-e só no resumo, em amarelo quando faltam os itens), regime (automático pelos arquivos ou escolhido), "Importar mais", "Cruzamento SPED x SEFAZ" e "Analisar agora".'],
-  ['Análise', 'Resultado por tese, tributo e mês: comprovado e não comprovado, compras auditadas, cadastro de produtos (CST de PIS/COFINS, ICMS, IBS/CBS) e downloads em Excel e PDF.'],
+  ['Análise', 'Valor bruto, desconto do crédito tomado errado nas compras e líquido a recuperar. Resultado por tese, tributo e mês: comprovado e não comprovado, compras auditadas, cadastro de produtos (CST de PIS/COFINS, ICMS, IBS/CBS) e downloads em Excel e PDF.'],
   ['Importar arquivos', 'EFD-Contribuições, EFD ICMS/IPI, XMLs (soltos, em pasta ou em zip) e planilhas de itens do SAT. Arraste tudo junto.'],
   ['Consulta de NCM', 'Tributação da reforma de um produto ou de uma lista, catálogo de produtos já consultados e planilha para o cliente.'],
   ['Comparar notas', 'Duas listas de notas lado a lado.'],

@@ -802,8 +802,20 @@ def cadastro_excel(eid: int):
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+def _exigir_liquido(aid: int) -> None:
+    """Análise feita antes do cálculo do líquido mostraria ao cliente um total sem o desconto do crédito errado."""
+    with db.tx() as con:
+        a = con.execute("SELECT resumo_json FROM analises WHERE id=?", (aid,)).fetchone()
+    if not a:
+        raise HTTPException(404, "Análise não encontrada")
+    if "liquido" not in json.loads(a["resumo_json"] or "{}"):
+        raise HTTPException(409, "Esta análise foi feita numa versão anterior, sem o desconto do crédito tomado errado "
+                                 "nas compras. Clique em \"Analisar de novo\" e gere o relatório da nova análise.")
+
+
 @app.get("/api/analises/{aid}/excel")
 def excel(aid: int):
+    _exigir_liquido(aid)
     p = gerar_excel(aid)
     return FileResponse(p, filename=p.name,
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -811,6 +823,7 @@ def excel(aid: int):
 
 @app.get("/api/analises/{aid}/pdf")
 def pdf(aid: int):
+    _exigir_liquido(aid)
     p = gerar_pdf(aid)
     return FileResponse(p, filename=p.name, media_type="application/pdf")
 
@@ -837,6 +850,7 @@ class Tipo(BaseModel):
 
 @app.post("/api/analises/{aid}/abrir")
 def abrir_relatorio(aid: int, body: Tipo, request: Request):
+    _exigir_liquido(aid)
     return _abrir(gerar_pdf(aid) if body.tipo == "pdf" else gerar_excel(aid), request)
 
 

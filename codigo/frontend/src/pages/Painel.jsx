@@ -30,7 +30,7 @@ export default function Painel({ ir, status, admin }) {
 
   const tot = Object.values(resumos).reduce(
     (acc, r) => ({
-      ident: acc.ident + (r.total_corrigido || 0) + (r.total_saldo_credor || 0),
+      ident: acc.ident + (r.liquido?.liquido || 0),
       ver: acc.ver + (r.a_verificar || 0),
       risco: acc.risco + (r.riscos || 0),
     }),
@@ -52,7 +52,7 @@ export default function Painel({ ir, status, admin }) {
       )}
 
       <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-4">
-        <Kpi rotulo="Identificado (todas as empresas)" valor={brl(tot.ident)} detalhe="Última análise de cada empresa" destaque />
+        <Kpi rotulo="Líquido a recuperar (todas)" valor={brl(tot.ident)} detalhe="Última análise de cada empresa" destaque />
         <Kpi rotulo="Não comprovado" valor={brl(tot.ver)} tom="verificar" detalhe="Fora dos totais" />
         <Kpi rotulo="Riscos encontrados" valor={brl(tot.risco)} tom="risco" detalhe="Valores que podem ser cobrados" />
         <Kpi rotulo="Selic carregada até" valor={status?.selic?.ate ? competencia(status.selic.ate) : '—'}
@@ -70,7 +70,7 @@ export default function Painel({ ir, status, admin }) {
           <table className="w-full">
             <thead className="bg-navy-50"><tr>
               <th className="th">Empresa</th><th className="th">Regime</th><th className="th">Arquivos</th>
-              <th className="th">Período</th><th className="th text-right">Identificado</th><th className="th text-right">Riscos</th><th className="th" />
+              <th className="th">Período</th><th className="th text-right">Líquido a recuperar</th><th className="th text-right">Riscos</th><th className="th" />
             </tr></thead>
             <tbody>
               {empresas.map((e) => {
@@ -81,7 +81,7 @@ export default function Painel({ ir, status, admin }) {
                     <td className="td">{REGIME[e.regime] || <span className="text-muted">não identificado</span>}</td>
                     <td className="td num">{e.arquivos}</td>
                     <td className="td num text-muted">{e.ini ? `${competencia(e.ini.slice(0, 7))} a ${competencia(e.fim.slice(0, 7))}` : '—'}</td>
-                    <td className="td num text-right font-semibold">{r ? brl((r.total_corrigido || 0) + (r.total_saldo_credor || 0)) : <span className="text-muted">sem análise</span>}{r && e.analise_desatualizada ? <div className="text-[10px] font-semibold text-amber-700">arquivos mudaram: analise de novo</div> : ''}</td>
+                    <td className="td num text-right font-semibold">{r ? (r.liquido ? brl(r.liquido.liquido) : <span className="text-xs text-warn">analise de novo</span>) : <span className="text-muted">sem análise</span>}{r && e.analise_desatualizada ? <div className="text-[10px] font-semibold text-amber-700">arquivos mudaram: analise de novo</div> : ''}</td>
                     <td className="td num text-right text-bad">{r ? brl(r.riscos) : ''}</td>
                     <td className="td whitespace-nowrap text-right text-muted">
                       {admin && <button className="mr-3 hover:text-bad" title="Excluir empresa" aria-label={`Excluir ${e.nome}`} disabled={excluindo === e.id} onClick={(ev) => excluir(ev, e)}><Icon name="lixo" /></button>}
