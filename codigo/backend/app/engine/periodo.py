@@ -71,14 +71,15 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
     # os produtos de uma venda vêm da própria EFD (C170) ou, pela chave, do XML/planilha da nota (igual à análise)
     com_xml = {r["chave"] for r in con.execute(
         "SELECT n.chave FROM notas_fiscais n WHERE n.empresa_id=? AND n.origem='XML' AND n.ind_oper='1' "
-        "AND COALESCE(n.cancelada,0)=0 AND n.periodo BETWEEN ? AND ? "
-        "AND EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id)", (empresa_id, ini, fim)) if r["chave"]}
+        "AND COALESCE(n.cancelada,0)=0 AND EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id)",
+        (empresa_id,)) if r["chave"]}
     zero = lambda: dict(vendas=0, vendas_sem=0, valor_sem=0.0, compras_sem=0)  # noqa: E731
     doc: dict[str, dict] = {}
     for r in con.execute(
-            "SELECT n.periodo, n.chave, n.modelo, n.ind_oper, n.vl_doc, "
-            "EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id) itens FROM notas_fiscais n "
-            "WHERE n.empresa_id=? AND n.origem='SPED_CONTRIB' AND COALESCE(n.cancelada,0)=0 AND n.periodo BETWEEN ? AND ?",
+            "SELECT substr(a.periodo_ini,1,7) periodo, n.chave, n.modelo, n.ind_oper, n.vl_doc, "
+            "EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id) itens FROM notas_fiscais n JOIN arquivos_sped a ON a.id=n.arquivo_id "  # mês da EFD, não o da nota: é o da apuração
+            "WHERE n.empresa_id=? AND n.origem='SPED_CONTRIB' AND COALESCE(n.cancelada,0)=0 AND substr(a.periodo_ini,1,7) "
+            "BETWEEN ? AND ?",
             (empresa_id, ini, fim)):
         d = doc.setdefault(r["periodo"], zero())
         if r["ind_oper"] == "1":

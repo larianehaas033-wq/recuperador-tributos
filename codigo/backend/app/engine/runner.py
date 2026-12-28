@@ -466,7 +466,8 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             FROM analitico_icms a JOIN notas_fiscais n ON n.id = a.nota_id WHERE a.empresa_id=?""", (empresa_id,))
         # notas de venda que a EFD-Contribuições traz só resumidas (NFC-e: C100 + C175, sem os produtos)
         sem_itens = db.rows(con, """
-            SELECT n.chave, n.periodo, n.modelo, n.vl_doc, n.resumo_pis FROM notas_fiscais n
+            SELECT n.chave, COALESCE(substr(a.periodo_ini,1,7), n.periodo) periodo, n.modelo, n.vl_doc, n.resumo_pis
+            FROM notas_fiscais n
             JOIN arquivos_sped a ON a.id = n.arquivo_id
             WHERE n.empresa_id=? AND a.tipo='EFD_CONTRIB' AND n.ind_oper='1' AND COALESCE(n.cancelada,0)=0
               AND NOT EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id = n.id)""", (empresa_id,))
@@ -513,7 +514,9 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         chaves = {r["chave"] for r in sem_itens if r["chave"]}
         do_xml = xml_saidas.filter(pl.col("chave").is_in(list(chaves)))
         cobertas = set(do_xml["chave"].unique().to_list()) if do_xml.height else set()
-        if do_xml.height:  # os produtos dessas vendas vêm do XML da própria nota
+        if do_xml.height:  # os produtos dessas vendas vêm do XML da própria nota, no mês da EFD em que ela foi declarada
+            mes_efd = {r["chave"]: r["periodo"] for r in sem_itens if r["chave"]}
+            do_xml = do_xml.with_columns(pl.col("chave").replace_strict(mes_efd, return_dtype=pl.Utf8).alias("periodo"))
             cst_efd = defaultdict(set)  # o produto sai tributado na EFD do mês? (C170 e cupom ECF)
             for per, cod, cst in itens_contrib.filter(pl.col("ind_oper") == "1").select(
                     "periodo", "cod_item", "cst_pis").drop_nulls().iter_rows():
