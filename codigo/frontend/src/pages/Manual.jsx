@@ -19,6 +19,22 @@ const OBJETIVOS = [
     cuidado: 'Nas vendas por NFC-e a EFD-Contribuições só traz o resumo (C175). Sem XML ou planilha de itens das NFC-e, o programa avisa e não calcula as vendas. Vendas por cupom fiscal (ECF, com Redução Z, como em 2023): não existe XML; os produtos vendidos estão na própria EFD-Contribuições (C481/C485 ou C491/C495) e o programa já usa esses registros. Basta importar a EFD-Contribuições transmitida.',
   },
   {
+    id: 'perdcomp',
+    titulo: 'Pedir o PIS/COFINS de volta na Receita (PER/DCOMP) e provar',
+    quando: 'Depois da análise, quando o cliente autorizar o pedido. O programa prepara o valor e as provas; o pedido é feito por você no e-CAC.',
+    passos: [
+      'Na análise, abra a aba "Provas PER/DCOMP". Cada linha é um pedido: a Receita exige um para cada DARF, com PIS e COFINS separados.',
+      'No e-CAC, em Consulta Comprovante de Pagamento, baixe o PDF da lista de pagamentos de PIS (6912) e de COFINS (5856). Clique em "Enviar lista do e-CAC (PDF)" e escolha os dois: o programa preenche a data, o valor e o número de cada DARF. O prazo de 5 anos conta dessa data. Se preferir, clique na linha e preencha à mão.',
+      'A lista não serve como comprovante. Baixe também o comprovante de cada DARF e guarde no pacote.',
+      'Clique em "Baixar pacote de provas" ANTES de importar a EFD retificadora no programa. O ZIP traz o passo a passo, o memorial, o cálculo item a item, as EFD transmitidas e as notas.',
+      'Retifique a EFD-Contribuições: corrija os itens pagos a mais E o crédito errado das compras, no mesmo mês. As listas estão no Excel do pacote.',
+      'Retifique a declaração: DCTF até 12/2024, DCTFWeb (pelo MIT) de 01/2025 em diante. O valor certo do mês aparece na linha.',
+      'Se aparecer o aviso vermelho de vendas que não estão na EFD, resolva primeiro: confira se a DCTF ou a DCTFWeb do mês traz esse PIS/COFINS. Se traz, falta retificar a EFD; se não traz, o imposto é devido e pode passar do que há a recuperar.',
+      'Quando o DARF mostrar saldo no e-CAC, faça o PER/DCOMP Web como "Pagamento Indevido ou a Maior", com o valor original, sem Selic. Anote o número do pedido na linha.',
+    ],
+    cuidado: 'Retifique antes de pedir. Sem a declaração retificada, o DARF aparece todo usado e o pedido tende a ser negado. Depois de uma intimação, o PER/DCOMP não pode mais ser corrigido.',
+  },
+  {
     id: 'sped-icms',
     titulo: 'Corrigir o SPED ICMS do cliente antes de transmitir',
     quando: 'Todo mês, antes de importar no Domínio e transmitir a EFD ICMS/IPI.',
@@ -113,7 +129,7 @@ const OBJETIVOS = [
 const TELAS = [
   ['Painel', 'Todas as empresas, com o último resultado e o aviso quando a base legal está desatualizada. Clique na empresa para abrir; a lixeira na linha (só o administrador) exclui a empresa com todos os arquivos e análises.'],
   ['Empresa', 'Cobertura dos 60 meses, linha por tipo de documento (EFD-Contribuições, EFD ICMS/IPI, NF-e de entrada e de saída, NFC-e, cupom ECF e NFC-e só no resumo, em amarelo quando faltam os itens), regime (automático pelos arquivos ou escolhido), período da análise com o que falta em cada mês, "Importar mais" e "Cruzamento SPED x SEFAZ".'],
-  ['Análise', 'Valor bruto, desconto do crédito tomado errado nas compras e líquido a recuperar. Resultado por tese, tributo e mês: comprovado e não comprovado, compras auditadas, cadastro de produtos (CST de PIS/COFINS, ICMS, IBS/CBS) e downloads em Excel e PDF.'],
+  ['Análise', 'Valor bruto, desconto do crédito tomado errado nas compras e líquido a recuperar. Resultado por tese, tributo e mês: comprovado e não comprovado, compras auditadas, cadastro de produtos (CST de PIS/COFINS, ICMS, IBS/CBS) e downloads em Excel e PDF. A aba "Provas PER/DCOMP" lista um pedido por DARF, o que falta em cada um e baixa o pacote de provas.'],
   ['Importar arquivos', 'EFD-Contribuições, EFD ICMS/IPI, XMLs (soltos, em pasta ou em zip) e planilhas de itens do SAT. Arraste tudo junto.'],
   ['Consulta de NCM', 'Tributação da reforma de um produto ou de uma lista, catálogo de produtos já consultados e planilha para o cliente.'],
   ['Comparar notas', 'Duas listas de notas lado a lado.'],

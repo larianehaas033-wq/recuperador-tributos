@@ -2013,7 +2013,7 @@
     "Retificar a DCTF/DCTFWeb das mesmas competências, reduzindo o débito declarado.",
     "Transmitir o PER/DCOMP Web como pagamento indevido ou a maior (códigos 6912 PIS e 5856 COFINS no regime não cumulativo; 8109 e 2172 no cumulativo), para restituir ou compensar.",
     "Guardar a memória de cálculo deste relatório e os XMLs como prova.",
-    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
+    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável com outros tributos federais pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168). Pagamento indevido não entra no pedido de créditos para abater a CBS (PUC; IN RFB 2.055/2021, art. 56-A, § 3º, I)."
    ]
   },
   "PISCOF_ALIQ_ZERO_SAIDA": {
@@ -2027,7 +2027,7 @@
     "Retificar a DCTF/DCTFWeb, reduzindo o débito.",
     "Transmitir o PER/DCOMP Web como pagamento indevido ou a maior.",
     "Guardar a memória de cálculo e os documentos.",
-    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
+    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável com outros tributos federais pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168). Pagamento indevido não entra no pedido de créditos para abater a CBS (PUC; IN RFB 2.055/2021, art. 56-A, § 3º, I)."
    ]
   },
   "PISCOF_ICMS_BASE": {
@@ -2041,7 +2041,7 @@
     "Retificar a DCTF/DCTFWeb.",
     "Transmitir o PER/DCOMP Web como pagamento indevido ou a maior.",
     "Conferir se a empresa tem ação judicial própria sobre o tema; se tiver, seguir o que a decisão definir.",
-    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável (inclusive com a CBS) pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168; LC 214/2025, art. 378)."
+    "Mesmo depois da extinção do PIS/COFINS (01/03/2027, conforme o acordo homologado pelo STF em 21/12/2026), o pagamento indevido continua restituível ou compensável com outros tributos federais pelo PER/DCOMP Web, dentro de 5 anos do pagamento (CTN, art. 168). Pagamento indevido não entra no pedido de créditos para abater a CBS (PUC; IN RFB 2.055/2021, art. 56-A, § 3º, I)."
    ]
   },
   "PISCOF_CREDITO_ENTRADA": {

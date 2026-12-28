@@ -882,6 +882,64 @@ def abrir_relatorio(aid: int, body: Tipo, request: Request):
     return _abrir(gerar_pdf(aid) if body.tipo == "pdf" else gerar_excel(aid), request)
 
 
+# ------------------------------------------------------------------------- provas para o PER/DCOMP
+@app.get("/api/analises/{aid}/perdcomp")
+def perdcomp_fichas(aid: int):
+    from .engine import perdcomp
+    _exigir_liquido(aid)
+    with db.tx() as con:
+        return perdcomp.fichas(con, aid)
+
+
+class Darf(BaseModel):
+    periodo: str
+    tributo: str
+    data_pagto: str | None = None
+    principal: float | None = None
+    multa: float | None = None
+    juros: float | None = None
+    num_darf: str | None = None
+    efd_retificada: bool = False
+    dctf_retificada: bool = False
+    num_perdcomp: str | None = None
+
+
+@app.post("/api/analises/{aid}/perdcomp/darf")
+def perdcomp_darf(aid: int, body: Darf):
+    from .engine import perdcomp
+    _exigir_liquido(aid)
+    with db.tx() as con:
+        eid = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()["empresa_id"]
+        try:
+            perdcomp.salvar_darf(con, eid, body.periodo, body.tributo, body.model_dump())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return perdcomp.fichas(con, aid)
+
+
+@app.post("/api/analises/{aid}/perdcomp/pagamentos")
+async def perdcomp_pagamentos(aid: int, files: list[UploadFile]):
+    """Lista de pagamentos do e-CAC (PDF): preenche data, valor e número dos DARFs de todos os meses."""
+    from .engine import pagamentos_ecac, perdcomp
+    _exigir_liquido(aid)
+    arquivos = [(f.filename or "arquivo", await f.read()) for f in files]
+    with db.tx() as con:
+        eid = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()["empresa_id"]
+        try:
+            r = pagamentos_ecac.importar(con, eid, arquivos)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {**r, "fichas": perdcomp.fichas(con, aid)}
+
+
+@app.post("/api/analises/{aid}/perdcomp/pacote")
+def perdcomp_pacote(aid: int):
+    """Monta o ZIP das provas (pode demorar: leva os itens e os XMLs); a tela baixa quando termina."""
+    from .reports.provas import gerar_pacote
+    _exigir_liquido(aid)
+    return {"job": _job(lambda progress: gerar_pacote(aid, progress=progress))}
+
+
 @app.post("/api/empresas/{eid}/cadastro/abrir")
 def abrir_cadastro(eid: int, request: Request):
     return _abrir(gerar_excel_cadastro(eid), request)

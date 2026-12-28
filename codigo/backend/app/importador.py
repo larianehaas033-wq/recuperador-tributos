@@ -175,7 +175,10 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
             con.execute("DELETE FROM arquivos_sped WHERE id = ?", (antigo["id"],))
             substituido = antigo["nome"]
 
-        caminho = _guardar_copia(path, h) if tipo == "EFD_ICMS_IPI" else path
+        # a EFD-Contribuições transmitida é prova no PER/DCOMP: guarda cópia se veio de fora da pasta do programa
+        from . import config
+        fora = config.DATA_DIR.resolve() not in path.resolve().parents
+        caminho = _guardar_copia(path, h) if tipo == "EFD_ICMS_IPI" or fora else path
         cur = con.execute(
             "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, periodo_ini, periodo_fim, finalidade,"
             " regime, qtd_registros, assinado, le_ajustes, cnpj) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",

@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { aguardar, api, brl, cnpj, competencia, dataHora, NATUREZA, VIA } from '../api'
 import { Aviso, Confianca, Icon, Kpi, Progresso, Titulo } from '../ui'
 import { Conferencia } from '../Periodo'
+import ProvasPerdcomp from './ProvasPerdcomp'
 
 const CORES = { PIS: '#0B1F3A', COFINS: '#4E6A93', ICMS: '#C9A24B' }
 
@@ -458,10 +459,10 @@ export default function Analise({ id, ir }) {
         </div>
       </div>
 
-      <div className="mb-4 flex gap-1 border-b border-line">
-        {[['teses', 'Por tese'], ['saidas', 'Saídas auditadas'], ['entradas', 'Entradas auditadas'], ['cadastro', 'Cadastro tributário'], ['itens', 'Todos os itens'], ['ncm', `Revisão de NCM (${d.ncms.length})`], ['roteiro', 'Como recuperar']].map(([k, n]) => (
+      <div className="mb-4 flex flex-wrap gap-1 border-b border-line">
+        {[['teses', 'Por tese'], ['saidas', 'Saídas auditadas'], ['entradas', 'Entradas auditadas'], ['cadastro', 'Cadastro tributário'], ['itens', 'Todos os itens'], ['ncm', `Revisão de NCM (${d.ncms.length})`], ['roteiro', 'Como recuperar'], ['provas', 'Provas PER/DCOMP']].map(([k, n]) => (
           <button key={k} onClick={() => { setAba(k); if (k === 'itens') setFiltro({}) }}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${aba === k ? 'border-gold text-navy' : 'border-transparent text-muted hover:text-navy'}`}>{n}</button>
+            className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold ${aba === k ? 'border-gold text-navy' : 'border-transparent text-muted hover:text-navy'}`}>{n}</button>
         ))}
       </div>
 
@@ -496,6 +497,7 @@ export default function Analise({ id, ir }) {
       {aba === 'cadastro' && <Cadastro empresaId={e.id} />}
       {aba === 'ncm' && <RevisaoNcm id={id} ncms={d.ncms} teses={teses} onMudou={carregar} />}
       {aba === 'itens' && <Itens id={id} filtroInicial={filtro} teses={teses} />}
+      {aba === 'provas' && <ProvasPerdcomp id={id} baixar={baixar} />}
       {aba === 'roteiro' && (
         <div className="space-y-4">
           {r.teses.map((t) => {

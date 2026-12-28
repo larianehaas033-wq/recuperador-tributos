@@ -1,2 +1,3 @@
 Bibliotecas de terceiros levadas junto com o programa (puro Python):
 - xlrd 2.0.1 (licença BSD) — leitura de planilhas .xls antigas do Excel.
+- pypdf 6.21.4 (licença BSD, arquivo pypdf/LICENSE) — leitura do texto de PDF. Só muda o import absoluto para relativo.

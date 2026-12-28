@@ -52,6 +52,36 @@ def _pl(n: int, um: str, varios: str) -> str:
     return f"{n:,}".replace(",", ".") + f" {um if n == 1 else varios}"
 
 
+def vendas_fora_da_efd(con, empresa_id: int, ini: str = "0000-00", fim: str = "9999-99") -> list[dict]:
+    """Vendas autorizadas na SEFAZ (XML ou planilha) que não estão em nenhuma EFD-Contribuições, nos meses que já têm a EFD
+    importada: notas, valor e o PIS/COFINS destacado nelas. Usada pela conferência do período e pelas provas do PER/DCOMP.
+
+    Só CFOP de venda: remessa, perda e transferência não vão na EFD-Contribuições. 5.929/6.929 é a nota de uma venda que já
+    saiu em cupom fiscal ou NFC-e: contaria a mesma venda duas vezes. Mês com venda consolidada (C180) não traz a chave da
+    nota: não dá para comparar. Mês com cupom fiscal (ECF) compara: a NFC-e não entra no resumo do ECF."""
+    base = carregar()
+    cfops = sorted((base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"})
+    na_efd = {r["chave"] for r in con.execute(
+        "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='SPED_CONTRIB'", (empresa_id,)) if r["chave"]}
+    por_total = {r["p"] for r in con.execute(
+        "SELECT DISTINCT periodo p FROM itens_nota WHERE empresa_id=? AND origem IN ('C181','C185')", (empresa_id,))}
+    com_efd = {r["p"] for r in con.execute(
+        "SELECT substr(periodo_ini,1,7) p FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (empresa_id,))}
+    meses: dict[str, dict] = {}
+    for r in con.execute(
+            "SELECT n.periodo, n.chave, n.vl_doc, (SELECT SUM(COALESCE(i.vl_pis,0)+COALESCE(i.vl_cofins,0)) FROM itens_nota i "
+            "WHERE i.nota_id=n.id) imposto FROM notas_fiscais n WHERE n.empresa_id=? AND n.origem='XML' "
+            "AND n.ind_oper='1' AND n.ind_emit='0' AND COALESCE(n.cancelada,0)=0 AND n.periodo BETWEEN ? AND ? AND EXISTS "
+            f"(SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id AND i.cfop IN ({','.join('?' * len(cfops))}))",
+            (empresa_id, ini, fim, *cfops)):
+        if r["periodo"] in com_efd - por_total and r["chave"] and r["chave"] not in na_efd:
+            x = meses.setdefault(r["periodo"], dict(periodo=r["periodo"], notas=0, valor=0.0, imposto=0.0))
+            x["notas"] += 1
+            x["valor"] += r["vl_doc"] or 0
+            x["imposto"] += r["imposto"] or 0
+    return [dict(x, valor=round(x["valor"], 2), imposto=round(x["imposto"], 2)) for _, x in sorted(meses.items())]
+
+
 def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | None = None) -> dict:
     if regimes is None:
         from .runner import regimes_por_periodo
@@ -77,7 +107,8 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
     doc: dict[str, dict] = {}
     for r in con.execute(
             "SELECT substr(a.periodo_ini,1,7) periodo, n.chave, n.modelo, n.ind_oper, n.vl_doc, "
-            "EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id) itens FROM notas_fiscais n JOIN arquivos_sped a ON a.id=n.arquivo_id "  # mês da EFD, não o da nota: é o da apuração
+            "EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id) itens FROM notas_fiscais n "
+            "JOIN arquivos_sped a ON a.id=n.arquivo_id "  # mês da EFD, não o da nota: é o da apuração
             "WHERE n.empresa_id=? AND n.origem='SPED_CONTRIB' AND COALESCE(n.cancelada,0)=0 AND substr(a.periodo_ini,1,7) "
             "BETWEEN ? AND ?",
             (empresa_id, ini, fim)):
@@ -94,25 +125,10 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
     # vendas sem nota individual na EFD: consolidadas por produto (C181) ou cupom fiscal (C481/C491)
     consolidada = meses_com("SELECT DISTINCT i.periodo FROM itens_nota i JOIN arquivos_sped a ON a.id=i.arquivo_id WHERE "
                             "i.empresa_id=? AND a.tipo='EFD_CONTRIB' AND i.ind_oper='1' AND i.origem<>'C170'")
-    por_total = meses_com("SELECT DISTINCT periodo FROM itens_nota WHERE empresa_id=? AND origem IN ('C181','C185')")
     xml_venda = meses_com("SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='1'")
     xml_compra = meses_com("SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='0' "
                            "AND ind_emit='1'")
-    # venda autorizada na SEFAZ e fora de qualquer EFD-Contribuições (só CFOP de venda: remessa e perda não vão nela)
-    na_efd = {r["chave"] for r in q("SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='SPED_CONTRIB'") if r["chave"]}
-    base = carregar()
-    # 5.929/6.929 é a nota de uma venda que já saiu em cupom fiscal ou NFC-e: contaria a mesma venda duas vezes
-    cfops = sorted((base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"})
-    nao_declaradas: dict[str, list] = {}
-    for r in con.execute(
-            "SELECT n.periodo, n.chave, n.vl_doc FROM notas_fiscais n WHERE n.empresa_id=? AND n.origem='XML' "
-            "AND n.ind_oper='1' AND n.ind_emit='0' AND COALESCE(n.cancelada,0)=0 AND n.periodo BETWEEN ? AND ? AND EXISTS "
-            f"(SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id AND i.cfop IN ({','.join('?' * len(cfops))}))",
-            (empresa_id, ini, fim, *cfops)):
-        if r["chave"] and r["chave"] not in na_efd:
-            x = nao_declaradas.setdefault(r["periodo"], [0, 0.0])
-            x[0] += 1
-            x[1] += r["vl_doc"] or 0
+    nao_declaradas = {x["periodo"]: (x["notas"], x["valor"]) for x in vendas_fora_da_efd(con, empresa_id, ini, fim)}
     apurados = meses_com("SELECT DISTINCT periodo FROM apuracoes WHERE empresa_id=? AND tributo IN ('PIS','COFINS')")
 
     meses = []
@@ -133,7 +149,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                 sit = "INCOMPLETO"
                 faltas.append(dict(tipo="ITENS_VENDA", texto="Produtos de " + _pl(d["vendas_sem"], "nota", "notas")
                                                              + " de venda (planilha de itens ou XML)"))
-            if m in nao_declaradas and m not in por_total:  # venda consolidada (C180) não traz a chave da nota: não compara
+            if m in nao_declaradas:
                 fora_efd, valor_fora = nao_declaradas[m]
                 if sit == "OK":
                     sit = "FORA_EFD"
