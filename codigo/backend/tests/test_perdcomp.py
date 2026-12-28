@@ -173,7 +173,7 @@ def test_venda_autorizada_fora_da_efd_vira_aviso(aid, tmp_path):
         nota(6, "55", 9, chave=VENDA)           # está na EFD
     try:
         f = _fichas(aid)
-        assert f["vendas_fora"] == [dict(periodo="2025-03", notas=2, valor=200.0, imposto=1.65)]
+        assert f["vendas_fora"] == [dict(periodo="2025-03", notas=2, valor=200.0, imposto=1.65, no_fiscal=0, valor_no_fiscal=0.0)]
         assert any("as 2 vendas que ficaram de fora" in x for x in f["fichas"][0]["falta"])
         assert gerar_pacote(aid, hoje=HOJE)["caminho"]
     finally:

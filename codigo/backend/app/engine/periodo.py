@@ -9,7 +9,7 @@ Situação de cada mês, do ponto de vista do PIS/COFINS:
 - SEM_DADOS: falta a EFD-Contribuições (nada de PIS/COFINS é calculado);
 - ECD: a EFD veio sem as vendas (ou não foi entregue), mas a ECD tem o PIS/COFINS do mês: a análise refaz a apuração
   (apuração recomposta). Para pedir, falta só retificar ou entregar a EFD;
-- PEQUENO: notas soltas fora da EFD de valor pequeno (abaixo de R$ 1.000 no mês): não mudam o resultado.
+Toda diferença tem de ser explicada nota por nota, até o centavo: não há valor pequeno que se ignore.
 Mês do Simples Nacional não tem EFD-Contribuições: vale ter as notas de venda (XML ou planilha).
 
 "conferir" não impede a análise (arquivo sem assinatura, sem apuração, compra sem produtos, mês sem venda) e "icms" é o
@@ -25,8 +25,6 @@ from .faltando import _fmt, _lista, _meses_entre
 MAX_MESES = 120
 
 
-
-PEQUENO = 1000  # venda fora da EFD abaixo disso (no mês) não muda o resultado: fica só registrada
 
 def validar(ini: str | None, fim: str | None) -> tuple[str, str] | None:
     """Aceita AAAA-MM ou AAAA-MM-DD (a apuração é mensal: vale o mês). Sem período: None (tudo o que foi importado)."""
@@ -73,6 +71,9 @@ def vendas_fora_da_efd(con, empresa_id: int, ini: str = "0000-00", fim: str = "9
         "SELECT DISTINCT periodo p FROM itens_nota WHERE empresa_id=? AND origem IN ('C181','C185')", (empresa_id,))}
     com_efd = {r["p"] for r in con.execute(
         "SELECT substr(periodo_ini,1,7) p FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (empresa_id,))}
+    no_fiscal = {r["chave"] for r in con.execute(
+        "SELECT n.chave FROM notas_fiscais n JOIN arquivos_sped a ON a.id=n.arquivo_id WHERE n.empresa_id=? "
+        "AND a.tipo='EFD_ICMS_IPI' AND n.chave IS NOT NULL", (empresa_id,))}
     meses: dict[str, dict] = {}
     for r in con.execute(
             "SELECT n.periodo, n.chave, n.vl_doc, (SELECT SUM(COALESCE(i.vl_pis,0)+COALESCE(i.vl_cofins,0)) FROM itens_nota i "
@@ -81,11 +82,16 @@ def vendas_fora_da_efd(con, empresa_id: int, ini: str = "0000-00", fim: str = "9
             f"(SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id AND i.cfop IN ({','.join('?' * len(cfops))}))",
             (empresa_id, ini, fim, *cfops)):
         if r["periodo"] in com_efd - por_total and r["chave"] and r["chave"] not in na_efd:
-            x = meses.setdefault(r["periodo"], dict(periodo=r["periodo"], notas=0, valor=0.0, imposto=0.0))
+            x = meses.setdefault(r["periodo"], dict(periodo=r["periodo"], notas=0, valor=0.0, imposto=0.0,
+                                                    no_fiscal=0, valor_no_fiscal=0.0))
             x["notas"] += 1
+            if r["chave"] in no_fiscal:  # está no SPED Fiscal do mês: a EFD-Contribuições deixou a venda de fora
+                x["no_fiscal"] += 1
+                x["valor_no_fiscal"] += r["vl_doc"] or 0
             x["valor"] += r["vl_doc"] or 0
             x["imposto"] += r["imposto"] or 0
-    return [dict(x, valor=round(x["valor"], 2), imposto=round(x["imposto"], 2)) for _, x in sorted(meses.items())]
+    return [dict(x, valor=round(x["valor"], 2), imposto=round(x["imposto"], 2), valor_no_fiscal=round(x["valor_no_fiscal"], 2))
+            for _, x in sorted(meses.items())]
 
 
 def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | None = None) -> dict:
@@ -140,7 +146,8 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
     xml_venda = meses_com("SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='1'")
     xml_compra = meses_com("SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='0' "
                            "AND ind_emit='1'")
-    nao_declaradas = {x["periodo"]: (x["notas"], x["valor"]) for x in vendas_fora_da_efd(con, empresa_id, ini, fim)}
+    fora_lista = {x["periodo"]: x for x in vendas_fora_da_efd(con, empresa_id, ini, fim)}
+    nao_declaradas = {p: (x["notas"], x["valor"]) for p, x in fora_lista.items()}
     apurados = meses_com("SELECT DISTINCT periodo FROM apuracoes WHERE empresa_id=? AND tributo IN ('PIS','COFINS')")
     com_ecd = meses_com("SELECT DISTINCT periodo FROM ecd_pis_cofins WHERE empresa_id=?")
     conferidos = {r["periodo"]: r for r in con.execute(
@@ -191,9 +198,6 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
             conferir.append(dict(tipo="ENTREGAR_EFD" if contrib is None else "RETIFICAR_EFD",
                                  texto="EFD-Contribuições não entregue: entregar (o cálculo usou a ECD)" if contrib is None
                                  else "EFD-Contribuições sem as vendas: retificar (o cálculo usou a ECD)"))
-        elif sit in ("FORA_EFD", "INCOMPLETO") and valor_fora + d["valor_sem"] < PEQUENO:
-            sit = "PEQUENO"  # notas soltas de valor pequeno: não mudam o resultado
-            faltas = [f for f in faltas if f["tipo"] != "ITENS_VENDA"]
         if icms is None:
             falta_icms.append(dict(tipo="EFD_ICMS_IPI", texto="EFD ICMS/IPI"))
         if m not in xml_compra:
@@ -220,21 +224,19 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                          "AND NOT (periodo BETWEEN ? AND ?)", (empresa_id, ini, fim)).fetchone()["n"]
     n_canc = con.execute("SELECT count(*) n FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND cancelada=1 "
                          "AND periodo BETWEEN ? AND ?", (empresa_id, ini, fim)).fetchone()["n"]
-    ok = sum(1 for x in meses if x["situacao"] in ("OK", "ECD", "PEQUENO"))
+    ok = sum(1 for x in meses if x["situacao"] in ("OK", "ECD"))
     conf = [x for x in meses if x["situacao"] == "CONFERIDO"]
-    nd = sorted((x for x in meses if x["fora_efd"] and x["situacao"] not in ("CONFERIDO", "ECD", "PEQUENO")),
+    nd = sorted((x for x in meses if x["fora_efd"] and x["situacao"] not in ("CONFERIDO", "ECD")),
                 key=lambda x: -x["valor_fora_efd"])
-    peq = [x for x in meses if x["situacao"] == "PEQUENO"]
     nao_decl = dict(meses=sorted(x["periodo"] for x in nd), notas=sum(x["fora_efd"] for x in nd),
                     valor=round(sum(x["valor_fora_efd"] for x in nd), 2),
-                    por_mes=[dict(periodo=x["periodo"], notas=x["fora_efd"], valor=x["valor_fora_efd"]) for x in nd])
+                    por_mes=[dict(periodo=x["periodo"], notas=x["fora_efd"], valor=x["valor_fora_efd"],
+                                  no_fiscal=fora_lista.get(x["periodo"], {}).get("no_fiscal", 0),
+                                  valor_no_fiscal=fora_lista.get(x["periodo"], {}).get("valor_no_fiscal", 0.0)) for x in nd])
     return dict(ini=ini, fim=fim, completo=ok == len(meses), total_meses=len(meses), meses_ok=ok, meses=meses,
                 conferidos=[dict(periodo=x["periodo"], notas=x["fora_efd"], valor=x["valor_fora_efd"],
                                  obs=x["conferido"]["obs"]) for x in conf],
                 importar=importar, nao_declaradas=nao_decl,
-                pequenos=dict(meses=[x["periodo"] for x in peq],
-                              notas=sum(x["fora_efd"] + x["vendas"] - x["vendas_com_itens"] for x in peq),
-                              valor=round(sum(x["valor_fora_efd"] + x["valor_sem_itens"] for x in peq), 2)),
                 pela_ecd=[x["periodo"] for x in meses if x["situacao"] == "ECD"], fora=dict(arquivos=fora_arquivos, notas=n_fora, canceladas=n_canc))
 
 

@@ -12,7 +12,6 @@ const SIT = {
   SEM_DADOS: ['Falta arquivo', 'bg-red-50 text-bad'],
   CONFERIDO: ['Conferido', 'bg-navy-100 text-navy'],
   ECD: ['Resolvido pela ECD', 'bg-sky-50 text-sky-800'],
-  PEQUENO: ['Valor pequeno', 'bg-slate-100 text-muted'],
 }
 // Última coluna do mês a mês: o mês entra inteiro no cálculo (✓) ou falta algo (✗), com o motivo
 function Calculo({ m }) {
@@ -49,12 +48,6 @@ function Calculo({ m }) {
       </span>
     )
   }
-  if (m.situacao === 'PEQUENO') return (
-    <span className="inline-flex items-start gap-2" title="Notas soltas de valor pequeno fora da EFD: não mudam o resultado.">
-      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
-      <span className="max-w-[15rem] text-xs leading-tight text-muted">{n(m.fora_efd)} nota(s) soltas ({brl(m.valor_fora_efd)}): não mudam o resultado</span>
-    </span>
-  )
   if (!r) return <span title="O mês entra inteiro no cálculo" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
   return (
     <span className="inline-flex items-start gap-2" title={r[1]}>
@@ -119,20 +112,15 @@ function MesPicker({ valor, onChange, rotulo, faixa, importado }) {
   )
 }
 
-const PEQUENO = 1000 // meses com venda fora da EFD abaixo disso vão juntos numa linha
-
-// Vendas fora da EFD: os meses de maior valor primeiro, os pequenos juntos
+// Vendas fora da EFD: todos os meses, um por linha, do maior valor para o menor. Nenhum valor é pequeno demais.
 function ForaEfd({ nd }) {
-  const grandes = nd.por_mes.filter((x) => x.valor >= PEQUENO)
-  const pequenos = nd.por_mes.filter((x) => x.valor < PEQUENO)
   return (
     <div className="mt-1">
       <b>Vendas fora da EFD-Contribuições:</b> {n(nd.notas)} notas ({brl(nd.valor)}) autorizadas na SEFAZ não estão na EFD importada.
       <ul className="list-disc pl-5">
-        {grandes.map((x) => <li key={x.periodo}><b>{mes(x.periodo)}:</b> {n(x.notas)} notas, {brl(x.valor)}</li>)}
-        {pequenos.length > 0 && <li>{pequenos.length === 1 ? 'Mais 1 mês' : `Mais ${pequenos.length} meses`} com valores pequenos ({lista(pequenos.map((x) => x.periodo).sort())}): {brl(pequenos.reduce((t, x) => t + x.valor, 0))} no total</li>}
+        {nd.por_mes.map((x) => <li key={x.periodo}><b>{mes(x.periodo)}:</b> {n(x.notas)} {x.notas === 1 ? 'nota' : 'notas'}, {brl(x.valor)}{x.no_fiscal > 0 && <span className="text-xs"> — {x.no_fiscal === x.notas ? 'todas estão' : `${n(x.no_fiscal)} (${brl(x.valor_no_fiscal)}) estão`} no SPED Fiscal do mês: a EFD-Contribuições deixou de fora</span>}{x.no_fiscal < x.notas && <span className="text-xs"> — {n(x.notas - x.no_fiscal)} não {x.notas - x.no_fiscal === 1 ? 'está' : 'estão'} nem no SPED Fiscal</span>}</li>)}
       </ul>
-      <div className="text-xs">Se existe retificadora, importe. Se não, confira a DCTF/DCTFWeb e o DARF do mês: o imposto pode ter sido pago, e a EFD precisa ser retificada antes de pedir dinheiro de volta. Já conferiu? Marque o mês como <b>Conferido</b> no mês a mês.</div>
+      <div className="text-xs">Se existe retificadora, importe. Se não, confira a DCTF/DCTFWeb e o DARF do mês: o imposto pode ter sido pago, e a EFD precisa ser retificada antes de pedir dinheiro de volta. Já conferiu? Marque o mês como <b>Conferido</b> no mês a mês, com a explicação.</div>
     </div>
   )
 }
@@ -174,8 +162,7 @@ export function Conferencia({ c, aberto = false, onConferir }) {
       <Aviso tipo={c.completo || pendentes === 0 ? 'ok' : 'alerta'}>
         {c.completo
           ? <><b>Nada falta para o PIS/COFINS de {mes(c.ini)} a {mes(c.fim)}.</b> Todos os {c.total_meses} meses têm o que o cálculo precisa.
-            {(c.pela_ecd || []).length > 0 && <> Meses com a EFD sem as vendas foram refeitos pela ECD (apuração recomposta): {lista(c.pela_ecd)}; para pedir, retificar ou entregar a EFD desses meses.</>}
-            {c.pequenos?.notas > 0 && <> Notas soltas fora da EFD em {lista(c.pequenos.meses)} ({brl(c.pequenos.valor)}): valor pequeno, não muda o resultado.</>}</>
+            {(c.pela_ecd || []).length > 0 && <> Meses com a EFD sem as vendas foram refeitos pela ECD (apuração recomposta): {lista(c.pela_ecd)}; para pedir, retificar ou entregar a EFD desses meses.</>}</>
           : <>
             {pendentes > 0
               ? <><b>Há problema em {pendentes} de {c.total_meses} meses.</b> O valor de PIS/COFINS sai incompleto.</>
@@ -183,7 +170,6 @@ export function Conferencia({ c, aberto = false, onConferir }) {
             {conferidos.length > 0 && <div className="mt-1 text-xs">Conferidos: {conferidos.map((x) => `${mes(x.periodo)} (${x.obs})`).join('; ')}.</div>}
             {(c.pela_ecd || []).length > 0 && <div className="mt-1 text-xs">Resolvidos pela ECD (apuração recomposta): {lista(c.pela_ecd)}. Não falta arquivo; para pedir, falta retificar ou entregar a EFD desses meses.</div>}
             {essenciais.length > 0 && <div className="mt-1">Importe:<ul className="list-disc pl-5">{essenciais.map((x) => <li key={x.tipo}><b>{x.nome}:</b> {lista(x.meses)}</li>)}</ul></div>}
-            {c.pequenos?.notas > 0 && <div className="mt-1 text-xs">Notas soltas fora da EFD em {lista(c.pequenos.meses)} ({brl(c.pequenos.valor)}): valor pequeno, não muda o resultado.</div>}
             {c.nao_declaradas.notas > 0 && (c.nao_declaradas.por_mes
               ? <ForaEfd nd={c.nao_declaradas} />
               : <div className="mt-1"><b>Vendas fora da EFD-Contribuições:</b> {n(c.nao_declaradas.notas)} notas ({brl(c.nao_declaradas.valor)}) em {lista(c.nao_declaradas.meses)}.</div>)}
