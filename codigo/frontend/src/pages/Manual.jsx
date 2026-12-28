@@ -24,7 +24,8 @@ const OBJETIVOS = [
     quando: 'Depois da análise, quando o cliente autorizar o pedido. O programa prepara o valor e as provas; o pedido é feito por você no e-CAC.',
     passos: [
       'Na análise, abra a aba "Provas PER/DCOMP". Cada linha é um pedido: a Receita exige um para cada DARF, com PIS e COFINS separados.',
-      'Clique na linha e preencha a data e o valor do DARF (e-CAC, Consulta Comprovante de Pagamento). O prazo de 5 anos conta dessa data.',
+      'No e-CAC, em Consulta Comprovante de Pagamento, baixe o PDF da lista de pagamentos de PIS (6912) e de COFINS (5856). Clique em "Enviar lista do e-CAC (PDF)" e escolha os dois: o programa preenche a data, o valor e o número de cada DARF. O prazo de 5 anos conta dessa data. Se preferir, clique na linha e preencha à mão.',
+      'A lista não serve como comprovante. Baixe também o comprovante de cada DARF e guarde no pacote.',
       'Clique em "Baixar pacote de provas" ANTES de importar a EFD retificadora no programa. O ZIP traz o passo a passo, o memorial, o cálculo item a item, as EFD transmitidas e as notas.',
       'Retifique a EFD-Contribuições: corrija os itens pagos a mais E o crédito errado das compras, no mesmo mês. As listas estão no Excel do pacote.',
       'Retifique a declaração: DCTF até 12/2024, DCTFWeb (pelo MIT) de 01/2025 em diante. O valor certo do mês aparece na linha.',

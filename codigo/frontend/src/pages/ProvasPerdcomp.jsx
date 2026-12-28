@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { aguardar, api, brl, competencia } from '../api'
 import { Aviso, Icon, Kpi, Progresso } from '../ui'
 
@@ -85,9 +85,22 @@ export default function ProvasPerdcomp({ id, baixar }) {
   const [erro, setErro] = useState(null)
   const [job, setJob] = useState(null)
   const [pacote, setPacote] = useState(null)
+  const [lista, setLista] = useState(null)
+  const [lendo, setLendo] = useState(false)
+  const input = useRef(null)
   useEffect(() => { api.get(`/api/analises/${id}/perdcomp`).then(setD).catch((e) => setErro(e.message)) }, [id])
 
   const salvar = async (corpo) => { setD(await api.post(`/api/analises/${id}/perdcomp/darf`, corpo)); setPacote(null) }
+  const lerLista = async (files) => {
+    if (!files.length) return
+    setErro(null); setLista(null); setLendo(true)
+    const fd = new FormData()
+    for (const f of files) fd.append('files', f)
+    try {
+      const r = await api.upload(`/api/analises/${id}/perdcomp/pagamentos`, fd)
+      setD(r.fichas); setLista(r); setPacote(null)
+    } catch (e) { setErro(e.message) } finally { setLendo(false) }
+  }
   const gerar = async () => {
     setErro(null); setPacote(null); setJob({ etapa: 'Começando', progresso: 0 })
     try {
@@ -110,6 +123,15 @@ export default function ProvasPerdcomp({ id, baixar }) {
       </div>
       <div className="card flex flex-wrap items-center gap-4 p-5">
         <div className="min-w-[260px] flex-1 text-sm">
+          <div className="font-semibold text-navy">DARFs pagos</div>
+          <p className="mt-1 text-muted">No e-CAC, em Consulta Comprovante de Pagamento, baixe o PDF da lista de pagamentos de PIS (6912) e de COFINS (5856) e envie aqui os dois juntos. O programa preenche a data, o valor e o número de todos os meses.</p>
+        </div>
+        <button className="btn-ghost" disabled={lendo} onClick={() => input.current.click()}>{lendo ? 'Lendo...' : 'Enviar lista do e-CAC (PDF)'}</button>
+        <input ref={input} type="file" multiple accept=".pdf" className="hidden" onChange={(e) => { lerLista([...e.target.files]); e.target.value = '' }} />
+      </div>
+      {lista && <Aviso tipo="ok">{lista.preenchidos} pagamentos preenchidos. {lista.outros_meses > 0 && `Outros ${lista.outros_meses} são de meses sem EFD-Contribuições importada e ficaram de fora.`}</Aviso>}
+      <div className="card flex flex-wrap items-center gap-4 p-5">
+        <div className="min-w-[260px] flex-1 text-sm">
           <div className="font-semibold text-navy">Pacote de provas</div>
           <p className="mt-1 text-muted">Um ZIP com o passo a passo, o memorial para a Receita, o cálculo item a item, as EFD transmitidas e as notas. Baixe <b>antes</b> de importar a EFD retificadora.</p>
         </div>
@@ -124,6 +146,14 @@ export default function ProvasPerdcomp({ id, baixar }) {
       )}
       {d.a_pagar.length > 0 && (
         <Aviso>Em {d.a_pagar.map((x) => `${competencia(x.periodo)} (${x.tributo}, ${brl(x.valor)})`).join('; ')}, o crédito errado nas compras passa do que há a recuperar. Ao retificar, aparece esse valor a pagar, mais multa e juros.</Aviso>
+      )}
+      {d.pago_diferente.length > 0 && (
+        <Aviso><b>O DARF não é igual ao devido na EFD-Contribuições.</b>
+          <ul className="mt-1 list-disc pl-5">{d.pago_diferente.map((x) => (
+            <li key={x.periodo + x.tributo}>{competencia(x.periodo)}, {x.tributo}: pago {brl(x.pago)}, na EFD {brl(x.efd)}</li>
+          ))}</ul>
+          <p className="mt-1">Confira a DCTF ou a DCTFWeb. Se a EFD está zerada ou sem parte das vendas, refaça a EFD antes: o que sobra do DARF não é todo pago a mais.</p>
+        </Aviso>
       )}
       {d.vendas_fora.length > 0 && (
         <Aviso tipo="erro"><b>Resolva antes de pedir: há vendas que não estão na EFD-Contribuições.</b>

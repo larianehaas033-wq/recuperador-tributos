@@ -257,7 +257,7 @@ def _leia_primeiro(destino: Path, e: dict, f: dict, faltando: list[str]) -> None
     d = _Pdf("Leia primeiro: como pedir e como provar", f"{e['nome']}  |  CNPJ {_cnpj(e['cnpj'])}  |  uso do escritório")
     d.texto(f"{len(f['fichas'])} pedidos, um para cada DARF, somando {_brl(f['total_pedido'])} em valor original. A Selic é "
             "calculada pela Receita e não entra no valor digitado.", True, 10.5)
-    if faltando or f["a_pagar"] or f["vendas_fora"] or any(x["falta"] for x in f["fichas"]):
+    if faltando or f["a_pagar"] or f["vendas_fora"] or f["pago_diferente"] or any(x["falta"] for x in f["fichas"]):
         d.titulo("Antes de pedir, falta")
         contagem = defaultdict(list)
         for x in f["fichas"]:
@@ -270,6 +270,13 @@ def _leia_primeiro(destino: Path, e: dict, f: dict, faltando: list[str]) -> None
         for x in f["a_pagar"]:
             d.texto(f"- {_mes(x['periodo'])} {x['tributo']}: o crédito errado nas compras passa do que há a recuperar. "
                     f"Ao retificar esse mês aparecem {_brl(x['valor'])} a pagar, mais multa e juros.")
+    if f["pago_diferente"]:
+        d.titulo("Atenção: o pago não é igual ao devido na EFD")
+        d.texto("Nestes meses o DARF não bate com a EFD-Contribuições. Confira a DCTF ou a DCTFWeb do mês. Se a EFD está "
+                "zerada ou sem parte das vendas, ela precisa ser refeita antes: o que sobra do DARF não é todo pago a mais.")
+        d.tabela(["Mês", "Tributo", "Pago no DARF", "Devido na EFD", "Diferença"],
+                 [[_mes(x["periodo"]), x["tributo"], _brl(x["pago"]), _brl(x["efd"]), _brl(x["diferenca"])]
+                  for x in f["pago_diferente"]], (30, 30, 41, 41, 40), direita=(2, 3, 4))
     if f["vendas_fora"]:
         d.titulo("Atenção: vendas que não estão na EFD")
         d.texto("Estas notas foram autorizadas na SEFAZ e não aparecem na EFD-Contribuições do mês. Confira a "

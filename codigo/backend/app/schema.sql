@@ -399,6 +399,8 @@ CREATE TABLE IF NOT EXISTS perdcomp_darf (
     efd_retificada  INTEGER DEFAULT 0,
     dctf_retificada INTEGER DEFAULT 0,
     num_perdcomp  TEXT,
+    codigo        TEXT,                      -- código da receita, da lista de pagamentos do e-CAC
+    qtd_darfs     INTEGER DEFAULT 1,         -- mês pago em mais de um DARF: cada um é um pedido
     atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (empresa_id, periodo, tributo)
 );

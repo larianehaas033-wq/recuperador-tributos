@@ -182,6 +182,53 @@ def test_venda_autorizada_fora_da_efd_vira_aviso(aid, tmp_path):
     assert _fichas(aid)["vendas_fora"] == []
 
 
+def _lista(cnpj="74.111.222/0001-18", linhas=()):
+    from fpdf import FPDF
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=8)
+    for t in (f"Contribuinte: {cnpj} Tipo do documento: Todos", "Principal (R$) Multa (R$) Juros (R$) Total (R$)", *linhas):
+        pdf.cell(0, 6, t, new_x="LMARGIN", new_y="NEXT")
+    return bytes(pdf.output())
+
+
+def test_lista_de_pagamentos_do_ecac_preenche_os_darfs(aid):
+    c = TestClient(app, client=("127.0.0.1", 50000))
+
+    def enviar(*pdfs):
+        return c.post(f"/api/analises/{aid}/perdcomp/pagamentos",
+                      files=[("files", (f"{i}.pdf", p, "application/pdf")) for i, p in enumerate(pdfs)])
+    _darf(aid, principal=1, dctf_retificada=True)
+    um = "25/04/2025 6912 07012500000000001 31/03/2025 1.100,00 6,00 4,00 1.110,00"
+    r = enviar(_lista(linhas=[um, "23/05/2025 6912 07012500000000002 30/04/2025 9,00 0,00 0,00 9,00",
+                              "23/05/2025 2089 07012500000000003 31/03/2025 9,00 0,00 0,00 9,00"]), _lista(linhas=[um]))
+    assert r.status_code == 200, r.text
+    assert (r.json()["preenchidos"], r.json()["outros_meses"]) == (1, 1)
+    pis = r.json()["fichas"]["fichas"][1]
+    assert (pis["darf"]["data_pagto"], pis["darf"]["principal"], pis["darf"]["num_darf"]) == ("2025-04-25", 1100, "07012500000000001")
+    assert pis["codigo_receita"] == "6912" and pis["darf"]["dctf_retificada"] and pis["prazo_final"] == "2030-04-25"
+    assert [(x["tributo"], x["diferenca"]) for x in r.json()["fichas"]["pago_diferente"] if x["tributo"] == "PIS"] == [("PIS", 1000)]
+    dois = [um, "30/05/2025 6912 07012500000000009 31/03/2025 50,00 0,00 0,00 50,00"]
+    pis = enviar(_lista(linhas=dois)).json()["fichas"]["fichas"][1]
+    assert pis["darf"]["principal"] == 1150 and any("2 DARFs" in x for x in pis["falta"])
+    for ruim, msg in ((_lista("99.888.777/0001-55", [um]), "outro CNPJ"), (b"nada", "ler o arquivo"), (_lista(), "Não achei"),
+                      (_lista(linhas=[um.replace("1.110,00", "1.111,00")]), "não fecha")):
+        x = enviar(_lista(linhas=[um]), ruim)
+        assert x.status_code == 400 and msg in x.json()["detail"]
+    enviar(_lista(linhas=[um]))
+
+
+def test_darf_maior_que_a_efd_libera_o_saldo_credor():
+    c = dict(restituivel=0, recolhido=0, saldo_credor=70)
+    assert pc._valor_pedido(c, {}) == (0, 0)
+    assert pc._valor_pedido(c, dict(principal=500))[0] == 70      # nunca mais do que o encontrado na análise
+    assert pc._valor_pedido(c, dict(principal=50))[0] == 50
+    c = dict(restituivel=30, recolhido=100, saldo_credor=70)
+    assert pc._valor_pedido(c, dict(principal=100))[0] == 30
+    assert pc._valor_pedido(c, dict(principal=110))[0] == 40
+    assert pc._valor_pedido(c, dict(principal=90))[0] == 20
+
+
 def test_planilha_de_varias_empresas_fica_fora(aid, tmp_path):
     from app.reports.provas import _origens
     p = tmp_path / "itens.xlsx"

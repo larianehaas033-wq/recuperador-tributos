@@ -889,6 +889,21 @@ def perdcomp_darf(aid: int, body: Darf):
         return perdcomp.fichas(con, aid)
 
 
+@app.post("/api/analises/{aid}/perdcomp/pagamentos")
+async def perdcomp_pagamentos(aid: int, files: list[UploadFile]):
+    """Lista de pagamentos do e-CAC (PDF): preenche data, valor e número dos DARFs de todos os meses."""
+    from .engine import pagamentos_ecac, perdcomp
+    _exigir_liquido(aid)
+    arquivos = [(f.filename or "arquivo", await f.read()) for f in files]
+    with db.tx() as con:
+        eid = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()["empresa_id"]
+        try:
+            r = pagamentos_ecac.importar(con, eid, arquivos)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {**r, "fichas": perdcomp.fichas(con, aid)}
+
+
 @app.post("/api/analises/{aid}/perdcomp/pacote")
 def perdcomp_pacote(aid: int):
     """Monta o ZIP das provas (pode demorar: leva os itens e os XMLs); a tela baixa quando termina."""
