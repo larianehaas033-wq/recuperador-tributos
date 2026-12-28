@@ -272,9 +272,10 @@ def _leia_primeiro(destino: Path, e: dict, f: dict, faltando: list[str]) -> None
                     f"Ao retificar esse mês aparecem {_brl(x['valor'])} a pagar, mais multa e juros.")
     if f["vendas_fora"]:
         d.titulo("Atenção: vendas que não estão na EFD")
-        d.texto("Estas notas foram autorizadas na SEFAZ e não aparecem na EFD-Contribuições do mês. Confira se foram "
-                "declaradas de outra forma. Se não foram, o imposto delas é devido e pode passar do que há a recuperar: "
-                "resolva isso antes de enviar qualquer pedido.")
+        d.texto("Estas notas foram autorizadas na SEFAZ e não aparecem na EFD-Contribuições do mês. Confira a "
+                "declaração do mês (DCTF ou DCTFWeb). Se o PIS/COFINS está lá, o imposto foi declarado: falta retificar a EFD "
+                "e conferir se foi pago. Se não está, o imposto é devido e pode passar do que há a recuperar. Resolva isso "
+                "antes de enviar qualquer pedido.")
         d.tabela(["Mês", "Notas", "Valor das vendas", "PIS/COFINS nas notas"],
                  [[_mes(x["periodo"]), str(x["notas"]), _brl(x["valor"]), _brl(x["imposto"])] for x in f["vendas_fora"]],
                  (40, 32, 55, 55), direita=(1, 2, 3))

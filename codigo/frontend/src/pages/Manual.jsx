@@ -28,7 +28,7 @@ const OBJETIVOS = [
       'Clique em "Baixar pacote de provas" ANTES de importar a EFD retificadora no programa. O ZIP traz o passo a passo, o memorial, o cálculo item a item, as EFD transmitidas e as notas.',
       'Retifique a EFD-Contribuições: corrija os itens pagos a mais E o crédito errado das compras, no mesmo mês. As listas estão no Excel do pacote.',
       'Retifique a declaração: DCTF até 12/2024, DCTFWeb (pelo MIT) de 01/2025 em diante. O valor certo do mês aparece na linha.',
-      'Se aparecer o aviso vermelho de vendas que não estão na EFD, resolva primeiro: são notas autorizadas na SEFAZ que não foram declaradas, e o imposto delas pode passar do que há a recuperar.',
+      'Se aparecer o aviso vermelho de vendas que não estão na EFD, resolva primeiro: confira se a DCTF ou a DCTFWeb do mês traz esse PIS/COFINS. Se traz, falta retificar a EFD; se não traz, o imposto é devido e pode passar do que há a recuperar.',
       'Quando o DARF mostrar saldo no e-CAC, faça o PER/DCOMP Web como "Pagamento Indevido ou a Maior", com o valor original, sem Selic. Anote o número do pedido na linha.',
     ],
     cuidado: 'Retifique antes de pedir. Sem a declaração retificada, o DARF aparece todo usado e o pedido tende a ser negado. Depois de uma intimação, o PER/DCOMP não pode mais ser corrigido.',

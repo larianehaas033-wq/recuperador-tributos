@@ -130,7 +130,7 @@ export default function ProvasPerdcomp({ id, baixar }) {
           <ul className="mt-1 list-disc pl-5">{d.vendas_fora.map((x) => (
             <li key={x.periodo}>{competencia(x.periodo)}: {x.notas} {x.notas === 1 ? 'nota' : 'notas'}, {brl(x.valor)} em vendas, {brl(x.imposto)} de PIS/COFINS destacado</li>
           ))}</ul>
-          <p className="mt-1">Confira se foram declaradas de outra forma. Se não foram, esse imposto é devido (menos o crédito das compras do mês) e pode passar do que há a recuperar.</p>
+          <p className="mt-1">Confira a DCTF ou a DCTFWeb do mês. Se o PIS/COFINS está lá, o imposto foi declarado: falta retificar a EFD e conferir se foi pago. Se não está, ele é devido (menos o crédito das compras do mês) e pode passar do que há a recuperar.</p>
         </Aviso>
       )}
       <div className="card overflow-x-auto">
