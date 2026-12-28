@@ -596,10 +596,23 @@ def empresa(eid: int):
                                  "WHERE empresa_id=? AND periodo_ini IS NOT NULL", (eid,))
         xml = db.rows(con, "SELECT periodo, count(*) n FROM notas_fiscais WHERE empresa_id=? AND origem='XML' "
                            "GROUP BY periodo", (eid,))
+        from .engine.faltando import faltando
+        falta = faltando(con, eid)
     for a in analises:
         a["resumo"] = json.loads(a.pop("resumo_json") or "{}")
         a["resumo"].pop("serie", None)
-    return {"empresa": dict(e), "arquivos": arquivos, "analises": analises, "cobertura": cobertura, "xml": xml}
+    return {"empresa": dict(e), "arquivos": arquivos, "analises": analises, "cobertura": cobertura, "xml": xml,
+            "faltando": falta}
+
+
+@app.get("/api/empresas/{eid}/faltando")
+def empresa_faltando(eid: int):
+    from .engine.faltando import faltando
+    with db.tx() as con:
+        e = con.execute("SELECT id, nome FROM empresas WHERE id=?", (eid,)).fetchone()
+        if not e:
+            raise HTTPException(404, "Empresa não encontrada")
+        return {"empresa_id": eid, "nome": e["nome"], "faltando": faltando(con, eid)}
 
 
 class RegimeManual(BaseModel):

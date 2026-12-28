@@ -94,6 +94,12 @@ export default function Empresa({ id, ir }) {
 
       <MalhaEmpresa empresaId={id} />
 
+      {d.faltando?.length > 0 && (
+        <div className="mb-4"><Aviso>
+          <div className="font-semibold">O que ainda falta importar</div>
+          <ul className="mt-1 list-disc pl-5">{d.faltando.map((x) => <li key={x.tipo}>{x.mensagem}</li>)}</ul>
+        </Aviso></div>
+      )}
       <div className="card mb-6 p-5">
         <div className="mb-3 flex items-baseline justify-between">
           <div className="font-semibold text-navy">Cobertura dos últimos 60 meses</div>

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { aguardar, api, competencia } from '../api'
 import { Aviso, Icon, Progresso, Titulo } from '../ui'
 import { ResumoMalha } from './Malha'
@@ -50,6 +50,12 @@ export default function Importar({ ir, remoto }) {
   }
 
   const empresas = res ? [...new Set(res.flatMap((r) => r.empresa_id ? [r.empresa_id] : r.empresas || []))] : []
+  const [faltas, setFaltas] = useState([])
+  useEffect(() => {
+    if (!empresas.length) { setFaltas([]); return }
+    Promise.all(empresas.map((id) => api.get(`/api/empresas/${id}/faltando`).catch(() => null)))
+      .then((l) => setFaltas(l.filter((x) => x && x.faltando.length)))
+  }, [res])
 
   return (
     <>
@@ -91,6 +97,12 @@ export default function Importar({ ir, remoto }) {
         {job && <Progresso job={job} />}
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
         {res && <ResumoMalha ir={ir} itens={Object.values(Object.fromEntries(res.filter((r) => r.malha).map((r) => [r.malha.empresa_id, r.malha])))} />}
+        {res && faltas.map((f) => (
+            <div key={f.empresa_id} className="mb-4"><Aviso>
+              <div className="font-semibold">O que ainda falta importar: {f.nome}</div>
+              <ul className="mt-1 list-disc pl-5">{f.faltando.map((x) => <li key={x.tipo}>{x.mensagem}</li>)}</ul>
+            </Aviso></div>
+          ))}
         {res && (
           <div className="card overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4">

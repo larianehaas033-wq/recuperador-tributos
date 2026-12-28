@@ -11,7 +11,7 @@ const OBJETIVOS = [
     passos: [
       'Em "Importar arquivos", arraste a EFD-Contribuições TRANSMITIDA de cada mês (a que tem a assinatura no fim do arquivo; sem ela, baixe pelo ReceitaNet BX) e os XMLs de compra e venda. Sem XML, use as planilhas de ITENS de NF-e e de NFC-e do SAT (a planilha "só de notas" não serve).',
       'Pode mandar tudo junto, até 60 meses: o programa separa por empresa (CNPJ), por tipo e por mês.',
-      'No Painel, abra a empresa. Confira a "Cobertura dos últimos 60 meses": mês sem arquivo não entra na conta.',
+      'No Painel, abra a empresa. Confira a "Cobertura dos últimos 60 meses" e o quadro "O que ainda falta importar" (aparece também logo depois de importar): mês sem arquivo não entra na conta.',
       'Clique em "Analisar agora". O resultado mostra o "A recuperar comprovado", item por item, corrigido pela Selic, separado por tese e por mês.',
       'Em "Downloads", baixe o Excel e o PDF para o cliente. Só entra no total o que a lei E o documento confirmam; o resto aparece como "Não comprovado", para conferir.',
     ],
