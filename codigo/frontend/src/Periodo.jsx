@@ -14,17 +14,26 @@ const SIT = {
 }
 // Última coluna do mês a mês: o mês entra inteiro no cálculo (✓) ou falta algo (✗), com o motivo
 function Calculo({ m }) {
-  const motivo = {
-    SEM_DADOS: m.simples ? 'faltam as notas de venda' : 'falta a EFD-Contribuições',
-    INCOMPLETO: `faltam os produtos de ${n(m.vendas - m.vendas_com_itens)} nota(s)`,
-    FORA_EFD: `${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`,
-    CONFERIDO: `conferido, mas ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`,
+  const mm = mes(m.periodo)
+  const semVendas = !m.vendas && !m.consolidada
+  // o que buscar para o mês entrar inteiro no cálculo
+  const r = {
+    SEM_DADOS: m.simples
+      ? [`faltam as notas de venda de ${mm}`, `Baixe a planilha de itens das NF-e/NFC-e de ${mm} no SAT (DF-e) e importe.`]
+      : [`falta a EFD-Contribuições de ${mm}`, `Baixe no ReceitanetBX (SPED Contribuições, período ${mm}). Se não aparecer, ela não foi entregue: precisa ser transmitida.`],
+    INCOMPLETO: [`faltam os produtos de ${n(m.vendas - m.vendas_com_itens)} nota(s)`, `Baixe a planilha de itens das NFC-e/NF-e de ${mm} no SAT (DF-e) e importe. Se já importou, são notas canceladas ou de outro mês: veja a malha.`],
+    FORA_EFD: semVendas
+      ? [`EFD de ${mm} entregue sem as vendas`, `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, não há arquivo a buscar: a EFD precisa ser retificada com as vendas (confira o imposto na DCTF/DCTFWeb).`]
+      : [`${n(m.fora_efd)} nota(s) fora da EFD (${brl(m.valor_fora_efd)})`, m.fora_efd <= 20
+        ? 'Notas soltas: confira no portal da SEFAZ se foram canceladas. Não há arquivo a buscar; se valem, a EFD precisa ser retificada.'
+        : `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, a EFD precisa ser retificada com essas vendas.`],
+    CONFERIDO: [`conferido; ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`, `Só entram depois que a EFD de ${mm} for retificada e importada.`],
   }[m.situacao]
-  if (!motivo) return <span title="O mês entra inteiro no cálculo" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
+  if (!r) return <span title="O mês entra inteiro no cálculo" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
   return (
-    <span className="inline-flex items-center gap-2" title={motivo}>
+    <span className="inline-flex items-start gap-2" title={r[1]}>
       <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-100 text-base font-bold text-bad">✗</span>
-      <span className="max-w-[11rem] text-xs leading-tight text-muted">{motivo}</span>
+      <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-bad">{r[0]}</span><br /><span className="text-muted">{r[1]}</span></span>
     </span>
   )
 }
