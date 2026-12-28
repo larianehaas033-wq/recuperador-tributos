@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.35",
+  "versao": "2.1.36",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.35.zip",
-  "sha256": "b0bcab90a4d4a3d2b840e98e427deaf9762ec28d71aaafffd48ccbcf49216851",
+  "pacote": "atualizacoes/sistema-2.1.36.zip",
+  "sha256": "d200f689bb82832acddf1ebc65d180b19aca9bae3e2f44befe0a29822d2c6c39",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.23.1",
   "notas": [
-    "Captura automática das NFC-e e NF-e (emitidas e recebidas) dos clientes de SC pelo serviço da SEF/SC para contabilistas: uma vez por dia, no servidor, com o e-CPF A1 do contador instalado no Windows. Ligar em Configurações → Captura das NFC-e e NF-e (SEF/SC)."
+    "Manual de uso dentro do sistema: no menu, \"Manual de uso\", com o passo a passo de cada objetivo (recuperar PIS/COFINS, corrigir o SPED ICMS, cruzamento com a SEFAZ, malha, crédito não aproveitado, NCM da reforma, precificação, captura das NFC-e e NF-e, comparar notas), as regras do programa, as telas e as dúvidas comuns. Dá para procurar e imprimir ou salvar em PDF."
   ]
 }
