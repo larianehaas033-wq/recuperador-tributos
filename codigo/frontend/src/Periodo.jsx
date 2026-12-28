@@ -46,7 +46,7 @@ export function Conferencia({ c, aberto = false }) {
           : <>
             <b>Há problema em {c.total_meses - c.meses_ok} de {c.total_meses} meses.</b> O valor de PIS/COFINS sai incompleto.
             {essenciais.length > 0 && <div className="mt-1">Importe:<ul className="list-disc pl-5">{essenciais.map((x) => <li key={x.tipo}><b>{x.nome}:</b> {lista(x.meses)}</li>)}</ul></div>}
-            {c.nao_declaradas.notas > 0 && <div className="mt-1"><b>Vendas fora da EFD-Contribuições:</b> {n(c.nao_declaradas.notas)} notas ({brl(c.nao_declaradas.valor)}) autorizadas na SEFAZ não estão no arquivo de {lista(c.nao_declaradas.meses)}. Se existe retificadora, importe. Se não existe, essas vendas não foram declaradas, e isso precisa ser visto antes de pedir dinheiro de volta.</div>}
+            {c.nao_declaradas.notas > 0 && <div className="mt-1"><b>Vendas fora da EFD-Contribuições:</b> {n(c.nao_declaradas.notas)} notas ({brl(c.nao_declaradas.valor)}) autorizadas na SEFAZ não estão no arquivo de {lista(c.nao_declaradas.meses)}. Se existe retificadora, importe. Se não existe, a EFD foi entregue sem essas vendas: confira a DCTF/DCTFWeb e o DARF do mês, porque o imposto pode ter sido pago, e a EFD precisa ser retificada antes de pedir dinheiro de volta.</div>}
           </>}
       </Aviso>
       {conferir.length > 0 && (

@@ -3,8 +3,9 @@
 Situação de cada mês, do ponto de vista do PIS/COFINS:
 - OK: tem a EFD-Contribuições e os produtos de todas as vendas que ela traz;
 - INCOMPLETO: tem a EFD-Contribuições, mas há notas de venda sem os produtos (essas vendas não entram na conta);
-- FORA_EFD: há venda autorizada na SEFAZ (XML ou planilha) que não está na EFD-Contribuições. Não é arquivo a importar: ou
-  existe uma retificadora que não veio, ou a venda não foi declarada (nada foi pago nela, então nada há a recuperar);
+- FORA_EFD: há venda autorizada na SEFAZ (XML ou planilha) que não está na EFD-Contribuições. Ou existe uma
+  retificadora que não foi importada, ou a EFD foi entregue sem essas vendas. O imposto pode ter sido declarado na DCTF e
+  pago mesmo assim: só a DCTF/DCTFWeb e o DARF do mês dizem;
 - SEM_DADOS: falta a EFD-Contribuições (nada de PIS/COFINS é calculado).
 Mês do Simples Nacional não tem EFD-Contribuições: vale ter as notas de venda (XML ou planilha).
 
@@ -190,6 +191,6 @@ def aviso(conf: dict) -> str | None:
     if nd["notas"]:
         valor = f"{nd['valor']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         out += (f" Em {_lista(nd['meses'])} há {_pl(nd['notas'], 'nota', 'notas')} de venda (R$ {valor}) autorizadas na SEFAZ "
-                "que não estão na EFD-Contribuições importada: conferir se existe retificadora ou se as vendas não foram "
-                "declaradas.")
+                "que não estão na EFD-Contribuições importada: conferir se existe retificadora e, na DCTF/DCTFWeb e no DARF "
+                "do mês, se o imposto foi declarado e pago.")
     return out
