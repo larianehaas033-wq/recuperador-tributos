@@ -109,7 +109,10 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
         "SELECT n.chave FROM notas_fiscais n WHERE n.empresa_id=? AND n.origem='XML' AND n.ind_oper='1' "
         "AND COALESCE(n.cancelada,0)=0 AND EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id)",
         (empresa_id,)) if r["chave"]}
-    zero = lambda: dict(vendas=0, vendas_sem=0, valor_sem=0.0, compras_sem=0)  # noqa: E731
+    canc_xml = {r["chave"] for r in con.execute(
+        "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='1' AND cancelada=1",
+        (empresa_id,)) if r["chave"]}
+    zero = lambda: dict(vendas=0, vendas_sem=0, valor_sem=0.0, compras_sem=0, canc=0, valor_canc=0.0)  # noqa: E731
     doc: dict[str, dict] = {}
     for r in con.execute(
             "SELECT substr(a.periodo_ini,1,7) periodo, n.chave, n.modelo, n.ind_oper, n.vl_doc, "
@@ -121,7 +124,10 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
         d = doc.setdefault(r["periodo"], zero())
         if r["ind_oper"] == "1":
             d["vendas"] += 1
-            if not r["itens"] and r["chave"] not in com_xml:
+            if not r["itens"] and r["chave"] in canc_xml:
+                d["canc"] += 1  # cancelada na SEFAZ e declarada na EFD como válida: não falta planilha
+                d["valor_canc"] += r["vl_doc"] or 0
+            elif not r["itens"] and r["chave"] not in com_xml:
                 d["vendas_sem"] += 1
                 d["valor_sem"] += r["vl_doc"] or 0
         elif not r["itens"] and r["modelo"] in ("01", "55"):
@@ -169,6 +175,10 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
             if d["compras_sem"]:
                 conferir.append(dict(tipo="COMPRAS_SEM_ITENS",
                                      texto=_pl(d["compras_sem"], "compra", "compras") + " sem os produtos na EFD-Contribuições"))
+            if d["canc"]:
+                v = f"{d['valor_canc']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                conferir.append(dict(tipo="CANCELADA_NA_EFD", texto="Nota cancelada na SEFAZ e declarada na EFD como "
+                                     "válida: retificar a EFD (" + _pl(d["canc"], "nota", "notas") + f", R$ {v})"))
             if contrib["assinado"] == 0:
                 conferir.append(dict(tipo="SEM_ASSINATURA", texto="EFD-Contribuições sem assinatura: não é a transmitida"))
         # mês resolvido pela ECD: a EFD veio sem as vendas (ou não foi entregue) e a contabilidade (ECD) tem o PIS/COFINS
