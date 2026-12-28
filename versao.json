@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.43",
+  "versao": "2.1.44",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.43.zip",
-  "sha256": "f8ce6cfecada1a36ebff18794cf29f5c64742a54ef23328ace75848c3a5c0484",
+  "pacote": "atualizacoes/sistema-2.1.44.zip",
+  "sha256": "b7887f94adc9240c6ed974953e7bcc53996e89e49ebe151823c06c467d03e5a6",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "DARF da DCTFWeb (código 1410) reconhecido como PIS/COFINS na lista de pagamentos do e-CAC (Provas PER/DCOMP)"
+    "Tela da empresa: período e botão Analisar no alto; malha em resumo por tipo de alerta; carregando em cada quadro; vendas fora da EFD por valor e meses pequenos juntos; marcar mês como conferido com observação; cobertura abre nos meses recentes; nomes de arquivo longos não empurram as tabelas"
   ]
 }

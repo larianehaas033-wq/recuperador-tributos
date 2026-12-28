@@ -11,7 +11,8 @@ const OBJETIVOS = [
     passos: [
       'Em "Importar arquivos", arraste a EFD-Contribuições TRANSMITIDA de cada mês (a que tem a assinatura no fim do arquivo; sem ela, baixe pelo ReceitaNet BX) e os XMLs de compra e venda. Sem XML, use as planilhas de ITENS de NF-e e de NFC-e do SAT (a planilha "só de notas" não serve).',
       'Pode mandar tudo junto, até 60 meses: o programa separa por empresa (CNPJ), por tipo e por mês.',
-      'No Painel, abra a empresa. Em "Período da análise", escolha o mês inicial e o final (ou clique no ano). O programa procura os arquivos desse período entre os que já foram importados e mostra, mês a mês, o que falta, quantas vendas estão com os produtos, as vendas autorizadas na SEFAZ que não estão na EFD-Contribuições e o que fica de fora. Se faltar algo, clique em "Importar o que falta".',
+      'No Painel, abra a empresa. Em "Período da análise", escolha o mês inicial e o final (ou clique no ano). O programa procura os arquivos desse período entre os que já foram importados e mostra, mês a mês, o que falta, quantas vendas estão com os produtos, as vendas autorizadas na SEFAZ que não estão na EFD-Contribuições e o que fica de fora. Se faltar algo, clique em "Importar o que falta". O quadro do período fica no alto da página da empresa, antes da malha.',
+      'Vendas fora da EFD aparecem do maior valor para o menor; os meses de valor pequeno vêm juntos numa linha. Se você já conferiu um mês (por exemplo, o imposto foi declarado na DCTF e pago), abra "Ver mês a mês" e clique em "Marcar conferido": escreva a observação. O mês sai do alerta e a observação vai para a análise e os relatórios. "desfazer" volta o alerta.',
       'Clique em "Analisar este período" (ou "Analisar mesmo assim", se faltar dado: o resultado sai marcado como incompleto). O resultado mostra o "Líquido a recuperar", com o detalhe item por item, corrigido pela Selic, separado por tese e por mês.',
       'Confira o quadro "Do valor encontrado ao valor líquido": do total encontrado sai o crédito de PIS/COFINS tomado errado nas compras (produto monofásico, alíquota zero e ICMS na base do crédito). O valor para passar ao cliente é o LÍQUIDO. Análise antiga, sem esse quadro: clique em "Analisar de novo".',
       'Em "Downloads", baixe o Excel e o PDF para o cliente. Só entra no total o que a lei E o documento confirmam; o resto aparece como "Não comprovado", para conferir.',
@@ -66,7 +67,7 @@ const OBJETIVOS = [
     quando: 'Ao importar EFD ICMS/IPI e EFD-Contribuições, o programa procura o que costuma levar o cliente para a malha: devoluções escrituradas errado, notas fora do SPED, crédito a mais, números faltando.',
     passos: [
       'Importe os SPEDs (e, se tiver, as notas da SEFAZ) e analise a empresa.',
-      'O quadro de malha mostra gravidade, mês, entrada ou saída, número da nota, o detalhe, como corrigir e o fundamento. Clique em "Ver todos".',
+      'O quadro de malha mostra um resumo por tipo de alerta: gravidade, meses, quantidade e valor. Clique no tipo para ver o fundamento, como corrigir e as notas de cada mês; clique na nota para ver o detalhe e a chave.',
       'A lista também sai na aba "Malha fiscal" do Excel completo, com todos os números de nota e de Redução Z (na tela aparecem os 15 primeiros).',
     ],
     cuidado: 'Venda sem PIS/COFINS aparece em dois alertas: "imposto a menor" (produto sem previsão legal para ficar sem imposto, com o PIS/COFINS estimado e os produtos principais) e "NCM provavelmente errado" (a descrição indica produto com benefício, como ovos ou café, mas o NCM do cadastro é de outro produto: corrija o NCM). Perdas e descartes não entram. Isso é risco, não crédito: o crédito a recuperar fica na análise.',

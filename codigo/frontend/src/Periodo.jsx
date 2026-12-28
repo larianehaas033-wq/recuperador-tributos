@@ -10,6 +10,24 @@ const SIT = {
   INCOMPLETO: ['Incompleto', 'bg-amber-100 text-amber-800'],
   FORA_EFD: ['Vendas fora da EFD', 'bg-red-50 text-bad'],
   SEM_DADOS: ['Falta arquivo', 'bg-red-50 text-bad'],
+  CONFERIDO: ['Conferido', 'bg-navy-100 text-navy'],
+}
+const PEQUENO = 1000 // meses com venda fora da EFD abaixo disso vão juntos numa linha
+
+// Vendas fora da EFD: os meses de maior valor primeiro, os pequenos juntos
+function ForaEfd({ nd }) {
+  const grandes = nd.por_mes.filter((x) => x.valor >= PEQUENO)
+  const pequenos = nd.por_mes.filter((x) => x.valor < PEQUENO)
+  return (
+    <div className="mt-1">
+      <b>Vendas fora da EFD-Contribuições:</b> {n(nd.notas)} notas ({brl(nd.valor)}) autorizadas na SEFAZ não estão na EFD importada.
+      <ul className="list-disc pl-5">
+        {grandes.map((x) => <li key={x.periodo}><b>{mes(x.periodo)}:</b> {n(x.notas)} notas, {brl(x.valor)}</li>)}
+        {pequenos.length > 0 && <li>{pequenos.length === 1 ? 'Mais 1 mês' : `Mais ${pequenos.length} meses`} com valores pequenos ({lista(pequenos.map((x) => x.periodo).sort())}): {brl(pequenos.reduce((t, x) => t + x.valor, 0))} no total</li>}
+      </ul>
+      <div className="text-xs">Se existe retificadora, importe. Se não, confira a DCTF/DCTFWeb e o DARF do mês: o imposto pode ter sido pago, e a EFD precisa ser retificada antes de pedir dinheiro de volta. Já conferiu? Marque o mês como <b>Conferido</b> no mês a mês.</div>
+    </div>
+  )
 }
 
 function Tem({ sim, nao = 'Falta', tom = 'text-bad' }) {
@@ -32,21 +50,32 @@ function comProdutos(m) {
 }
 
 // Resposta da conferência: o que falta, mês a mês, e o que fica de fora. Usada antes de analisar e dentro da análise.
-export function Conferencia({ c, aberto = false }) {
+export function Conferencia({ c, aberto = false, onConferir }) {
   const [ver, setVer] = useState(aberto)
+  const conferidos = c.conferidos || []
+  const pendentes = c.total_meses - c.meses_ok - conferidos.length
+  const marcar = (m) => {
+    const obs = prompt(`Observação sobre ${mes(m.periodo)} (ex.: imposto declarado na DCTF e pago):`, m.conferido?.obs || 'Imposto declarado na DCTF/DCTFWeb e pago')
+    if (obs && obs.trim()) onConferir(m.periodo, obs.trim())
+  }
   const essenciais = c.importar.filter((x) => x.essencial)
   const outros = c.importar.filter((x) => !x.essencial)
   const conferir = c.meses.filter((m) => m.conferir.length)
   const fora = c.fora
   return (
     <div className="space-y-3">
-      <Aviso tipo={c.completo ? 'ok' : 'alerta'}>
+      <Aviso tipo={c.completo || pendentes === 0 ? 'ok' : 'alerta'}>
         {c.completo
           ? <><b>Nada falta para o PIS/COFINS de {mes(c.ini)} a {mes(c.fim)}.</b> Todos os {c.total_meses} meses têm a EFD-Contribuições e os produtos de todas as vendas que ela traz, e nenhuma venda importada da SEFAZ ficou fora dela.</>
           : <>
-            <b>Há problema em {c.total_meses - c.meses_ok} de {c.total_meses} meses.</b> O valor de PIS/COFINS sai incompleto.
+            {pendentes > 0
+              ? <><b>Há problema em {pendentes} de {c.total_meses} meses.</b> O valor de PIS/COFINS sai incompleto.</>
+              : <><b>Os problemas do período já foram conferidos por você.</b></>}
+            {conferidos.length > 0 && <div className="mt-1 text-xs">Conferidos: {conferidos.map((x) => `${mes(x.periodo)} (${x.obs})`).join('; ')}.</div>}
             {essenciais.length > 0 && <div className="mt-1">Importe:<ul className="list-disc pl-5">{essenciais.map((x) => <li key={x.tipo}><b>{x.nome}:</b> {lista(x.meses)}</li>)}</ul></div>}
-            {c.nao_declaradas.notas > 0 && <div className="mt-1"><b>Vendas fora da EFD-Contribuições:</b> {n(c.nao_declaradas.notas)} notas ({brl(c.nao_declaradas.valor)}) autorizadas na SEFAZ não estão no arquivo de {lista(c.nao_declaradas.meses)}. Se existe retificadora, importe. Se não existe, a EFD foi entregue sem essas vendas: confira a DCTF/DCTFWeb e o DARF do mês, porque o imposto pode ter sido pago, e a EFD precisa ser retificada antes de pedir dinheiro de volta.</div>}
+            {c.nao_declaradas.notas > 0 && (c.nao_declaradas.por_mes
+              ? <ForaEfd nd={c.nao_declaradas} />
+              : <div className="mt-1"><b>Vendas fora da EFD-Contribuições:</b> {n(c.nao_declaradas.notas)} notas ({brl(c.nao_declaradas.valor)}) em {lista(c.nao_declaradas.meses)}.</div>)}
           </>}
       </Aviso>
       {conferir.length > 0 && (
@@ -85,16 +114,24 @@ export function Conferencia({ c, aberto = false }) {
             <thead className="bg-navy-50"><tr>
               <th className="th">Mês</th><th className="th">PIS/COFINS</th><th className="th">EFD-Contribuições</th>
               <th className="th">Vendas com produtos</th><th className="th">EFD ICMS/IPI</th><th className="th">Notas de compra</th>
+              {onConferir && <th className="th" />}
             </tr></thead>
             <tbody>
               {c.meses.map((m) => (
                 <tr key={m.periodo}>
                   <td className="td num font-semibold">{competencia(m.periodo)}</td>
-                  <td className="td"><span className={`chip ${SIT[m.situacao][1]}`}>{SIT[m.situacao][0]}</span></td>
+                  <td className="td"><span className={`chip ${SIT[m.situacao][1]}`}>{SIT[m.situacao][0]}</span>{m.conferido && <div className="mt-1 max-w-[14rem] text-xs text-muted">{m.conferido.obs}</div>}</td>
                   <td className="td">{m.simples ? <span className="text-muted">Não precisa (Simples)</span> : <Tem sim={m.efd_contrib} />}</td>
                   <td className="td num">{vendas(m)}</td>
                   <td className="td"><Tem sim={m.efd_icms} nao="Não tem" tom="text-muted" /></td>
                   <td className="td"><Tem sim={m.xml_compra} nao="Não tem" tom="text-muted" /></td>
+                  {onConferir && <td className="td whitespace-nowrap text-right">
+                    {m.situacao === 'FORA_EFD' && <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => marcar(m)}>Marcar conferido</button>}
+                    {m.situacao === 'CONFERIDO' && <>
+                      <button className="text-xs text-navy hover:underline" onClick={() => marcar(m)}>editar</button>
+                      <button className="ml-2 text-xs text-muted hover:text-bad" onClick={() => onConferir(m.periodo, '')}>desfazer</button>
+                    </>}
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -112,17 +149,37 @@ export function PeriodoAnalise({ id, inicial, ocupado, onAnalisar, ir }) {
   const [erro, setErro] = useState(null)
   const pronto = /^\d{4}-\d{2}$/.test(per?.[0] || '') && /^\d{4}-\d{2}$/.test(per?.[1] || '')
 
+  const [carregando, setCarregando] = useState(true)
+  const [versao, setVersao] = useState(0) // muda ao marcar um mês como conferido: busca de novo
+
   useEffect(() => {
     if (per && !pronto) { setErro('Informe o mês inicial e o mês final.'); return undefined }
+    // a primeira resposta já traz a conferência do período importado: não busca de novo o mesmo período
+    if (!versao && per && d?.conferencia && d.conferencia.ini === per[0] && d.conferencia.fim === per[1]) return undefined
     let vale = true // resposta atrasada de um período anterior não pode trocar a tela
     setErro(null)
+    setCarregando(true)
     api.get(`/api/empresas/${id}/periodo${per ? `?ini=${per[0]}&fim=${per[1]}` : ''}`)
       .then((r) => { if (vale) { setD(r); if (!per && r.importado) setPer(r.importado) } })
       .catch((e) => { if (vale) setErro(e.message) })
+      .finally(() => { if (vale) setCarregando(false) })
     return () => { vale = false }
-  }, [id, per?.[0], per?.[1]])
+  }, [id, per?.[0], per?.[1], versao])
 
-  if (!d?.importado) return erro ? <div className="mb-6"><Aviso tipo="erro">{erro}</Aviso></div> : null
+  const conferir = async (periodo, obs) => {
+    try { await api.post(`/api/empresas/${id}/conferido`, { periodo, obs }) } catch (e) { alert(e.message); return }
+    setVersao((v) => v + 1)
+  }
+
+  if (!d?.importado) {
+    if (erro) return <div className="mb-6"><Aviso tipo="erro">{erro}</Aviso></div>
+    return (
+      <div className="card mb-6 p-5">
+        <div className="mb-2 font-semibold text-navy">Período da análise</div>
+        <div className="text-sm text-muted">{carregando ? 'Conferindo os arquivos importados, mês a mês...' : 'Nenhum arquivo importado ainda. Use "Importar mais".'}</div>
+      </div>
+    )
+  }
   const [a, b] = d.importado
   const anos = []
   for (let y = Number(a.slice(0, 4)); y <= Number(b.slice(0, 4)); y++) anos.push([String(y), [`${y}-01`, `${y}-12`]])
@@ -147,11 +204,13 @@ export function PeriodoAnalise({ id, inicial, ocupado, onAnalisar, ir }) {
         <div className="ml-auto flex gap-2">
           {atual && c.importar.some((x) => x.essencial) && <button className="btn-ghost" onClick={() => ir('importar')}><Icon name="importar" />Importar o que falta</button>}
           <button className="btn-gold" disabled={ocupado || !atual || !!erro} onClick={() => onAnalisar(per)}>
-            <Icon name="play" />{atual && !c.completo ? 'Analisar mesmo assim' : 'Analisar este período'}
+            <Icon name="play" />{atual && !c.completo && c.total_meses - c.meses_ok - (c.conferidos?.length || 0) > 0 ? 'Analisar mesmo assim' : 'Analisar este período'}
           </button>
         </div>
       </div>
-      {erro ? <Aviso tipo="erro">{erro}</Aviso> : atual && <Conferencia c={c} aberto={!c.completo} />}
+      {erro ? <Aviso tipo="erro">{erro}</Aviso> : atual
+        ? <Conferencia c={c} aberto={!c.completo} onConferir={conferir} />
+        : <div className="text-sm text-muted">Conferindo {per ? `${mes(per[0])} a ${mes(per[1])}` : 'o período'}...</div>}
     </div>
   )
 }

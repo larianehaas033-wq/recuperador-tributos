@@ -406,3 +406,14 @@ CREATE TABLE IF NOT EXISTS perdcomp_darf (
     atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (empresa_id, periodo, tributo)
 );
+
+-- Mês que a usuária já conferiu (ex.: vendas fora da EFD com o imposto pago pela DCTF): sai do alerta, a observação vai
+-- para a análise e os relatórios
+CREATE TABLE IF NOT EXISTS periodo_conferido (
+    empresa_id    INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    periodo       TEXT NOT NULL,             -- AAAA-MM
+    obs           TEXT NOT NULL,
+    usuario       TEXT,
+    em            TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (empresa_id, periodo)
+);

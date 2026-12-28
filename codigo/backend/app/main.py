@@ -705,6 +705,32 @@ def empresa_periodo(eid: int, ini: str | None = None, fim: str | None = None):
         return {"importado": importado, "conferencia": conferir_periodo(con, eid, *per) if per else None}
 
 
+class Conferido(BaseModel):
+    periodo: str
+    obs: str = ""
+
+
+@app.post("/api/empresas/{eid}/conferido")
+def marcar_conferido(eid: int, body: Conferido, request: Request):
+    """Marca (obs preenchida) ou desmarca (obs vazia) um mês já conferido pela usuária."""
+    import re as _re
+    if not _re.fullmatch(r"\d{4}-\d{2}", body.periodo or ""):
+        raise HTTPException(400, "Mês inválido.")
+    obs = (body.obs or "").strip()[:300]
+    usuario = getattr(request.state, "usuario", None)
+    nome = usuario.get("nome") if isinstance(usuario, dict) else None
+    with db.tx() as con:
+        if not con.execute("SELECT 1 FROM empresas WHERE id=?", (eid,)).fetchone():
+            raise HTTPException(404, "Empresa não encontrada")
+        if obs:
+            con.execute("INSERT INTO periodo_conferido (empresa_id, periodo, obs, usuario) VALUES (?,?,?,?) "
+                        "ON CONFLICT (empresa_id, periodo) DO UPDATE SET obs=excluded.obs, usuario=excluded.usuario, "
+                        "em=CURRENT_TIMESTAMP", (eid, body.periodo, obs, nome))
+        else:
+            con.execute("DELETE FROM periodo_conferido WHERE empresa_id=? AND periodo=?", (eid, body.periodo))
+    return {"ok": True}
+
+
 class PeriodoAnalise(BaseModel):
     ini: str | None = None  # AAAA-MM; sem período, analisa tudo o que foi importado
     fim: str | None = None

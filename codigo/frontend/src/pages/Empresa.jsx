@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { aguardar, api, brl, cnpj, competencia, dataHora, REGIME } from '../api'
 import { Aviso, Icon, Progresso, Titulo } from '../ui'
 import { PeriodoAnalise } from '../Periodo'
@@ -20,6 +20,7 @@ export default function Empresa({ id, ir }) {
   const [job, setJob] = useState(null)
   const [erro, setErro] = useState(null)
   const [excluindo, setExcluindo] = useState(false)
+  const grade = useRef(null)
 
   const carregar = () => api.get(`/api/empresas/${id}`).then(setD)
   useEffect(() => { carregar() }, [id])
@@ -31,7 +32,10 @@ export default function Empresa({ id, ir }) {
     return c
   }, [d])
 
-  if (!d) return null
+  // a cobertura abre nos meses mais recentes (à direita)
+  useEffect(() => { if (grade.current) grade.current.scrollLeft = grade.current.scrollWidth }, [d])
+
+  if (!d) return <div className="card p-6 text-sm text-muted">Abrindo a empresa...</div>
   const e = d.empresa
 
   const analisar = async (per) => {
@@ -105,21 +109,21 @@ export default function Empresa({ id, ir }) {
       {job && <div className="mb-4"><Progresso job={job} /></div>}
       {erro && <div className="mb-4"><Aviso tipo="erro">{erro}</Aviso></div>}
 
-      <MalhaEmpresa empresaId={id} />
-
       <PeriodoAnalise key={id} id={id} ir={ir} ocupado={!!job} onAnalisar={analisar}
         inicial={d.analises[0]?.filtro_ini ? [d.analises[0].filtro_ini, d.analises[0].filtro_fim] : null} />
+
+      <MalhaEmpresa empresaId={id} />
       <div className="card mb-6 p-5">
         <div className="mb-3 flex items-baseline justify-between">
           <div className="font-semibold text-navy">Cobertura dos últimos 60 meses</div>
           <div className="text-xs text-muted">Azul: importado · cinza: faltando · amarelo: NFC-e só no resumo, faltam os itens. Meses sem arquivo não entram na análise.</div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" ref={grade}>
           <table className="text-[10px]">
             <tbody>
               {linhas.map(([k, nome]) => (
                 <tr key={k}>
-                  <td className="whitespace-nowrap pr-3 text-xs text-muted">{nome}</td>
+                  <td className="sticky left-0 z-10 whitespace-nowrap bg-white pr-3 text-xs text-muted">{nome}</td>
                   {meses.map((m) => (
                     <td key={m} className="p-[1.5px]">
                       <div title={`${competencia(m)}: ${celula(k, m)[1]}`}
@@ -129,7 +133,7 @@ export default function Empresa({ id, ir }) {
                 </tr>
               ))}
               <tr>
-                <td />
+                <td className="sticky left-0 z-10 bg-white" />
                 {meses.filter((_, i) => i % 6 === 0).map((m) => (
                   <td key={m} colSpan={6} className="pt-1 text-left text-muted">{competencia(m)}</td>
                 ))}
@@ -142,7 +146,7 @@ export default function Empresa({ id, ir }) {
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="card overflow-hidden lg:col-span-2">
           <div className="px-5 py-4 font-semibold text-navy">Análises</div>
-          {d.analises.length === 0 && <div className="px-5 pb-5 text-sm text-muted">Nenhuma análise ainda. Escolha o período acima e clique em <b>Analisar</b>.</div>}
+          {d.analises.length === 0 && <div className="px-5 pb-5 text-sm text-muted">Nenhuma análise ainda. Escolha o período no alto da página e clique em <b>Analisar</b>.</div>}
           {d.analises.map((a) => (
             <button key={a.id} onClick={() => ir('analise', a.id)}
               className="flex w-full items-center justify-between border-t border-line px-5 py-3 text-left hover:bg-navy-50/60">
@@ -167,7 +171,7 @@ export default function Empresa({ id, ir }) {
               <tbody>
                 {d.arquivos.map((a) => (
                   <tr key={a.id}>
-                    <td className="td"><div className="font-medium">{a.nome}</div><div className="text-xs text-muted">{a.tipo.replace('_', ' ')}{a.finalidade === 'retificadora' ? ' · retificadora' : ''}</div></td>
+                    <td className="td"><div className="break-all text-xs font-medium">{a.nome}</div><div className="text-xs text-muted">{a.tipo.replace('_', ' ')}{a.finalidade === 'retificadora' ? ' · retificadora' : ''}</div></td>
                     <td className="td num text-muted">{a.periodo_ini ? competencia(a.periodo_ini.slice(0, 7)) : ''}</td>
                     <td className="td text-right"><button className="text-muted hover:text-bad" onClick={() => excluirArquivo(a)}><Icon name="lixo" /></button></td>
                   </tr>

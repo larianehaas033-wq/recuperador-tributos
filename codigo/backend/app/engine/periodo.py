@@ -130,6 +130,8 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                            "AND ind_emit='1'")
     nao_declaradas = {x["periodo"]: (x["notas"], x["valor"]) for x in vendas_fora_da_efd(con, empresa_id, ini, fim)}
     apurados = meses_com("SELECT DISTINCT periodo FROM apuracoes WHERE empresa_id=? AND tributo IN ('PIS','COFINS')")
+    conferidos = {r["periodo"]: r for r in con.execute(
+        "SELECT periodo, obs, usuario, em FROM periodo_conferido WHERE empresa_id=?", (empresa_id,))}
 
     meses = []
     for m in _meses_entre(ini, fim):
@@ -152,7 +154,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
             if m in nao_declaradas:
                 fora_efd, valor_fora = nao_declaradas[m]
                 if sit == "OK":
-                    sit = "FORA_EFD"
+                    sit = "CONFERIDO" if m in conferidos else "FORA_EFD"
             if not d["vendas"] and not fora_efd and m not in consolidada:
                 conferir.append(dict(tipo="SEM_VENDAS", texto="A EFD-Contribuições não traz nenhuma venda"))
             if m not in apurados:
@@ -171,6 +173,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                           vendas=d["vendas"], vendas_com_itens=d["vendas"] - d["vendas_sem"],
                           valor_sem_itens=round(d["valor_sem"], 2), consolidada=m in consolidada,
                           fora_efd=fora_efd, valor_fora_efd=round(valor_fora, 2),
+                          conferido=dict(conferidos[m]) if m in conferidos else None,
                           faltas=faltas, conferir=conferir, icms=falta_icms))
 
     importar = []  # o que ela precisa importar, juntado por tipo de arquivo
@@ -188,10 +191,14 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
     n_canc = con.execute("SELECT count(*) n FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND cancelada=1 "
                          "AND periodo BETWEEN ? AND ?", (empresa_id, ini, fim)).fetchone()["n"]
     ok = sum(1 for x in meses if x["situacao"] == "OK")
-    nd = [x for x in meses if x["fora_efd"]]
-    nao_decl = dict(meses=[x["periodo"] for x in nd], notas=sum(x["fora_efd"] for x in nd),
-                    valor=round(sum(x["valor_fora_efd"] for x in nd), 2))
+    conf = [x for x in meses if x["situacao"] == "CONFERIDO"]
+    nd = sorted((x for x in meses if x["fora_efd"] and x["situacao"] != "CONFERIDO"), key=lambda x: -x["valor_fora_efd"])
+    nao_decl = dict(meses=sorted(x["periodo"] for x in nd), notas=sum(x["fora_efd"] for x in nd),
+                    valor=round(sum(x["valor_fora_efd"] for x in nd), 2),
+                    por_mes=[dict(periodo=x["periodo"], notas=x["fora_efd"], valor=x["valor_fora_efd"]) for x in nd])
     return dict(ini=ini, fim=fim, completo=ok == len(meses), total_meses=len(meses), meses_ok=ok, meses=meses,
+                conferidos=[dict(periodo=x["periodo"], notas=x["fora_efd"], valor=x["valor_fora_efd"],
+                                 obs=x["conferido"]["obs"]) for x in conf],
                 importar=importar, nao_declaradas=nao_decl, fora=dict(arquivos=fora_arquivos, notas=n_fora, canceladas=n_canc))
 
 
@@ -205,6 +212,8 @@ def aviso(conf: dict) -> str | None:
     if falta:
         out += f" Falta importar: {falta}. O valor de PIS/COFINS pode mudar quando esses arquivos forem importados."
     nd = conf["nao_declaradas"]
+    for c in conf.get("conferidos") or []:
+        out += f" {_fmt(c['periodo'])}: vendas fora da EFD conferidas ({c['obs']})."
     if nd["notas"]:
         valor = f"{nd['valor']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         out += (f" Em {_lista(nd['meses'])} há {_pl(nd['notas'], 'nota', 'notas')} de venda (R$ {valor}) autorizadas na SEFAZ "
