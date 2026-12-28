@@ -64,7 +64,7 @@ def gerar(base: BaseRegras, empresa: dict, produtos: dict, itens_contrib: pl.Dat
                 u["cclasstrib"].append(row.get("cclasstrib"))
                 u["cst_ibscbs"].append(row.get("cst_ibscbs"))
                 u["valor"] += row["vl_item"] - row["vl_desc"]
-            elif row.get("origem") in ("C170", "C181"):
+            elif row.get("origem") in ("C170", "C181", "C481", "C491"):
                 u["valor"] += row["vl_item"] - row["vl_desc"]
             u["ncm"].append(row.get("ncm"))
             u["descricao"].append(row.get("descricao"))

@@ -3,7 +3,8 @@
 Leiautes conforme os Guias Práticos da RFB. Registros lidos:
 
 EFD-Contribuições: 0000, 0110, 0140, 0150, 0200, C010, C100, C170, C180, C181,
-C185, C190, C191, C195, M200, M220, M225, M600, M620, M625.
+C185, C190, C191, C195, C400, C405, C481, C485, C490, C491, C495 (vendas por ECF/Redução Z), M200, M220, M225,
+M600, M620, M625.
 EFD ICMS/IPI:      0000, 0150, 0200, C100, C170, C190, E110, H010.
 
 O resultado é uma estrutura neutra (dicionários) que o importador grava no banco.
@@ -134,6 +135,8 @@ def parse_efd(path: Path, tipo: str) -> EfdResultado:
     nota_atual: dict | None = None
     consolidado: dict | None = None
     ajuste_atual: dict | None = None
+    ecf: dict | None = None          # C400 atual (equipamento)
+    reducao: dict | None = None      # C405 (Redução Z do dia) ou C490 (consolidado)
     cnpj_estab = ""
 
     for f in iter_registros(path):
@@ -141,6 +144,8 @@ def parse_efd(path: Path, tipo: str) -> EfdResultado:
         reg = campo(f, 1)
         if ajuste_atual and reg not in ("M220", "M225", "M620", "M625"):
             ajuste_atual = None  # M225/M625 só detalham o M220/M620 imediatamente anterior
+        if reg in ("C010", "C100", "C180", "C190", "C380", "C500", "C600", "C800", "C990") and tipo == "EFD_CONTRIB":
+            ecf, reducao = None, None
 
         if reg == "0000":
             if tipo == "EFD_CONTRIB":
@@ -214,6 +219,47 @@ def parse_efd(path: Path, tipo: str) -> EfdResultado:
             else:
                 item.update(cst_cofins=campo(f, 2), vl_bc_cofins=num(campo(f, 6)), aliq_cofins=num(campo(f, 7)),
                             vl_cofins=num(campo(f, 10)))
+            r.itens.append(item)
+        elif reg == "C400" and tipo == "EFD_CONTRIB":
+            # equipamento ECF: |C400|COD_MOD|ECF_MOD|ECF_FAB|ECF_CX|
+            ecf = dict(modelo=campo(f, 2), fab=campo(f, 4), cx=campo(f, 5))
+            reducao, nota_atual, consolidado = None, None, None
+        elif reg == "C405" and tipo == "EFD_CONTRIB" and ecf:
+            # Redução Z do dia: |C405|DT_DOC|CRO|CRZ|NUM_COO_FIN|GT_FIN|VL_BRT|
+            dt = data_iso(campo(f, 2))
+            reducao = dict(data=dt, periodo=periodo(dt), num_doc=f"ECF {ecf['cx'] or ecf['fab'][-6:]} CRZ {campo(f, 4)}")
+        elif reg in ("C481", "C485") and tipo == "EFD_CONTRIB" and reducao:
+            # venda do dia por produto no ECF: |C481|CST|VL_ITEM|VL_BC|ALIQ|QUANT_BC|ALIQ_QUANT|VL|COD_ITEM|COD_CTA|
+            # (C481 = PIS, C485 = COFINS). O cupom não tem CFOP: venda a consumidor no varejo (5.102).
+            cod_item = campo(f, 9)
+            prod = r.produtos.get(cod_item, {})
+            item = _item_base(
+                origem=reg, periodo=reducao["periodo"], data=reducao["data"], ind_oper="1", num_doc=reducao["num_doc"],
+                cod_item=cod_item, descricao=prod.get("descricao"), ncm=prod.get("ncm"), cfop="5102",
+                unidade=prod.get("unidade"), vl_item=num(campo(f, 3)),
+            )
+            pre = "pis" if reg == "C481" else "cofins"
+            item.update({f"cst_{pre}": campo(f, 2), f"vl_bc_{pre}": num(campo(f, 4)), f"aliq_{pre}": num(campo(f, 5)),
+                         f"vl_{pre}": num(campo(f, 8))})
+            r.itens.append(item)
+        elif reg == "C490" and tipo == "EFD_CONTRIB":
+            # consolidação dos ECF no período: |C490|DT_DOC_INI|DT_DOC_FIN|COD_MOD|
+            dt = data_iso(campo(f, 2))
+            reducao = dict(data=dt, periodo=periodo(dt), num_doc=f"ECF consolidado {campo(f, 2)} a {campo(f, 3)}",
+                           consolidado=True)
+            ecf, nota_atual, consolidado = None, None, None
+        elif reg in ("C491", "C495") and tipo == "EFD_CONTRIB" and reducao and reducao.get("consolidado"):
+            # |C491|COD_ITEM|CST|CFOP|VL_ITEM|VL_BC|ALIQ|QUANT_BC|ALIQ_QUANT|VL|COD_CTA| (C491 PIS, C495 COFINS)
+            cod_item = campo(f, 2)
+            prod = r.produtos.get(cod_item, {})
+            item = _item_base(
+                origem=reg, periodo=reducao["periodo"], data=reducao["data"], ind_oper="1", num_doc=reducao["num_doc"],
+                cod_item=cod_item, descricao=prod.get("descricao"), ncm=prod.get("ncm"), cfop=campo(f, 4) or "5102",
+                unidade=prod.get("unidade"), vl_item=num(campo(f, 5)),
+            )
+            pre = "pis" if reg == "C491" else "cofins"
+            item.update({f"cst_{pre}": campo(f, 3), f"vl_bc_{pre}": num(campo(f, 6)), f"aliq_{pre}": num(campo(f, 7)),
+                         f"vl_{pre}": num(campo(f, 10))})
             r.itens.append(item)
         elif reg in ("C191", "C195") and consolidado:
             # C191/C195: CNPJ_CPF_PART|CST|CFOP|VL_ITEM|VL_DESC|VL_BC|ALIQ|QUANT_BC|ALIQ_QUANT|VL|COD_CTA

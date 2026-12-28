@@ -15,7 +15,7 @@ const OBJETIVOS = [
       'Clique em "Analisar agora". O resultado mostra o "A recuperar comprovado", item por item, corrigido pela Selic, separado por tese e por mês.',
       'Em "Downloads", baixe o Excel e o PDF para o cliente. Só entra no total o que a lei E o documento confirmam; o resto aparece como "Não comprovado", para conferir.',
     ],
-    cuidado: 'Nas vendas por NFC-e a EFD-Contribuições só traz o resumo (C175). Sem XML ou planilha de itens das NFC-e, o programa avisa e não calcula as vendas.',
+    cuidado: 'Nas vendas por NFC-e a EFD-Contribuições só traz o resumo (C175). Sem XML ou planilha de itens das NFC-e, o programa avisa e não calcula as vendas. Vendas por cupom fiscal (ECF, com Redução Z, como em 2023): não existe XML; os produtos vendidos estão na própria EFD-Contribuições (C481/C485 ou C491/C495) e o programa já usa esses registros. Basta importar a EFD-Contribuições transmitida.',
   },
   {
     id: 'sped-icms',
