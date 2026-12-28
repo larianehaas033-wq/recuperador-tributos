@@ -41,7 +41,36 @@ ORIGEM_4 = {"1", "2", "3", "8"}            # importado (Resolução do Senado 13
 CEST_SEM_ICMS = {"40", "41", "50", "60"}
 
 # RICMS/SC-01, art. 26, § 5º, V: energia elétrica, gasolina automotiva e álcool carburante ficam fora dos 12% do III, n
-FORA_12_CONTRIB = ("2716", "27101259", "2207")
+# (o álcool de limpeza não é carburante: entra nos 12%)
+FORA_12_CONTRIB = ("2716", "27101259")
+
+# ICMS monofásico (RICMS/SC-01, Anexo 12, art. 1º): gasolina, diesel, GLP/GLGN e biodiesel. O etanol hidratado não entra.
+ICMS_MONO = ("27101259", "27101921", "27111910", "3826")
+FUND_MONO_SC = "RICMS/SC-01, Anexo 12, art. 1º; LC 192/2022; Convênios ICMS 199/2022 e 15/2023"
+
+
+def icms_monofasico(ncm: str, data_iso: str | None = None) -> bool:
+    return str(ncm or "").startswith(ICMS_MONO) and (data_iso or "9999") >= "2023-06-01"
+
+
+def _palavras_alcool(base, desc: str) -> tuple[bool, bool]:
+    """(é combustível, é de limpeza) pelas palavras do item da ST do etanol combustível (CEST 06.001.01)."""
+    r = next((x for x in base.icms_st_dentro if x.get("cest") == "06.001.01"), {})
+    d = norm(desc)
+    limpeza = contem(d, tuple(map(termo, r.get("palavras_excluir", []))))
+    combustivel = not limpeza and contem(d, tuple(map(termo, r.get("palavras", []))))
+    return combustivel, limpeza or (not combustivel and contem(d, ("ALCOOL",)))
+
+
+def alcool_carburante(base, ncm: str, desc: str) -> bool:
+    """Álcool 2207 que é combustível pela descrição (o mesmo NCM traz o álcool de limpeza)."""
+    return str(ncm or "").startswith("2207") and _palavras_alcool(base, desc)[0]
+
+
+def alcool_de_limpeza(base, ncm: str, desc: str) -> bool:
+    return str(ncm or "").startswith("2207") and _palavras_alcool(base, desc)[1]
+
+
 _BASE = None
 _BENEF = None
 
@@ -151,13 +180,14 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
     if entrada:
         contribuinte = not uso                            # o destinatário é a própria empresa
     valor = round(float(item.get("vl_item") or 0) - float(item.get("vl_desc") or 0), 2)
-    st = base.na_st(uf_emp, ncm, data_iso, desc)
+    mono = icms_monofasico(ncm, data_iso)
+    st = None if mono else base.na_st(uf_emp, ncm, data_iso, desc)
 
     # CFOP pela regra: mercadoria com ST compra em x403 e vende em 5.405; sem ST, x102 e 5.102
     cfop_novo = cfop
     if st and interna and cfop[1:] == "102":
         cfop_novo = cfop[0] + ("403" if entrada else "405")
-    elif not st and interna and cfop[1:] in ("403", "405"):
+    elif not st and not mono and interna and cfop[1:] in ("403", "405"):
         cfop_novo = cfop[0] + "102"
 
     def fim(cst2, aliq, bc, motivo):
@@ -176,6 +206,8 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
 
     if cfop[0] == "7":
         return fim("41", 0.0, 0.0, "Exportação: não incidência (CST 41).")
+    if mono and interna:
+        return fim("61", 0.0, 0.0, f"Combustível com ICMS monofásico, já cobrado no produtor ou importador (CST 61; {FUND_MONO_SC}).")
     if st and (interna or entrada):
         if entrada and cst[-2:] in ("10", "30", "70"):
             return fim(cst[-2:], float(item.get("aliq") or 0), float(item.get("bc") or 0),
@@ -239,7 +271,9 @@ def sugerir(item: dict, uf_emp: str, uf_part: str | None, data_iso: str | None, 
                        f"Base reduzida para carga de {float(red['carga']):g}% ({red['fundamento']}; cBenef {red['cbenef']}).")
         al, fund = _aliq_interna(base, uf_emp, ncm, desc)
         modal = float((base.icms_modal.get(uf_emp) or {}).get("aliquota", 17.0))
-        if al == modal and contribuinte and (data_iso or "9999") >= "2020-03-01" and not ncm.startswith(FORA_12_CONTRIB):
+        if al == modal and contribuinte and (data_iso or "9999") >= "2020-03-01" and not ncm.startswith(FORA_12_CONTRIB) \
+                and (not ncm.startswith("2207")
+                     or alcool_de_limpeza(base, ncm, desc)):
             if not entrada:
                 conferir.append("Fica 17% se o destinatário comprou para uso, consumo ou ativo, ou se o produto está no "
                                 "§ 5º do art. 26 (têxteis, telhas, energia, combustíveis).")

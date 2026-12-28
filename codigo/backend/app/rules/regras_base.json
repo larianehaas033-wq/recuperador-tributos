@@ -1,5 +1,5 @@
 {
- "versao": "2026.12.28.1",
+ "versao": "2026.12.28.2",
  "publicado_em": "2026-12-28",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
@@ -141,14 +141,28 @@
     "27101921",
     "27111910",
     "27101911",
-    "38260000",
+    "38260000"
+   ],
+   "excecoes": [],
+   "vigencia_ini": "2001-01-01",
+   "vigencia_fim": "2027-02-28",
+   "fundamento": "Lei 9.718/1998, arts. 4º a 6º; Lei 10.560/2002; Lei 11.116/2005; Tabela 4.3.10, códigos 101 a 112; revenda a alíquota zero (Tabela 4.3.10, código 001). Varejista não tem crédito na compra (STJ, Tema 1.339).",
+   "confianca": "ALTA",
+   "observacao": "",
+   "somente_revenda": true
+  },
+  {
+   "codigo": "MONO_ALCOOL",
+   "tipo": "MONOFASICO",
+   "grupo": "Álcool (inclusive o doméstico)",
+   "ncm_prefixos": [
     "220710",
     "2207201"
    ],
    "excecoes": [],
    "vigencia_ini": "2001-01-01",
    "vigencia_fim": "2027-02-28",
-   "fundamento": "Lei 9.718/1998, arts. 4º a 6º; Lei 10.560/2002; Lei 11.116/2005; Tabela 4.3.10, códigos 101 a 112; revenda a alíquota zero (Tabela 4.3.10, código 001). Varejista não tem crédito na compra (STJ, Tema 1.339).",
+   "fundamento": "Lei 9.718/1998, art. 5º, caput e § 1º (álcool, inclusive para fins carburantes): tributação concentrada no produtor, importador e distribuidor, e alíquota zero na venda do comerciante varejista; vale para o álcool doméstico de limpeza desde 01/05/2008 (Solução de Consulta Cosit 611/2017). Varejista não tem crédito na compra (STJ, Tema 1.339).",
    "confianca": "ALTA",
    "observacao": "",
    "somente_revenda": true
@@ -4943,7 +4957,6 @@
    "segmento": "Bebidas alcoólicas, exceto cerveja e chope",
    "cest": "02.004.00",
    "ncm_prefixos": [
-    "220720",
     "22084000"
    ],
    "descricao": "Cachaça e aguardentes",
@@ -4954,6 +4967,36 @@
     "AGUARD",
     "PINGA"
    ]
+  },
+  {
+   "uf": "SC",
+   "secao": "III-A",
+   "segmento": "Bebidas alcoólicas, exceto cerveja e chope",
+   "cest": "02.004.00",
+   "ncm_prefixos": [
+    "220720"
+   ],
+   "descricao": "Cachaça e aguardentes",
+   "inicio": "2024-04-01",
+   "fundamento": "RICMS/SC-01, Anexo 1-A, Seção III-A (texto oficial da SEF/SC, versão de 25/06/2026)",
+   "palavras": [
+    "CACHA",
+    "AGUARD",
+    "PINGA"
+   ],
+   "palavras_excluir": [
+    "ACENDEDOR",
+    "LAREIRA",
+    "LIMPEZA",
+    "INPM",
+    " GEL ",
+    "DESINF",
+    "ANTISSEP",
+    "ANTISEP",
+    "HIGIEN",
+    "DOMESTICO"
+   ],
+   "so_com_palavra": true
   },
   {
    "uf": "SC",
@@ -5224,7 +5267,6 @@
    "ncm_prefixos": [
     "2205",
     "2206",
-    "2207",
     "2208"
    ],
    "descricao": "Outras bebidas alcoólicas não especificadas nos itens anteriores",
@@ -5238,6 +5280,39 @@
     "APERITIV",
     "DRINK"
    ]
+  },
+  {
+   "uf": "SC",
+   "secao": "III-A",
+   "segmento": "Bebidas alcoólicas, exceto cerveja e chope",
+   "cest": "02.999.00",
+   "ncm_prefixos": [
+    "2207"
+   ],
+   "descricao": "Outras bebidas alcoólicas não especificadas nos itens anteriores",
+   "inicio": "2024-04-01",
+   "fundamento": "RICMS/SC-01, Anexo 1-A, Seção III-A (texto oficial da SEF/SC, versão de 25/06/2026)",
+   "palavras": [
+    "BEBIDA",
+    "VINHO",
+    "LICOR",
+    "DESTILAD",
+    "APERITIV",
+    "DRINK"
+   ],
+   "palavras_excluir": [
+    "ACENDEDOR",
+    "LAREIRA",
+    "LIMPEZA",
+    "INPM",
+    " GEL ",
+    "DESINF",
+    "ANTISSEP",
+    "ANTISEP",
+    "HIGIEN",
+    "DOMESTICO"
+   ],
+   "so_com_palavra": true
   },
   {
    "uf": "SC",
@@ -5867,7 +5942,29 @@
    ],
    "descricao": "Álcool etílico não desnaturado, com um teor alcoólico em volume igual ou superior a 80% vol - Outros (álcool etílico hidratado combustível)",
    "inicio": "2018-01-01",
-   "fundamento": "RICMS/SC-01, Anexo 1-A, Seção VII (texto oficial da SEF/SC, versão de 25/06/2026)"
+   "fundamento": "RICMS/SC-01, Anexo 1-A, Seção VII (texto oficial da SEF/SC, versão de 25/06/2026)",
+   "palavras": [
+    "ETANOL",
+    "COMBUST",
+    "CARBUR",
+    "AEHC",
+    " EHC ",
+    "HIDRATADO COMUM",
+    "HIDRATADO ADITIV"
+   ],
+   "palavras_excluir": [
+    "ACENDEDOR",
+    "LAREIRA",
+    "LIMPEZA",
+    "INPM",
+    " GEL ",
+    "DESINF",
+    "ANTISSEP",
+    "ANTISEP",
+    "HIGIEN",
+    "DOMESTICO"
+   ],
+   "so_com_palavra": true
   },
   {
    "uf": "SC",
