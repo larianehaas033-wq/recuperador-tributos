@@ -130,6 +130,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                            "AND ind_emit='1'")
     nao_declaradas = {x["periodo"]: (x["notas"], x["valor"]) for x in vendas_fora_da_efd(con, empresa_id, ini, fim)}
     apurados = meses_com("SELECT DISTINCT periodo FROM apuracoes WHERE empresa_id=? AND tributo IN ('PIS','COFINS')")
+    com_ecd = meses_com("SELECT DISTINCT periodo FROM ecd_pis_cofins WHERE empresa_id=?")
     conferidos = {r["periodo"]: r for r in con.execute(
         "SELECT periodo, obs, usuario, em FROM periodo_conferido WHERE empresa_id=?", (empresa_id,))}
 
@@ -173,7 +174,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                           vendas=d["vendas"], vendas_com_itens=d["vendas"] - d["vendas_sem"],
                           valor_sem_itens=round(d["valor_sem"], 2), consolidada=m in consolidada,
                           fora_efd=fora_efd, valor_fora_efd=round(valor_fora, 2),
-                          conferido=dict(conferidos[m]) if m in conferidos else None,
+                          conferido=dict(conferidos[m]) if m in conferidos else None, ecd=m in com_ecd,
                           faltas=faltas, conferir=conferir, icms=falta_icms))
 
     importar = []  # o que ela precisa importar, juntado por tipo de arquivo

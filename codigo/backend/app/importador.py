@@ -429,6 +429,38 @@ def importar_xmls(paths: list[Path], progress: Progress | None = None, notas_ext
     return resumo
 
 
+def importar_ecd(path: Path) -> dict:
+    """ECD (SPED Contábil): guarda o PIS e a COFINS lançados em cada mês. Substitui a ECD do mesmo período."""
+    from .parsers.ecd import ler_ecd
+    h = sha256_file(path)
+    r = ler_ecd(path)
+    if not r.get("cnpj"):
+        return {"arquivo": path.name, "status": "ERRO", "motivo": "ECD sem CNPJ no registro 0000."}
+    with db.tx() as con:
+        if con.execute("SELECT 1 FROM arquivos_sped WHERE hash=?", (h,)).fetchone():
+            return {"arquivo": path.name, "status": "JA_IMPORTADO", "tipo": "ECD"}
+        eid = _upsert_empresa(con, r["cnpj"], r["nome"], r["uf"], None, None)
+        antigo = con.execute("SELECT id, nome FROM arquivos_sped WHERE empresa_id=? AND tipo='ECD' AND periodo_ini=?",
+                             (eid, r["ini"] + "-01")).fetchone()
+        if antigo:
+            con.execute("DELETE FROM arquivos_sped WHERE id=?", (antigo["id"],))
+        aid = con.execute(
+            "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, periodo_ini, periodo_fim, finalidade, "
+            "assinado, cnpj, qtd_registros) VALUES (?, 'ECD', ?, ?, ?, ?, ?, 'original', ?, ?, ?)",
+            (eid, path.name, str(_guardar_copia(path, h)), h, r["ini"] + "-01", r["fim"] + "-28",
+             1 if arquivo_assinado(path) else 0, r["cnpj"], len(r["meses"]))).lastrowid
+        for per, ts in r["meses"].items():
+            for trib, v in ts.items():
+                con.execute("INSERT OR REPLACE INTO ecd_pis_cofins (empresa_id, arquivo_id, periodo, tributo, debito, "
+                            "credito, receita) VALUES (?,?,?,?,?,?,?)",
+                            (eid, aid, per, trib, v["debito"], v["credito"], r["receita"].get(per)))
+        con.execute("UPDATE analises SET desatualizada=1 WHERE empresa_id=?", (eid,))
+    aviso = None if r["contas"] else ("Não achei contas de PIS/COFINS (dedução da receita e a recuperar) no plano de "
+                                      "contas: a ECD foi guardada, mas não entra na recomposição.")
+    return {"arquivo": path.name, "status": "IMPORTADO", "tipo": "ECD", "empresa_id": eid, "nome": r["nome"],
+            "periodo": r["ini"], "itens": None, "contas_ecd": list(r["contas"].values()), "aviso": aviso}
+
+
 def importar(paths: list[Path], progress: Progress | None = None) -> list[dict]:
     """Ponto de entrada: separa SPED e XML. SPED primeiro, para as empresas existirem quando os XMLs chegarem."""
     from .parsers.dfe_excel import eh_planilha_dfe, eh_planilha_dfe_notas, ler_planilha_dfe
@@ -451,7 +483,8 @@ def importar(paths: list[Path], progress: Progress | None = None) -> list[dict]:
         if progress:
             progress(f"Importando {p.name}", i / max(total, 1))
         try:
-            resultados.append(importar_sped(p, progress=None))
+            from .parsers.ecd import eh_ecd
+            resultados.append(importar_ecd(p) if eh_ecd(p) else importar_sped(p, progress=None))
         except Exception as e:  # um arquivo ruim não derruba o lote
             resultados.append({"arquivo": p.name, "status": "ERRO", "motivo": str(e)})
     for p in planilhas:

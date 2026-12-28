@@ -29,6 +29,15 @@ function Calculo({ m }) {
         : `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, a EFD precisa ser retificada com essas vendas.`],
     CONFERIDO: [`conferido; ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`, `Só entram depois que a EFD de ${mm} for retificada e importada.`],
   }[m.situacao]
+  if (m.ecd && (semVendas || m.situacao === 'SEM_DADOS') && (m.fora_efd > 0 || m.situacao === 'SEM_DADOS')) {
+    const t = 'Apuração recomposta: a análise refaz o PIS/COFINS do mês pelas NFC-e/NF-e, cupons (ECF) e compras do SPED Fiscal, com as regras da data, e compara com o DARF pago e a ECD. Para pedir, retificar a EFD e a DCTF do mês.'
+    return (
+      <span className="inline-flex items-start gap-2" title={t}>
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-100 text-base font-bold text-sky-700">↻</span>
+        <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-sky-800">recomposto pela ECD</span><br /><span className="text-muted">Calculado com prova contábil. Para pedir: retificar a EFD{m.situacao === 'SEM_DADOS' ? ' (entregar a de ' + mm + ')' : ''} e a DCTF.</span></span>
+      </span>
+    )
+  }
   if (m.fora_efd > 0 && (m.situacao === 'FORA_EFD' || m.situacao === 'CONFERIDO')) {
     const t = `Calculado por estimativa: as ${n(m.fora_efd)} venda(s) fora da EFD entram pela NFC-e/NF-e${semVendas ? ' e o crédito das compras pelo SPED Fiscal' : ''}. Sai separado, fora dos totais. ${r[1]}`
     return (
@@ -150,7 +159,7 @@ export function Conferencia({ c, aberto = false, onConferir }) {
               <th className="th">Mês</th><th className="th">PIS/COFINS</th><th className="th">EFD-Contribuições</th>
               <th className="th">Vendas com produtos</th><th className="th">EFD ICMS/IPI</th><th className="th">Notas de compra</th>
               {onConferir && <th className="th" />}
-              <th className="th" title="✓ o mês entra inteiro no cálculo · ! estimado · ✗ falta algo">Cálculo</th>
+              <th className="th" title="✓ o mês entra inteiro no cálculo · ↻ recomposto pela ECD · ! estimado · ✗ falta algo">Cálculo</th>
             </tr></thead>
             <tbody>
               {c.meses.map((m) => (

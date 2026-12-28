@@ -417,3 +417,15 @@ CREATE TABLE IF NOT EXISTS periodo_conferido (
     em            TEXT DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (empresa_id, periodo)
 );
+
+-- ECD: PIS e COFINS lançados na contabilidade, por mês (prova da apuração quando a EFD-Contribuições veio vazia)
+CREATE TABLE IF NOT EXISTS ecd_pis_cofins (
+    empresa_id    INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    arquivo_id    INTEGER NOT NULL REFERENCES arquivos_sped(id) ON DELETE CASCADE,
+    periodo       TEXT NOT NULL,
+    tributo       TEXT NOT NULL,
+    debito        REAL,
+    credito       REAL,
+    receita       REAL,                      -- receita bruta de vendas do mês (conferência com as notas)
+    PRIMARY KEY (empresa_id, periodo, tributo)
+);

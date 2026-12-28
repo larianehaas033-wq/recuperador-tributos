@@ -484,6 +484,122 @@ def _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms
             "fontes": fontes}
 
 
+def _isento(base, row) -> str | None:
+    """Monofásico ou alíquota zero na data da nota (regra que confere com o produto). None: tributado."""
+    from .comum import contem, norm
+    desc = norm(row.get("descricao") or "")
+    for tipo in ("MONOFASICO", "ALIQ_ZERO"):
+        r = base.classificar(row.get("ncm"), row.get("data") or row.get("periodo"), tipo, row.get("descricao"))
+        if r and (not r.condicional or (desc and r.palavras and contem(desc, r.palavras))):
+            return tipo
+    return None
+
+
+def _vendas_ecf(arquivos: dict) -> list[dict]:
+    """Vendas por cupom fiscal (ECF) do SPED Fiscal do mês: C425 (produto por Redução Z), com o NCM do 0200 e o ICMS
+    pela alíquota do totalizador (C420 'Txxxx'). A EFD-Contribuições vazia também não traz essas vendas."""
+    from pathlib import Path as _P
+    out = []
+    for per, caminho in arquivos.items():
+        if not caminho or not _P(caminho).is_file():
+            continue
+        prod, aliq, data = {}, Decimal(0), None
+        with open(caminho, encoding="latin-1") as f:
+            for linha in f:
+                p = linha.split("|")
+                if len(p) < 3:
+                    continue
+                reg = p[1]
+                if reg == "0200":
+                    prod[p[2]] = (p[3], p[8] if len(p) > 8 else "")
+                elif reg == "C405":
+                    data = f"{p[2][4:8]}-{p[2][2:4]}-{p[2][:2]}" if len(p[2]) == 8 else None
+                elif reg == "C420":
+                    cod = p[2][2:] if p[2][:2].isdigit() else p[2]
+                    aliq = D(cod[1:5]) / 100 if cod[:1] == "T" and cod[1:5].isdigit() else Decimal(0)
+                elif reg == "C425":
+                    desc, ncm = prod.get(p[2], ("", ""))
+                    vl = D((p[5] or "0").replace(",", "."))
+                    out.append(dict(periodo=per, data=data, cod_item=p[2], descricao=desc, ncm=ncm, cfop="5102",
+                                    ind_oper="1", vl_item=vl, vl_desc=0, vl_icms=r2(vl * aliq / 100), origem="ECF"))
+    return out
+
+
+def _recompor(base, empresa, meses, itens_est, compras_efd, ecd, darfs, selic, hoje, ecf=()) -> dict:
+    """Refaz o PIS/COFINS do mês: vendas tributáveis (sem monofásico e alíquota zero, sem o ICMS na base - Tema 69 do
+    STF) menos as compras de revenda com direito a crédito (sem monofásico e alíquota zero, sem o ICMS - Lei 14.592/2023).
+    Pago = DARF da lista do e-CAC (ou, sem ele, o líquido da ECD). A recuperar = pago - devido."""
+    from .comum import r2 as _r2
+    aliq = {"PIS": (Decimal("1.65"), Decimal("0.65")), "COFINS": (Decimal("7.6"), Decimal("3"))}
+    regimes = empresa.get("regimes") or {}
+    vendas = {p: Decimal(0) for p in meses}
+    compras = {p: Decimal(0) for p in meses}
+    isentas = {p: Decimal(0) for p in meses}
+    brutas = {p: Decimal(0) for p in meses}
+    cfop_venda = (base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"}
+    cfop_compra = base.cfops("entrada_revenda") | base.cfops("entrada_credito")
+    cfop_compra = cfop_compra | {"2" + c[1:] for c in cfop_compra}
+    fontes_c = {}
+    linhas_it = (list(itens_est.iter_rows(named=True)) if itens_est is not None else []) + list(ecf)
+    ecf_total = {p: Decimal(0) for p in meses}
+    for r in ecf:
+        if r["periodo"] in ecf_total:
+            ecf_total[r["periodo"]] += D(r["vl_item"])
+    # compras: da EFD quando ela as traz; senão, do SPED Fiscal (já em itens_est)
+    linhas_c = list(compras_efd.filter(pl.col("periodo").is_in(meses)).iter_rows(named=True))
+    meses_c_efd = {r["periodo"] for r in linhas_c}
+    for r in linhas_it:
+        p = r["periodo"]
+        if p not in vendas:
+            continue
+        vl = D(r["vl_item"] or 0) - D(r["vl_desc"] or 0)
+        if r["ind_oper"] == "1" and r["cfop"] in cfop_venda:
+            brutas[p] += vl
+            if _isento(base, r):
+                isentas[p] += vl
+            else:
+                vendas[p] += vl - D(r["vl_icms"] or 0)
+        elif r["ind_oper"] == "0" and p not in meses_c_efd and r["cfop"] in cfop_compra:
+            fontes_c[p] = "SPED Fiscal"
+            if not _isento(base, r):
+                compras[p] += vl - D(r["vl_icms"] or 0) + D(r["vl_ipi"] or 0)
+    for r in linhas_c:
+        if r["cfop"] in cfop_compra and not _isento(base, r):
+            fontes_c[r["periodo"]] = "EFD-Contribuições"
+            compras[r["periodo"]] += D(r["vl_item"] or 0) - D(r["vl_desc"] or 0) - D(r["vl_icms"] or 0) + D(r["vl_ipi"] or 0)
+    linhas, total, total_corr, a_pagar = [], Decimal(0), Decimal(0), Decimal(0)
+    for p in meses:
+        nc = regimes.get(p) in ("LUCRO_REAL", "MISTO")
+        for trib in ("PIS", "COFINS"):
+            a = aliq[trib][0 if nc else 1]
+            deb = _r2(vendas[p] * a / 100)
+            cred = _r2(compras[p] * a / 100) if nc else Decimal(0)
+            devido = max(deb - cred, Decimal(0))
+            e_deb, e_cred = ecd.get((p, trib), (None, None))
+            pago = darfs.get((p, trib))
+            fonte_pago = "DARF"
+            if pago is None and e_deb is not None:
+                pago, fonte_pago = max(e_deb - e_cred, Decimal(0)), "ECD"
+            pago = pago or Decimal(0)
+            dif = _r2(pago - devido)
+            f = fator_selic(data_pagamento(p), hoje, selic)
+            corr = _r2(dif * (1 + f / 100)) if dif > 0 and f is not None else (dif if dif > 0 else Decimal(0))
+            if dif > 0:
+                total += dif
+                total_corr += corr
+            else:
+                a_pagar += -dif
+            linhas.append(dict(periodo=p, tributo=trib, aliquota=float(a), vendas_tributaveis=float(_r2(vendas[p])),
+                               vendas_sem_tributo=float(_r2(isentas[p])), compras_com_credito=float(_r2(compras[p])),
+                               debito_correto=float(deb), credito_correto=float(cred), devido=float(devido),
+                               ecd_debito=float(e_deb) if e_deb is not None else None,
+                               ecd_credito=float(e_cred) if e_cred is not None else None,
+                               pago=float(pago), fonte_pago=fonte_pago, recuperar=float(max(dif, Decimal(0))),
+                               corrigido=float(corr), a_pagar=float(max(-dif, Decimal(0))),
+                               fonte_compras=fontes_c.get(p, "—"), vendas_ecf=float(_r2(ecf_total[p])), vendas_brutas=float(_r2(brutas[p]))))
+    return dict(linhas=linhas, recuperar=float(_r2(total)), corrigido=float(_r2(total_corr)), a_pagar=float(_r2(a_pagar)))
+
+
 def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, analise_id: int | None = None,
                      periodo: tuple[str, str] | None = None) -> int:
     """periodo (AAAA-MM, AAAA-MM): só os valores desses meses entram no resultado. As regras rodam com tudo o que foi
@@ -533,6 +649,15 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         for r in con.execute("SELECT periodo, tributo, principal FROM perdcomp_darf WHERE empresa_id=? AND principal>0",
                              (empresa_id,)):
             darfs[(r["periodo"], r["tributo"])] += D(r["principal"])
+        sped_icms = {r["p"]: r["caminho"] for r in con.execute(
+            "SELECT substr(periodo_ini,1,7) p, caminho FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_ICMS_IPI'",
+            (empresa_id,))}
+        ecd, receita_ecd = {}, {}
+        for r in con.execute("SELECT periodo, tributo, debito, credito, receita FROM ecd_pis_cofins WHERE empresa_id=?",
+                             (empresa_id,)):
+            ecd[(r["periodo"], r["tributo"])] = (D(r["debito"] or 0), D(r["credito"] or 0))
+            if r["receita"] is not None:
+                receita_ecd[r["periodo"]] = float(r["receita"])
         regimes, avisos_regime = regimes_por_periodo(con, empresa_id, periodo)
         empresa["regimes"] = regimes
         faixa = periodo or periodo_importado(con, empresa_id)
@@ -599,6 +724,8 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                           "EFD-Contribuições, sem os produtos (NFC-e com registro C175). Sem os produtos, essas vendas "
                           "não entram nas teses de monofásico, alíquota zero e ICMS na base. Importe os XMLs das "
                           f"NFC-e{periodo_txt} e analise de novo.")
+    meses_venda_efd = set(itens_contrib.filter(pl.col("ind_oper") == "1")["periodo"].drop_nulls().unique().to_list())
+    compras_efd = itens_contrib.filter(pl.col("ind_oper") == "0")
     est = _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms, chaves_efd,
                       {r["p"] for r in contrib_arqs}, dentro, avisos)
     if est["itens"] is not None:
@@ -677,6 +804,7 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                 lim[(per, trib)] = max(pago - usado[(per, trib)], ZERO)
         _aplicar_limites(estimados, lim, selic, hoje, [])
     resumo_est = None
+    alta_ids = {id(c) for c in estimados if c.confianca == "ALTA"}
     if estimados:
         copia = [replace(c) for c in estimados if c.confianca == "ALTA"]
         resumo_est = apurar_liquido(copia, lim, selic, hoje, base)  # noqa: E501
@@ -690,9 +818,35 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             c.observacao = (c.observacao + " ESTIMATIVA: " + ("venda fora da EFD-Contribuições, calculada pela NFC-e/NF-e"
                             if c.chave in est["chaves"] else "crédito da compra lido do SPED Fiscal (C170)")
                             + "; para pedir, retificar a EFD-Contribuições do mês.").strip()
+    # meses sem as vendas na EFD e com a ECD: a apuração é refeita do jeito certo e comparada com o que foi pago
+    recompor_meses = sorted(p for p in est["meses"] if p not in meses_venda_efd and dentro(p)
+                            and ((p, "PIS") in ecd or (p, "COFINS") in ecd))
+    recomposicao = None
+    if recompor_meses:
+        recomposicao = _recompor(base, empresa, recompor_meses, est["itens"], compras_efd, ecd, darfs, selic, hoje,
+                                 _vendas_ecf({p: sped_icms.get(p) for p in recompor_meses}))
+        for l in recomposicao["linhas"]:  # conferência: a receita da contabilidade x as vendas usadas no cálculo
+            l["receita_ecd"] = receita_ecd.get(l["periodo"])
+            l["vendas_usadas"] = l["vendas_brutas"]
+        avisos.append("APURAÇÃO RECOMPOSTA em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in recompor_meses) + ": a EFD-"
+                      "Contribuições não traz as vendas; o PIS/COFINS devido foi refeito pelas NFC-e/NF-e (vendas) e "
+                      "pelo SPED Fiscal (compras), com as regras de cada data, e comparado com o DARF pago e com a ECD "
+                      "(contabilidade). Para pedir na Receita, a EFD e a DCTF do mês precisam ser retificadas.")
+        if resumo_est:  # esses meses saem da estimativa simples: valem os números da recomposição
+            copia = [replace(c) for c in estimados if id(c) in alta_ids and c.periodo not in recompor_meses]
+            meses_est = [p for p in resumo_est["meses"] if p not in recompor_meses]
+            fontes, darf_est = resumo_est["fontes"], resumo_est["darf"]
+            for c in copia:
+                c.confianca = "ALTA"
+            resumo_est = apurar_liquido(copia, lim, selic, hoje, base) if meses_est else None
+            if resumo_est:
+                resumo_est.update(meses=meses_est, fontes={p: f for p, f in fontes.items() if p in meses_est},
+                                  darf={p: v for p, v in darf_est.items() if p in meses_est},
+                                  sem_darf=[p for p in meses_est if p not in darf_est])
     resumo = _resumo(creditos, base)
     resumo["liquido"] = apurar_liquido(creditos, apuracoes, selic, hoje, base)
     resumo["estimativa"] = resumo_est
+    resumo["recomposicao"] = recomposicao
     resumo["operacoes"] = _por_operacao(creditos, itens_contrib, base, sem_itens_faltando, entradas_icms)
     resumo["conferencia"] = conferencia
     periodos = list(periodo) if periodo else sorted({c.periodo for c in creditos if c.periodo})

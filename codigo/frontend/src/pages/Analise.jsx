@@ -363,6 +363,55 @@ function Liquido({ l, verItens }) {
   )
 }
 
+// Meses com a EFD-Contribuições vazia e com a ECD: apuração refeita do jeito certo x o que foi pago
+function Recomposicao({ r }) {
+  const meses = {}
+  for (const l of r.linhas) {
+    const m = (meses[l.periodo] ||= { periodo: l.periodo, receita: l.receita_ecd, usadas: l.vendas_usadas, ecf: l.vendas_ecf, ecd_deb: 0, ecd_cred: 0, deb: 0, cred: 0, pago: 0, devido: 0, rec: 0, pagar: 0, fonte: l.fonte_compras })
+    m.ecd_deb += l.ecd_debito || 0; m.ecd_cred += l.ecd_credito || 0; m.deb += l.debito_correto; m.cred += l.credito_correto
+    m.pago += l.pago; m.devido += l.devido; m.rec += l.recuperar; m.pagar += l.a_pagar
+  }
+  const linhas = Object.values(meses).sort((a, b) => a.periodo.localeCompare(b.periodo))
+  const bate = (m) => m.receita ? Math.abs(m.usadas - m.receita) / m.receita : null
+  return (
+    <div className="card mb-6 border-sky-300 p-5">
+      <div className="mb-1 font-semibold text-sky-800">↻ Apuração recomposta dos meses com a EFD-Contribuições vazia</div>
+      <div className="mb-3 text-xs text-muted">O PIS/COFINS de cada mês foi refeito do jeito certo: vendas das NFC-e/NF-e e dos cupons (ECF) sem monofásico, alíquota zero e ICMS na base; crédito das compras de revenda do SPED Fiscal sem esses produtos e sem o ICMS. Comparado com o DARF pago e com a ECD (contabilidade), que prova o que foi apurado. Fica fora do total comprovado acima até a EFD e a DCTF do mês serem retificadas.</div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-navy-50"><tr>
+            <th className="th">Mês</th><th className="th">Receita ECD x vendas usadas</th>
+            <th className="th text-right">Débito ECD → certo</th><th className="th text-right">Crédito ECD → certo</th>
+            <th className="th text-right">Pago (DARF)</th><th className="th text-right">Devido certo</th><th className="th text-right">A recuperar</th>
+          </tr></thead>
+          <tbody>
+            {linhas.map((m) => {
+              const d = bate(m)
+              return (
+                <tr key={m.periodo}>
+                  <td className="td num font-semibold">{competencia(m.periodo)}</td>
+                  <td className="td text-xs">{m.receita != null ? <>{brl(m.receita)} x {brl(m.usadas)} <span className={d < 0.01 ? 'font-semibold text-ok' : 'font-semibold text-warn'}>{d < 0.01 ? '✓ bate' : `${(d * 100).toFixed(1)}% de diferença`}</span></> : '—'}{m.ecf > 0 && <div className="text-muted">inclui {brl(m.ecf)} de cupom ECF</div>}</td>
+                  <td className="td num text-right text-xs">{brl(m.ecd_deb)} → <b>{brl(m.deb)}</b></td>
+                  <td className="td num text-right text-xs">{brl(m.ecd_cred)} → <b>{brl(m.cred)}</b></td>
+                  <td className="td num text-right">{brl(m.pago)}</td>
+                  <td className="td num text-right">{brl(m.devido)}</td>
+                  <td className={`td num text-right font-semibold ${m.pagar > 0 ? 'text-bad' : 'text-navy'}`}>{m.pagar > 0 ? `a pagar ${brl(m.pagar)}` : brl(m.rec)}</td>
+                </tr>
+              )
+            })}
+            <tr className="border-t-2 border-line font-bold">
+              <td className="td" colSpan={6}>Total a recuperar (sem Selic: {brl(r.recuperar)})</td>
+              <td className="td num text-right text-navy">{brl(r.corrigido)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {r.a_pagar > 0 && <div className="mt-2 text-xs text-bad">Em algum mês o devido passa do pago: {brl(r.a_pagar)} a pagar (sem multa).</div>}
+      <div className="mt-2 text-xs text-muted">Para pedir: retificar a EFD-Contribuições do mês com esses valores (ou entregar, se faltar) e a DCTF/DCTFWeb; guardar a ECD e esta memória como prova.</div>
+    </div>
+  )
+}
+
 // Meses com a EFD-Contribuições sem as vendas: valor estimado pelas NFC-e/NF-e e pelo SPED Fiscal, fora dos totais
 function Estimativa({ e }) {
   const meses = {}
@@ -475,6 +524,7 @@ export default function Analise({ id, ir }) {
       {r.liquido
         ? <Liquido l={r.liquido} verItens={verItens} />
         : <div className="mb-6"><Aviso>Esta análise foi feita numa versão anterior, sem o desconto do crédito tomado errado nas compras. <b>Não passe este total ao cliente:</b> clique em "Analisar de novo".</Aviso></div>}
+      {r.recomposicao && <Recomposicao r={r.recomposicao} />}
       {r.estimativa && <Estimativa e={r.estimativa} />}
 
       <div className="mb-6 grid gap-4 lg:grid-cols-3">

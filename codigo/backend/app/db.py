@@ -25,7 +25,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return con
 
 
-MIGRACOES = {"itens_nota": [("cst_ibscbs", "TEXT"), ("cclasstrib", "TEXT"), ("vl_frete", "REAL"), ("vl_seg", "REAL"),
+MIGRACOES = {"ecd_pis_cofins": [("receita", "REAL")], "itens_nota": [("cst_ibscbs", "TEXT"), ("cclasstrib", "TEXT"), ("vl_frete", "REAL"), ("vl_seg", "REAL"),
                             ("vl_outro", "REAL"), ("vl_cred_sn", "REAL"), ("aliq_icms_st", "REAL"), ("gtin", "TEXT"), ("gtin_trib", "TEXT"), ("cest", "TEXT")],
              "arquivos_sped": [("regime", "TEXT"), ("assinado", "INTEGER"), ("le_ajustes", "INTEGER"), ("cnpj", "TEXT")], "notas_fiscais": [("crt_emit", "TEXT"), ("fin_nfe", "TEXT"), ("chave_ref", "TEXT"),
                                ("vl_cred_sn", "REAL"), ("resumo_pis", "TEXT"),
