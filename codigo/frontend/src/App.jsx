@@ -13,6 +13,7 @@ import ConsultaNcm from './pages/ConsultaNcm'
 import Precificacao from './pages/Precificacao'
 import Login from './pages/Login'
 import { TrocarSenha } from './pages/Acesso'
+import Manual from './pages/Manual.jsx'
 import Configuracoes from './pages/Configuracoes'
 
 function lerRota() {
@@ -150,6 +151,7 @@ function Principal({ sessao }) {
     ['preco', 'Precificação', 'preco'],
     ['base', 'Base legal e atualizações', 'lei'],
     ['config', 'Configurações', 'config'],
+    ['manual', 'Manual de uso', 'arquivo'],
   ]
   const ativo = ['empresa', 'analise', 'cruzamento'].includes(rota.view) ? 'painel' : rota.view
 
@@ -167,6 +169,7 @@ function Principal({ sessao }) {
   else if (rota.view === 'cruzamento') pagina = <Cruzamento id={rota.id} ir={ir} />
   else if (rota.view === 'analise') pagina = <Analise id={rota.id} ir={ir} status={status} />
   else if (rota.view === 'base') pagina = <BaseLegal status={status} onAtualizar={atualizar} atualizando={atualizando} recarregar={carregarStatus} />
+  else if (rota.view === 'manual') pagina = <Manual />
   else if (rota.view === 'config') pagina = <Configuracoes status={status} sessao={sessao} admin={admin} versao={versao} />
   else pagina = <Painel ir={ir} status={status} />
 

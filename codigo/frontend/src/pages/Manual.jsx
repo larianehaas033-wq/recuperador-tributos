@@ -1,0 +1,215 @@
+import { useMemo, useState } from 'react'
+
+// Manual de uso do Fiscal - TekHaas. Texto simples, por objetivo ("o que eu quero fazer") e por tela.
+// Ao mudar uma tela do programa, atualizar o trecho dela aqui.
+
+const OBJETIVOS = [
+  {
+    id: 'pis-cofins',
+    titulo: 'Recuperar PIS e COFINS pagos a mais',
+    quando: 'Cliente que pagou PIS/COFINS sobre produto monofásico, de alíquota zero ou com a redução da LC 224 aplicada errado. Vale para os últimos 5 anos.',
+    passos: [
+      'Em "Importar arquivos", arraste a EFD-Contribuições TRANSMITIDA de cada mês (a que tem a assinatura no fim do arquivo; sem ela, baixe pelo ReceitaNet BX) e os XMLs de compra e venda. Sem XML, use as planilhas de ITENS de NF-e e de NFC-e do SAT (a planilha "só de notas" não serve).',
+      'Pode mandar tudo junto, até 60 meses: o programa separa por empresa (CNPJ), por tipo e por mês.',
+      'No Painel, abra a empresa. Confira a "Cobertura dos últimos 60 meses": mês sem arquivo não entra na conta.',
+      'Clique em "Analisar agora". O resultado mostra o "A recuperar comprovado", item por item, corrigido pela Selic, separado por tese e por mês.',
+      'Em "Downloads", baixe o Excel e o PDF para o cliente. Só entra no total o que a lei E o documento confirmam; o resto aparece como "Não comprovado", para conferir.',
+    ],
+    cuidado: 'Nas vendas por NFC-e a EFD-Contribuições só traz o resumo (C175). Sem XML ou planilha de itens das NFC-e, o programa avisa e não calcula as vendas.',
+  },
+  {
+    id: 'sped-icms',
+    titulo: 'Corrigir o SPED ICMS do cliente antes de transmitir',
+    quando: 'Todo mês, antes de importar no Domínio e transmitir a EFD ICMS/IPI.',
+    passos: [
+      'Importe as planilhas de itens das NF-e e NFC-e do SAT (ou os XMLs) do mês. Com a captura ligada, elas já chegam sozinhas.',
+      'Abra "Validar SPED" e escolha o arquivo do cliente. O programa confere pelas regras do Guia Prático (as mesmas do PVA) e corrige sozinho o que tem correção certa pela lei ou pelas notas.',
+      'Leia a tela de cima para baixo: "Apuração do ICMS e guias" (arquivo recebido x corrigido), "Ajustar pela tela" (o que precisa da sua escolha), "Por que o programa não corrigiu" e "Crédito do Simples para a DCIP".',
+      'Se algo ficou errado, use "Desfazer" no item, ou escolha outra correção e clique em "Aplicar e validar de novo".',
+      'Baixe o arquivo corrigido e o Excel. Passe o arquivo corrigido no PVA, importe no Domínio e confira se a guia bate. Transmita o MESMO arquivo que passou no PVA.',
+    ],
+    cuidado: 'O ICMS destacado nas notas que o cliente emitiu não muda: o programa corrige CST e CFOP, e o erro vira orientação ao cliente (aba "Orientar o cliente"). Código, descrição e unidade dos produtos ficam como estão no cadastro do cliente.',
+  },
+  {
+    id: 'cruzamento',
+    titulo: 'Achar o que está diferente entre o SPED e as notas da SEFAZ',
+    quando: 'Para saber, nota por nota e produto por produto, o que o SPED do cliente tem de diferente das notas autorizadas (CFOP, CST, base, ICMS, ST, notas que faltam).',
+    passos: [
+      'Importe o SPED do mês e as planilhas ou XMLs da SEFAZ.',
+      'Na empresa, clique em "Cruzamento SPED x SEFAZ" e escolha o mês no alto da página.',
+      'Veja o "Resumo por tipo" e clique num tipo para filtrar. Cada linha diz o que está no SPED, o que a SEFAZ tem, como corrigir e o fundamento.',
+      'Para gerar o arquivo acertado, use "Corrigir SPED pelo SEFAZ (EFD ICMS/IPI)" e marque nas caixinhas o que aplicar.',
+    ],
+    cuidado: 'Só entram notas da SEFAZ emitidas no mês e do mesmo CNPJ do SPED. A SEFAZ conta pela emissão e o SPED pela entrada da mercadoria: uma diferença pequena entre meses é normal.',
+  },
+  {
+    id: 'malha',
+    titulo: 'Ver o risco de malha fiscal',
+    quando: 'Ao importar EFD ICMS/IPI e EFD-Contribuições, o programa procura o que costuma levar o cliente para a malha: devoluções escrituradas errado, notas fora do SPED, crédito a mais, números faltando.',
+    passos: [
+      'Importe os SPEDs (e, se tiver, as notas da SEFAZ) e analise a empresa.',
+      'O quadro de malha mostra gravidade, mês, entrada ou saída, número da nota, o detalhe, como corrigir e o fundamento. Clique em "Ver todos".',
+      'A lista também sai na aba "Malha fiscal" do Excel completo.',
+    ],
+  },
+  {
+    id: 'credito-nao-usado',
+    titulo: 'Achar crédito de ICMS que o cliente não aproveitou',
+    quando: 'Compras com ICMS destacado pelo fornecedor que não viraram crédito na EFD.',
+    passos: [
+      'Importe a EFD ICMS/IPI transmitida e os XMLs ou planilhas de compra.',
+      'Analise a empresa. No resultado, o painel "Todos os produtos de compra: destacado pelo fornecedor x creditado na EFD" mostra item por item.',
+      'Em "Achados nas compras", confirme ou descarte cada um. O que for confirmado entra como "Crédito a aproveitar".',
+    ],
+  },
+  {
+    id: 'ncm',
+    titulo: 'Saber a tributação de um produto na reforma (IBS, CBS e Imposto Seletivo)',
+    quando: 'Para responder ao cliente ou revisar o cadastro de produtos para 2027.',
+    passos: [
+      'Abra "Consulta de NCM". Em "Um produto", digite o NCM ou a descrição e clique no NCM certo: aparecem CBS, IBS, Imposto Seletivo, cClassTrib, CST, o texto da lei e o ICMS de SC.',
+      'Em "Vários produtos", arraste a planilha de produtos do cliente ou os XMLs. O programa decide pela lei, anexo por anexo da LC 214/2025, e marca o que precisa conferir.',
+      'Se o NCM do cadastro estiver errado, use "Sugerir NCM" e escolha a sugestão (sempre confira antes de salvar).',
+      'Clique em "Gerar planilha para o cliente" para entregar o resultado.',
+    ],
+    cuidado: 'A tabela usada é a oficial da Calculadora de Tributos da Receita. Quando a lei depende do uso do produto, o programa não chuta: marca "conferir".',
+  },
+  {
+    id: 'preco',
+    titulo: 'Calcular o preço de venda com os impostos de 2027',
+    quando: 'Cliente que quer saber quanto cobrar a partir do custo, já com CBS e IBS.',
+    passos: [
+      'Abra "Precificação" e clique em "Novo cliente". Informe o CNPJ (liga às notas de entrada) e o regime.',
+      'Em "Margens por grupo de produto", informe a margem por começo de NCM (e o ICMS, se quiser).',
+      'Digite o preço de custo de um produto, ou envie as notas de entrada (XML ou SPED Fiscal): sai um preço por produto, pela última compra.',
+      'Confira a alíquota do DAS, as margens e os grupos na aba "Regime e margens" e clique em "Abrir planilha".',
+    ],
+    cuidado: 'Cesta Básica Nacional (LC 214/2025, Anexo I) sai com IBS e CBS zero; produtos de cesta de SC com ICMS de 7%. Combustíveis são monofásicos.',
+  },
+  {
+    id: 'captura',
+    titulo: 'Receber as NFC-e e NF-e dos clientes durante o mês',
+    quando: 'Para corrigir as notas no mesmo mês, sem esperar o cliente mandar os arquivos.',
+    passos: [
+      'No servidor, entre no Windows com o usuário que abre o programa e dê dois cliques no arquivo .pfx do e-CPF A1 do contador ("Usuário atual"). O programa não guarda arquivo nem senha.',
+      'Em "Configurações → Captura das NFC-e e NF-e (SEF/SC)", informe o CPF do contador, marque os clientes e clique em "Ligar a captura".',
+      'Todo dia, ao ligar o servidor, o programa baixa as NFC-e e as NF-e (emitidas e recebidas) e importa. A tabela mostra quantas vieram, a última consulta, a próxima e a resposta da SEF/SC.',
+    ],
+    cuidado: 'A nota chega com até 1 dia de atraso. Depois de baixar tudo, a SEF/SC só deixa consultar de novo em 12 horas. Ficam disponíveis o mês atual e os dois anteriores. O contador tem de estar vinculado ao cliente no SAT; se não estiver, a resposta diz "Requisitante não é Contabilista".',
+  },
+  {
+    id: 'comparar',
+    titulo: 'Comparar duas listas de notas',
+    quando: 'Por exemplo, a planilha da SEFAZ com a do sistema do cliente, ou com o SPED.',
+    passos: [
+      'Abra "Comparar notas" e coloque uma lista em A e a outra em B (o CNPJ é opcional).',
+      'O resultado separa "Só em A: faltam em B" e "Só em B: faltam em A", em saídas e entradas.',
+    ],
+  },
+]
+
+const TELAS = [
+  ['Painel', 'Todas as empresas, com o último resultado e o aviso quando a base legal está desatualizada. Clique na empresa para abrir.'],
+  ['Empresa', 'Cobertura dos 60 meses, regime (automático pelos arquivos ou escolhido), "Importar mais", "Cruzamento SPED x SEFAZ" e "Analisar agora".'],
+  ['Análise', 'Resultado por tese, tributo e mês: comprovado e não comprovado, compras auditadas, cadastro de produtos (CST de PIS/COFINS, ICMS, IBS/CBS) e downloads em Excel e PDF.'],
+  ['Importar arquivos', 'EFD-Contribuições, EFD ICMS/IPI, XMLs (soltos, em pasta ou em zip) e planilhas de itens do SAT. Arraste tudo junto.'],
+  ['Consulta de NCM', 'Tributação da reforma de um produto ou de uma lista, catálogo de produtos já consultados e planilha para o cliente.'],
+  ['Comparar notas', 'Duas listas de notas lado a lado.'],
+  ['Validar SPED', 'Validação e correção da EFD ICMS/IPI no padrão do PVA, com apuração e guias, ajustes pela tela, desfazer, crédito do Simples para a DCIP e orientação ao cliente.'],
+  ['Precificação', 'Preço de venda pelo custo, com os impostos de 2027 e o regime do cliente.'],
+  ['Base legal e atualizações', 'As regras usadas, as fontes oficiais acompanhadas e o histórico das atualizações.'],
+  ['Configurações', 'Atualização do programa, usuários e acesso pela rede, cópia automática dos arquivos, captura da SEF/SC e onde ficam os dados.'],
+]
+
+const REGRAS = [
+  'O programa segue a lei e a SEFAZ, com as exceções de Santa Catarina (RICMS/SC, Anexos 1, 2 e 3).',
+  'Ele corrige sozinho o que a regra manda, sempre com "Desfazer". Você só mexe se ele errar.',
+  'O ICMS destacado nas notas que o cliente emitiu não muda; vira orientação ao cliente.',
+  'O produto do cliente (código, descrição, unidade) fica como está no cadastro dele.',
+  'Ele também aponta crédito a que o cliente tem direito e não usou.',
+  'Nada vai para o total só com um indício: precisa da lei e do documento concordando.',
+  'Use sempre o SPED transmitido (com a assinatura no fim). O arquivo do sistema do cliente, sem assinatura, não é o que o fisco cruza.',
+]
+
+const DUVIDAS = [
+  ['O programa transmite o SPED?', 'Não. Ele entrega o arquivo corrigido; você passa no PVA, assina e transmite.'],
+  ['A guia no Domínio não bateu com o programa.', 'Confira as notas que o Domínio não importa (por exemplo, saída emitida por terceiro, como retorno de troca). Lance à mão ou faça o ajuste no Domínio, sem mexer no arquivo que vai ser transmitido.'],
+  ['Como atualizo o programa?', 'No servidor: Configurações → "Procurar atualização do programa". Ele também atualiza sozinho de segunda a sexta, entre 8h e 9h. Nos outros computadores, aperte Ctrl + F5.'],
+  ['Onde ficam os dados?', 'No servidor, em %LOCALAPPDATA%\\RecuperadorTributos. Antes de uma atualização grande, copie essa pasta com o programa fechado.'],
+  ['Esqueci a senha do administrador.', 'Use o recuperador de senha do pacote de continuidade, no próprio servidor.'],
+]
+
+function Bloco({ o, aberto, alternar }) {
+  return (
+    <div className="card p-0">
+      <button className="flex w-full items-center justify-between px-5 py-4 text-left" onClick={alternar}>
+        <span className="font-semibold text-navy">{o.titulo}</span>
+        <span className="text-muted">{aberto ? '−' : '+'}</span>
+      </button>
+      {aberto && (
+        <div className="border-t border-line px-5 pb-5 pt-3 text-sm">
+          {o.quando && <p className="text-muted">{o.quando}</p>}
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5">
+            {o.passos.map((p, i) => <li key={i}>{p}</li>)}
+          </ol>
+          {o.cuidado && <p className="mt-3 rounded-md bg-gold-100 px-3 py-2"><b>Atenção:</b> {o.cuidado}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function Manual() {
+  const [busca, setBusca] = useState('')
+  const [abertos, setAbertos] = useState({})
+  const b = busca.trim().toLowerCase()
+  const lista = useMemo(() => OBJETIVOS.filter((o) => !b || JSON.stringify(o).toLowerCase().includes(b)), [b])
+  const tudo = Object.keys(abertos).length === OBJETIVOS.length
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 manual">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-navy">Manual de uso</h1>
+          <p className="text-sm text-muted">O que o Fiscal - TekHaas faz e como chegar em cada resultado, passo a passo.</p>
+        </div>
+        <div className="flex gap-2 whitespace-nowrap print:hidden">
+          <input className="input w-56" placeholder="Procurar no manual" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <button className="btn-ghost" onClick={() => setAbertos(tudo ? {} : Object.fromEntries(OBJETIVOS.map((o) => [o.id, 1])))}>{tudo ? 'Fechar tudo' : 'Abrir tudo'}</button>
+          <button className="btn-ghost" onClick={() => { setAbertos(Object.fromEntries(OBJETIVOS.map((o) => [o.id, 1]))); setTimeout(() => window.print(), 100) }}>Imprimir ou salvar PDF</button>
+        </div>
+      </div>
+
+      <section>
+        <h2 className="mb-2 text-lg font-semibold text-navy">O que eu quero fazer</h2>
+        <div className="space-y-2">
+          {lista.map((o) => (
+            <Bloco key={o.id} o={o} aberto={!!abertos[o.id] || !!b}
+              alternar={() => setAbertos((a) => { const n = { ...a }; if (n[o.id]) delete n[o.id]; else n[o.id] = 1; return n })} />
+          ))}
+          {lista.length === 0 && <p className="text-sm text-muted">Nada encontrado para "{busca}".</p>}
+        </div>
+      </section>
+
+      {!b && (
+        <>
+          <section className="card p-5">
+            <h2 className="text-lg font-semibold text-navy">As regras que o programa segue</h2>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{REGRAS.map((r) => <li key={r}>{r}</li>)}</ul>
+          </section>
+          <section className="card p-5">
+            <h2 className="text-lg font-semibold text-navy">Cada tela, em uma linha</h2>
+            <table className="mt-2 w-full text-sm"><tbody>
+              {TELAS.map(([t, d]) => <tr key={t}><td className="td w-48 font-medium">{t}</td><td className="td">{d}</td></tr>)}
+            </tbody></table>
+          </section>
+          <section className="card p-5">
+            <h2 className="text-lg font-semibold text-navy">Dúvidas comuns</h2>
+            <dl className="mt-2 space-y-3 text-sm">
+              {DUVIDAS.map(([p, r]) => <div key={p}><dt className="font-medium">{p}</dt><dd className="text-muted">{r}</dd></div>)}
+            </dl>
+          </section>
+        </>
+      )}
+    </div>
+  )
+}

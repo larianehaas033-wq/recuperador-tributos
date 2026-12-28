@@ -33,3 +33,8 @@ body { @apply text-ink antialiased; font-feature-settings: 'tnum' 1; }
 
 .sem-barra-x { scrollbar-width: none; }
 .sem-barra-x::-webkit-scrollbar { height: 0; }
+
+@media print {
+  aside, .print\:hidden { display: none !important; }
+  .manual .card { break-inside: avoid; }
+}
