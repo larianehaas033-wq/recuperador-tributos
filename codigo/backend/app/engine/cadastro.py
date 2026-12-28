@@ -15,6 +15,7 @@ from .coerencia import conferir
 from .comum import contem, norm
 from .icms import _eh_st
 from .pis_cofins import MotorPisCofins
+from .sugestao_icms import FUND_MONO_SC, icms_monofasico
 
 TIPO_DESC = {"00": "Revenda", "01": "Matéria-prima", "02": "Embalagem", "03": "Em processo", "04": "Produto acabado",
              "05": "Subproduto", "06": "Intermediário", "07": "Uso e consumo", "08": "Ativo imobilizado",
@@ -150,15 +151,20 @@ def gerar(base: BaseRegras, empresa: dict, produtos: dict, itens_contrib: pl.Dat
         item_st = base.na_st(uf, ncm, dia, desc) if lei_st else None
         if servico:
             cst_icms, csosn = "—", "—"
+        elif uf == "SC" and icms_monofasico(ncm):
+            # gasolina, diesel, biodiesel e GLP: ICMS cobrado uma vez só, no produtor (não é ST nem venda tributada)
+            cst_icms, csosn = f"{orig}61", "61"
+            obs.append(f"ICMS: combustível monofásico, já cobrado no produtor ou importador ({FUND_MONO_SC}). "
+                       "No Simples a nota também aceita o CST 61, no lugar do CSOSN.")
         elif lei_st and item_st:
             # a lei põe o produto na ST da UF (lista oficial): CST 60 na revenda, com ou sem compra com ST no período
             cst_icms, csosn = f"{orig}60", "500"
             obs.append(f"ICMS: na ST de {uf} (Anexo 1-A, CEST {item_st.get('cest', '')}).")
-        elif lei_st and base._candidatos_st(uf, ncm, dia) and (_moda(u["cst_icms"]) or "")[-2:] == "60":
+        elif lei_st and base._candidatos_st(uf, ncm, dia, desc) and (_moda(u["cst_icms"]) or "")[-2:] == "60":
             # o NCM tem item na lista de ST, a descrição não confirmou qual, e o cliente usa ST: não conclui
             cst_icms, csosn = f"{orig}60", "500"
             conf = "BAIXA"
-            itens = "; ".join(f"CEST {c['cest']} {c['descricao'][:30]}" for c in base._candidatos_st(uf, ncm, dia)[:2])
+            itens = "; ".join(f"CEST {c['cest']} {c['descricao'][:30]}" for c in base._candidatos_st(uf, ncm, dia, desc)[:2])
             obs.append(f"ICMS: o NCM {ncm} tem produtos na ST de {uf} ({itens}), mas a descrição não permitiu "
                        "confirmar que é um deles. Mantido CST 60 para conferir.")
         elif lei_st and (cod in st_cod or ncm in st_ncm):

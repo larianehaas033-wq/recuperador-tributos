@@ -74,7 +74,7 @@ class BaseRegras:
                     and any(ncm.startswith(x) for x in r["ncm_prefixos"]):
                 return r
         if ncm and self._tem_lista_st(uf, data):
-            if not self._candidatos_st(uf, ncm, data):
+            if not self._candidatos_st(uf, ncm, data, descricao):
                 return {"segmento": "Produto fora da lista de ST da UF na data",
                         "fundamento": "RICMS/SC-01, Anexo 1-A (bens e mercadorias sujeitos à ST): o NCM não consta da "
                                       "lista vigente na data da operação"}
@@ -89,12 +89,22 @@ class BaseRegras:
         ini = self.icms_st_cobertura.get((uf or "").upper())
         return bool(ini) and (data is None or (data or "") >= ini)
 
-    def _candidatos_st(self, uf, ncm, data):
+    def _candidatos_st(self, uf, ncm, data, descricao=None):
+        """Itens da lista de ST que podem ser o produto. Com a descrição, sai o item marcado 'so_com_palavra' que ela não
+        confirma: no NCM 2207.10.90 a ST é só do etanol combustível, e o álcool de limpeza (líquido ou gel) não tem ST."""
+        from ..engine.comum import contem, norm, termo  # noqa: PLC0415
+        desc = norm(descricao)
+
+        def confirma(r):
+            return (contem(desc, tuple(termo(x) for x in r["palavras"]))
+                    and not contem(desc, tuple(termo(x) for x in r.get("palavras_excluir", []))))
+
         data = data or ""
         return [r for r in self.icms_st_dentro
                 if r.get("uf") == (uf or "").upper() and not r.get("somente_porta_a_porta")
                 and r.get("inicio", "") <= data <= r.get("fim", "9999")
-                and any(ncm.startswith(x) for x in r["ncm_prefixos"])]
+                and any(ncm.startswith(x) for x in r["ncm_prefixos"])
+                and (not desc or not r.get("so_com_palavra") or confirma(r))]
 
     def na_st(self, uf: str | None, ncm: str | None, data: str | None, descricao: str | None = None):
         """Item da lista de ST da UF vigente na data. Item com 'palavras' (NCM que também tem produto sem ST, ex.:
