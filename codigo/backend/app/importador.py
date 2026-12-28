@@ -463,8 +463,11 @@ def importar(paths: list[Path], progress: Progress | None = None) -> list[dict]:
                                "motivo": "Esta é a planilha só de notas. Use a planilha de ITENS das notas do DF-e "
                                          "(o crédito de ICMS depende do CST de cada produto)."})
         else:
+            from .parsers.dfe_excel import motivo_nao_reconhecida
+            por_que = motivo_nao_reconhecida(p)
             resultados.append({"arquivo": p.name, "status": "IGNORADO",
-                               "motivo": "Planilha não reconhecida (aceita a planilha de itens das NF-e do DF-e/SAT)."})
+                               "motivo": "Planilha não reconhecida (aceita a planilha de itens das NF-e e NFC-e do "
+                                         "DF-e/SAT)" + (f": {por_que}." if por_que else ".")})
     if xml:
         if progress:
             progress("Importando XMLs", len(sped) / max(total, 1))

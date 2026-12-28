@@ -62,14 +62,49 @@ def _cabecalho(cab: list) -> list[str]:
     return nomes
 
 
+def motivo_nao_reconhecida(path: Path) -> str:
+    """Por que a planilha não foi aceita: colunas que faltam no cabeçalho ou o erro ao abrir o arquivo."""
+    try:
+        wb = _abrir(path)
+        try:
+            for ws in wb.worksheets:
+                for i, linha in enumerate(ws.iter_rows(values_only=True, max_row=5)):
+                    if COLUNAS_MINIMAS <= set(_cabecalho(list(linha))):
+                        return "" if (ws is wb.worksheets[0] and i == 0) else f"cabeçalho na aba {ws.title}, linha {i + 1}"
+            cab = next(wb.worksheets[0].iter_rows(values_only=True), ())
+            falta = sorted(COLUNAS_MINIMAS - set(_cabecalho(list(cab))))
+            return "faltam as colunas " + ", ".join(falta)
+        finally:
+            wb.close()
+    except Exception as e:  # noqa: BLE001
+        return f"não foi possível abrir o arquivo ({type(e).__name__}: {e})"
+
+
+def _abrir(path: Path):
+    """Abre o livro só para leitura. No Windows o antivírus pode prender por instantes o arquivo recém-enviado:
+    tenta de novo antes de desistir."""
+    import time
+
+    import openpyxl
+    for tentativa in range(5):
+        try:
+            return openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except PermissionError:
+            if tentativa == 4:
+                raise
+            time.sleep(1 + tentativa)
+
+
 def eh_planilha_dfe(path: Path) -> bool:
     if path.suffix.lower() not in (".xlsx", ".xlsm"):
         return False
     try:
-        import openpyxl
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-        cab = next(wb.worksheets[0].iter_rows(values_only=True), ())
-        return COLUNAS_MINIMAS <= set(_cabecalho(list(cab)))
+        wb = _abrir(path)
+        try:
+            cab = next(wb.worksheets[0].iter_rows(values_only=True), ())
+            return COLUNAS_MINIMAS <= set(_cabecalho(list(cab)))
+        finally:
+            wb.close()                      # no Windows, o arquivo fica preso enquanto o livro estiver aberto
     except Exception:  # noqa: BLE001
         return False
 
