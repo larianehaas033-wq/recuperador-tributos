@@ -2,9 +2,19 @@ import React, { useEffect, useState } from 'react'
 import { api, brl, cnpj, competencia, REGIME } from '../api'
 import { Aviso, Icon, Kpi, Titulo, Vazio } from '../ui'
 
-export default function Painel({ ir, status }) {
+export default function Painel({ ir, status, admin }) {
   const [empresas, setEmpresas] = useState(null)
   const [resumos, setResumos] = useState({})
+
+  const [excluindo, setExcluindo] = useState(null)
+  const [recarga, setRecarga] = useState(0)
+
+  const excluir = async (ev, e) => {
+    ev.stopPropagation()
+    if (!confirm(`Excluir ${e.nome} e todos os arquivos e análises dela? Não tem como desfazer.`)) return
+    setExcluindo(e.id)
+    try { await api.del(`/api/empresas/${e.id}`); setRecarga((n) => n + 1) } catch (err) { alert(err.message) } finally { setExcluindo(null) }
+  }
 
   useEffect(() => {
     api.get('/api/empresas').then(async (es) => {
@@ -16,7 +26,7 @@ export default function Painel({ ir, status }) {
       }))
       setResumos(r)
     })
-  }, [])
+  }, [recarga])
 
   const tot = Object.values(resumos).reduce(
     (acc, r) => ({
@@ -73,7 +83,10 @@ export default function Painel({ ir, status }) {
                     <td className="td num text-muted">{e.ini ? `${competencia(e.ini.slice(0, 7))} a ${competencia(e.fim.slice(0, 7))}` : '—'}</td>
                     <td className="td num text-right font-semibold">{r ? brl((r.total_corrigido || 0) + (r.total_saldo_credor || 0)) : <span className="text-muted">sem análise</span>}{r && e.analise_desatualizada ? <div className="text-[10px] font-semibold text-amber-700">arquivos mudaram: analise de novo</div> : ''}</td>
                     <td className="td num text-right text-bad">{r ? brl(r.riscos) : ''}</td>
-                    <td className="td text-right text-muted">›</td>
+                    <td className="td whitespace-nowrap text-right text-muted">
+                      {admin && <button className="mr-3 hover:text-bad" title="Excluir empresa" aria-label={`Excluir ${e.nome}`} disabled={excluindo === e.id} onClick={(ev) => excluir(ev, e)}><Icon name="lixo" /></button>}
+                      ›
+                    </td>
                   </tr>
                 )
               })}

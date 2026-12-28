@@ -109,7 +109,7 @@ const OBJETIVOS = [
 ]
 
 const TELAS = [
-  ['Painel', 'Todas as empresas, com o último resultado e o aviso quando a base legal está desatualizada. Clique na empresa para abrir.'],
+  ['Painel', 'Todas as empresas, com o último resultado e o aviso quando a base legal está desatualizada. Clique na empresa para abrir; a lixeira na linha (só o administrador) exclui a empresa com todos os arquivos e análises.'],
   ['Empresa', 'Cobertura dos 60 meses, regime (automático pelos arquivos ou escolhido), "Importar mais", "Cruzamento SPED x SEFAZ" e "Analisar agora".'],
   ['Análise', 'Resultado por tese, tributo e mês: comprovado e não comprovado, compras auditadas, cadastro de produtos (CST de PIS/COFINS, ICMS, IBS/CBS) e downloads em Excel e PDF.'],
   ['Importar arquivos', 'EFD-Contribuições, EFD ICMS/IPI, XMLs (soltos, em pasta ou em zip) e planilhas de itens do SAT. Arraste tudo junto.'],

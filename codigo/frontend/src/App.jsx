@@ -171,7 +171,7 @@ function Principal({ sessao }) {
   else if (rota.view === 'base') pagina = <BaseLegal status={status} onAtualizar={atualizar} atualizando={atualizando} recarregar={carregarStatus} />
   else if (rota.view === 'manual') pagina = <Manual />
   else if (rota.view === 'config') pagina = <Configuracoes status={status} sessao={sessao} admin={admin} versao={versao} />
-  else pagina = <Painel ir={ir} status={status} />
+  else pagina = <Painel ir={ir} status={status} admin={admin} />
 
   return (
     <div className="flex h-full">
