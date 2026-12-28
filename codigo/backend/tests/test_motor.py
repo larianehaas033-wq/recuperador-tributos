@@ -82,7 +82,7 @@ def test_risco_credito_monofasico(analise):
 def test_limite_valor_recolhido_pis(analise):
     # PIS recolhido no mês: 2,00. Débitos indevidos (1,65 + 0,83 + 0,56) e crédito (13,70) só viram
     # restituição até 2,00; o resto vira saldo credor.
-    pis = [r for r in analise if r["tributo"] == "PIS" and r["natureza"] != "RISCO"]
+    pis = [r for r in analise if r["tributo"] == "PIS" and r["natureza"] != "RISCO" and "ESTIMATIVA" not in (r["observacao"] or "")]
     assert round(sum(r["valor_restituivel"] for r in pis), 2) == 2.00
     assert round(sum(r["valor_saldo_credor"] for r in pis), 2) == round(1.65 + 0.83 + 0.56 + 13.70 - 2.00, 2)
     # débito indevido é usado antes do crédito extemporâneo
@@ -153,3 +153,9 @@ def test_relatorios_com_caracteres_invalidos(analise):
         aid = con.execute("SELECT max(id) FROM analises").fetchone()[0]
         emp = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()[0]
     assert gerar_excel(aid).exists() and gerar_pdf(aid).exists() and gerar_excel_cadastro(emp).exists()
+
+
+def test_venda_fora_da_efd_entra_como_estimativa_separada(analise):
+    # nota de venda que está no XML e não está na EFD-Contribuições: calculada pela nota, marcada e fora dos totais
+    est = [r for r in analise if "ESTIMATIVA" in (r["observacao"] or "")]
+    assert est and all(r["confianca"] != "ALTA" for r in est)

@@ -20,7 +20,7 @@ function Calculo({ m }) {
   const r = {
     SEM_DADOS: m.simples
       ? [`faltam as notas de venda de ${mm}`, `Baixe a planilha de itens das NF-e/NFC-e de ${mm} no SAT (DF-e) e importe.`]
-      : [`falta a EFD-Contribuições de ${mm}`, `Baixe no ReceitanetBX (SPED Contribuições, período ${mm}). Se não aparecer, ela não foi entregue: precisa ser transmitida.`],
+      : [`falta a EFD-Contribuições de ${mm}`, `Baixe no ReceitanetBX (SPED Contribuições, período ${mm}). Se não aparecer, ela não foi entregue: precisa ser transmitida. Se há NFC-e do mês, a análise estima o valor por elas.`],
     INCOMPLETO: [`faltam os produtos de ${n(m.vendas - m.vendas_com_itens)} nota(s)`, `Baixe a planilha de itens das NFC-e/NF-e de ${mm} no SAT (DF-e) e importe. Se já importou, são notas canceladas ou de outro mês: veja a malha.`],
     FORA_EFD: semVendas
       ? [`EFD de ${mm} entregue sem as vendas`, `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, não há arquivo a buscar: a EFD precisa ser retificada com as vendas (confira o imposto na DCTF/DCTFWeb).`]
@@ -29,6 +29,15 @@ function Calculo({ m }) {
         : `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, a EFD precisa ser retificada com essas vendas.`],
     CONFERIDO: [`conferido; ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`, `Só entram depois que a EFD de ${mm} for retificada e importada.`],
   }[m.situacao]
+  if (m.fora_efd > 0 && (m.situacao === 'FORA_EFD' || m.situacao === 'CONFERIDO')) {
+    const t = `Calculado por estimativa: as ${n(m.fora_efd)} venda(s) fora da EFD entram pela NFC-e/NF-e${semVendas ? ' e o crédito das compras pelo SPED Fiscal' : ''}. Sai separado, fora dos totais. ${r[1]}`
+    return (
+      <span className="inline-flex items-start gap-2" title={t}>
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-base font-bold text-amber-700">!</span>
+        <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-amber-800">estimado pela NFC-e{semVendas ? ' e SPED Fiscal' : ''}</span><br /><span className="text-muted">{r[1]}</span></span>
+      </span>
+    )
+  }
   if (!r) return <span title="O mês entra inteiro no cálculo" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
   return (
     <span className="inline-flex items-start gap-2" title={r[1]}>
@@ -141,7 +150,7 @@ export function Conferencia({ c, aberto = false, onConferir }) {
               <th className="th">Mês</th><th className="th">PIS/COFINS</th><th className="th">EFD-Contribuições</th>
               <th className="th">Vendas com produtos</th><th className="th">EFD ICMS/IPI</th><th className="th">Notas de compra</th>
               {onConferir && <th className="th" />}
-              <th className="th" title="✓ o mês entra inteiro no cálculo · ✗ falta algo">Cálculo</th>
+              <th className="th" title="✓ o mês entra inteiro no cálculo · ! estimado · ✗ falta algo">Cálculo</th>
             </tr></thead>
             <tbody>
               {c.meses.map((m) => (

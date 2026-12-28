@@ -64,6 +64,10 @@ def importar(con, empresa_id: int, arquivos: list[tuple[str, bytes]]) -> dict:
                 unicos[(p["codigo"], p["num_darf"], p["periodo"])] = p     # o mesmo DARF em duas listas conta uma vez
     meses = {(r["periodo_ini"] or "")[:7] for r in db.rows(
         con, "SELECT periodo_ini FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (empresa_id,))}
+    # mês sem EFD-Contribuições mas com vendas da SEFAZ: o DARF serve de limite para a estimativa da análise
+    meses |= {r["periodo"] for r in db.rows(
+        con, "SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='1' "
+             "AND ind_emit='0' AND periodo IS NOT NULL", (empresa_id,))}
     efd = {(r["periodo"], r["tributo"]): D(r["valor_recolher"] or 0) for r in db.rows(
         con, "SELECT periodo, tributo, valor_recolher FROM apuracoes WHERE empresa_id=? AND tributo IN ('PIS','COFINS')",
         (empresa_id,))}

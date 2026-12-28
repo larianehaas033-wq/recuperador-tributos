@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -432,6 +433,57 @@ def _resumo(creditos: list[Credito], base) -> dict:
     }
 
 
+def _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms, chaves_efd, meses_efd, dentro,
+                avisos) -> dict:
+    """Meses em que a EFD-Contribuições não traz as vendas (entregue sem movimento, sem as NFC-e ou não entregue):
+    as vendas vêm das NFC-e/NF-e importadas da SEFAZ (com o CST e o PIS/COFINS de cada item) e, se a EFD também não
+    traz as compras, o crédito vem do SPED Fiscal (C170). É estimativa: o débito apurado de verdade está no sistema de
+    quem fez a apuração, e para pedir na Receita a EFD do mês precisa ser retificada."""
+    vazio = {"itens": None, "meses": set(), "meses_compras": set(), "chaves": set(), "chaves_compras": set(), "fontes": {}}
+    if not xml_saidas.height or not regimes:
+        return vazio
+    cfops = list((base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"})
+    raiz = (empresa.get("cnpj") or "")[:8]
+    fora = xml_saidas.filter(pl.col("chave").is_not_null() & ~pl.col("chave").is_in(list(chaves_efd))
+                             & pl.col("cfop").is_in(cfops) & (pl.col("chave").str.slice(6, 8) == raiz))
+    if not fora.height:
+        return vazio
+    # mês sem EFD-Contribuições: vale o regime dos dois meses vizinhos, se for o mesmo
+    sem_efd = sorted(set(fora["periodo"].drop_nulls().unique().to_list()) - set(meses_efd) - set(regimes))
+    presumidos = []
+    for m in sem_efd:
+        y, mm = int(m[:4]), int(m[5:])
+        ant = f"{y - (mm == 1)}-{12 if mm == 1 else mm - 1:02d}"
+        prox = f"{y + (mm == 12)}-{1 if mm == 12 else mm + 1:02d}"
+        if regimes.get(ant) and regimes.get(ant) == regimes.get(prox) and regimes[ant] != "SIMPLES_NACIONAL":
+            regimes[m] = regimes[ant]
+            presumidos.append(m)
+    fora = fora.filter(pl.col("periodo").is_in([p for p, r in regimes.items() if r != "SIMPLES_NACIONAL"]))
+    if not fora.height:
+        return vazio
+    meses = set(fora["periodo"].unique().to_list())
+    com_compras = set(itens_contrib.filter(pl.col("ind_oper") == "0")["periodo"].unique().to_list())
+    meses_compras = {p for p in meses if p not in com_compras}
+    compras = entradas_icms.filter(pl.col("periodo").is_in(list(meses_compras)) & pl.col("cst_pis").is_not_null())
+    meses_compras = set(compras["periodo"].unique().to_list())
+    partes = [fora.drop("rid")] + ([compras.drop("rid")] if compras.height else [])
+    fontes = {p: ("NFC-e/NF-e + SPED Fiscal" if p in meses_compras else "NFC-e/NF-e") for p in sorted(meses)}
+    vis = sorted(p for p in meses if dentro(p))
+    if vis:
+        avisos.append("ESTIMATIVA em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in vis) + ": a EFD-Contribuições não traz "
+                      "as vendas desses meses. O cálculo usou as NFC-e/NF-e importadas da SEFAZ"
+                      + (" e o crédito das compras do SPED Fiscal" if meses_compras & set(vis) else "")
+                      + ". O valor sai separado, fora dos totais comprovados. A fonte certa é o relatório da apuração "
+                        "de quem fez a escrita; para pedir na Receita, a EFD do mês precisa ser retificada.")
+    if [m for m in presumidos if dentro(m)]:
+        avisos.append("Mês sem EFD-Contribuições, com o regime dos meses vizinhos: "
+                      + ", ".join(f"{p[5:]}/{p[:4]}" for p in presumidos if dentro(p)) + ".")
+    return {"itens": pl.concat(partes, how="diagonal_relaxed"), "meses": meses, "meses_compras": meses_compras,
+            "chaves": set(fora["chave"].unique().to_list()),
+            "chaves_compras": set(compras["chave"].drop_nulls().unique().to_list()) if compras.height else set(),
+            "fontes": fontes}
+
+
 def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, analise_id: int | None = None,
                      periodo: tuple[str, str] | None = None) -> int:
     """periodo (AAAA-MM, AAAA-MM): só os valores desses meses entram no resultado. As regras rodam com tudo o que foi
@@ -474,6 +526,13 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         ajustes_contrib = db.rows(con, "SELECT * FROM ajustes_contrib WHERE empresa_id=?", (empresa_id,))
         contrib_arqs = db.rows(con, "SELECT substr(periodo_ini,1,7) p, le_ajustes, nome FROM arquivos_sped "
                                     "WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (empresa_id,))
+        chaves_efd = {r["chave"] for r in con.execute(
+            "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='SPED_CONTRIB' AND chave IS NOT NULL",
+            (empresa_id,))}
+        darfs: dict = defaultdict(lambda: ZERO)  # DARF pago (lista do e-CAC), limite nos meses de EFD vazia
+        for r in con.execute("SELECT periodo, tributo, principal FROM perdcomp_darf WHERE empresa_id=? AND principal>0",
+                             (empresa_id,)):
+            darfs[(r["periodo"], r["tributo"])] += D(r["principal"])
         regimes, avisos_regime = regimes_por_periodo(con, empresa_id, periodo)
         empresa["regimes"] = regimes
         faixa = periodo or periodo_importado(con, empresa_id)
@@ -540,6 +599,10 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                           "EFD-Contribuições, sem os produtos (NFC-e com registro C175). Sem os produtos, essas vendas "
                           "não entram nas teses de monofásico, alíquota zero e ICMS na base. Importe os XMLs das "
                           f"NFC-e{periodo_txt} e analise de novo.")
+    est = _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms, chaves_efd,
+                      {r["p"] for r in contrib_arqs}, dentro, avisos)
+    if est["itens"] is not None:
+        itens_contrib = pl.concat([itens_contrib.drop("rid"), est["itens"]], how="diagonal_relaxed").with_row_index("rid")
     xml_entradas = xml_itens.filter(pl.col("ind_oper") == "0")
     evidencias = {
         "MONOFASICO": set(xml_entradas.filter(pl.col("cst_pis").is_in(["02", "04"]))["ncm"].drop_nulls().to_list()),
@@ -595,9 +658,41 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             c.excluido = 1
             c.observacao += " PIS/COFINS extintos a partir de 01/03/2027 (LC 214/2025; acordo no STF, ADIs 8.053 e 8.071)."
 
-    _aplicar_limites(creditos, apuracoes, selic, hoje, avisos)
+    # estimativa: fica separada e não consome o limite do valor recolhido dos créditos comprovados pela EFD. Nos meses
+    # de EFD vazia, o limite dela é o DARF pago (lista do e-CAC) menos o que os comprovados já usaram
+    est_ids = {id(c) for c in creditos if c.tributo in ("PIS", "COFINS") and (c.chave in est["chaves"] or (
+        c.periodo in est["meses_compras"] and c.chave in est["chaves_compras"]))}
+    estimados = [c for c in creditos if id(c) in est_ids]
+    comprovados = [c for c in creditos if id(c) not in est_ids]
+    _aplicar_limites(comprovados, apuracoes, selic, hoje, avisos)
+    lim = {}
+    if estimados:
+        usado = defaultdict(lambda: ZERO)
+        for c in comprovados:
+            if c.tributo in ("PIS", "COFINS"):
+                usado[(c.periodo, c.tributo)] += c.valor_restituivel
+        for (per, trib) in {(c.periodo, c.tributo) for c in estimados}:
+            pago = max(D(apuracoes.get((per, trib)) or 0), darfs.get((per, trib), ZERO))
+            if (per, trib) in apuracoes or (per, trib) in darfs:
+                lim[(per, trib)] = max(pago - usado[(per, trib)], ZERO)
+        _aplicar_limites(estimados, lim, selic, hoje, [])
+    resumo_est = None
+    if estimados:
+        copia = [replace(c) for c in estimados if c.confianca == "ALTA"]
+        resumo_est = apurar_liquido(copia, lim, selic, hoje, base)  # noqa: E501
+        resumo_est["meses"] = sorted(est["meses"] | est["meses_compras"])
+        resumo_est["fontes"] = est["fontes"]
+        resumo_est["darf"] = {p: float(darfs.get((p, "PIS"), ZERO) + darfs.get((p, "COFINS"), ZERO))
+                              for p in resumo_est["meses"] if (p, "PIS") in darfs or (p, "COFINS") in darfs}
+        resumo_est["sem_darf"] = sorted({p for p in est["meses"] if (p, "PIS") not in darfs and dentro(p)})
+        for c in estimados:  # fora dos totais comprovados: aparecem no quadro da estimativa
+            c.confianca = "MEDIA" if c.confianca == "ALTA" else c.confianca
+            c.observacao = (c.observacao + " ESTIMATIVA: " + ("venda fora da EFD-Contribuições, calculada pela NFC-e/NF-e"
+                            if c.chave in est["chaves"] else "crédito da compra lido do SPED Fiscal (C170)")
+                            + "; para pedir, retificar a EFD-Contribuições do mês.").strip()
     resumo = _resumo(creditos, base)
     resumo["liquido"] = apurar_liquido(creditos, apuracoes, selic, hoje, base)
+    resumo["estimativa"] = resumo_est
     resumo["operacoes"] = _por_operacao(creditos, itens_contrib, base, sem_itens_faltando, entradas_icms)
     resumo["conferencia"] = conferencia
     periodos = list(periodo) if periodo else sorted({c.periodo for c in creditos if c.periodo})

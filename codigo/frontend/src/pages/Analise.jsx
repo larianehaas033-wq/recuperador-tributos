@@ -363,6 +363,52 @@ function Liquido({ l, verItens }) {
   )
 }
 
+// Meses com a EFD-Contribuições sem as vendas: valor estimado pelas NFC-e/NF-e e pelo SPED Fiscal, fora dos totais
+function Estimativa({ e }) {
+  const meses = {}
+  for (const c of e.por_competencia) {
+    const m = (meses[c.periodo] ||= { periodo: c.periodo, bruto: 0, desconto: 0, liquido: 0, recolhido: 0 })
+    m.bruto += c.bruto; m.desconto += c.desconto; m.liquido += c.liquido; m.recolhido += c.recolhido || 0
+  }
+  const linhas = Object.values(meses).sort((a, b) => a.periodo.localeCompare(b.periodo))
+  return (
+    <div className="card mb-6 border-amber-300 p-5">
+      <div className="mb-1 font-semibold text-amber-800">! Estimativa dos meses em que a EFD-Contribuições não traz as vendas</div>
+      <div className="mb-3 text-xs text-muted">Calculado pelas NFC-e/NF-e importadas da SEFAZ e, quando a EFD também não traz as compras, pelo crédito do SPED Fiscal. Fica <b>fora</b> dos totais acima. A fonte certa é o relatório da apuração de quem fez a escrita; para pedir na Receita, a EFD do mês precisa ser retificada.</div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-navy-50"><tr>
+            <th className="th">Mês</th><th className="th">Fonte</th><th className="th text-right">DARF pago</th>
+            <th className="th text-right">Encontrado</th><th className="th text-right">(−) Crédito errado</th><th className="th text-right">Líquido</th>
+          </tr></thead>
+          <tbody>
+            {linhas.map((m) => (
+              <tr key={m.periodo}>
+                <td className="td num font-semibold">{competencia(m.periodo)}</td>
+                <td className="td text-xs text-muted">{e.fontes?.[m.periodo] || ''}</td>
+                <td className="td num text-right">{e.darf?.[m.periodo] ? brl(e.darf[m.periodo]) : <span className="text-xs text-warn">sem DARF</span>}</td>
+                <td className="td num text-right">{brl(m.bruto)}</td>
+                <td className="td num text-right text-bad">{m.desconto ? brl(0 - m.desconto) : '—'}</td>
+                <td className={`td num text-right font-semibold ${m.liquido < 0 ? 'text-bad' : 'text-navy'}`}>{brl(m.liquido)}</td>
+              </tr>
+            ))}
+            <tr className="border-t-2 border-line font-bold">
+              <td className="td" colSpan={3}>Total estimado</td>
+              <td className="td num text-right">{brl(e.bruto)}</td><td className="td num text-right text-bad">{brl(0 - e.desconto)}</td>
+              <td className={`td num text-right ${e.liquido < 0 ? 'text-bad' : 'text-navy'}`}>{brl(e.liquido)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2 space-y-1 text-xs text-muted">
+        {e.descontos.map((d) => <div key={d.tese}>(−) {d.nome}: {brl(d.original)}</div>)}
+        {e.a_pagar > 0 && <div className="text-bad">Em {e.meses_a_pagar.map(competencia).join(', ')}, o crédito errado passa do que há a recuperar: {brl(e.a_pagar)} a pagar (estimado, sem multa).</div>}
+        {e.sem_darf?.length > 0 && <div className="text-warn">Sem DARF na lista do e-CAC: {e.sem_darf.map(competencia).join(', ')}. Sem ele, o limite do valor pago não foi aplicado.</div>}
+      </div>
+    </div>
+  )
+}
+
 export default function Analise({ id, ir }) {
   const [d, setD] = useState(null)
   const [aba, setAba] = useState('teses')
@@ -429,6 +475,7 @@ export default function Analise({ id, ir }) {
       {r.liquido
         ? <Liquido l={r.liquido} verItens={verItens} />
         : <div className="mb-6"><Aviso>Esta análise foi feita numa versão anterior, sem o desconto do crédito tomado errado nas compras. <b>Não passe este total ao cliente:</b> clique em "Analisar de novo".</Aviso></div>}
+      {r.estimativa && <Estimativa e={r.estimativa} />}
 
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <div className="card p-5 lg:col-span-2">
