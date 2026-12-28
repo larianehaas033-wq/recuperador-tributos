@@ -1,13 +1,11 @@
 {
-  "versao": "2.1.34",
-  "publicado_em": "2026-12-23",
-  "pacote": "atualizacoes/sistema-2.1.34.zip",
-  "sha256": "811ebdc934a5740be3afe39ed0a0156a5597bffe89c33379c1749a16a85293de",
+  "versao": "2.1.35",
+  "publicado_em": "2026-12-28",
+  "pacote": "atualizacoes/sistema-2.1.35.zip",
+  "sha256": "b0bcab90a4d4a3d2b840e98e427deaf9762ec28d71aaafffd48ccbcf49216851",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.23.1",
   "notas": [
-    "Pronto para o SPED de 2027 (leiaute 021): o C197 e o E111 ganham o campo IND_BENEFICIO e o programa não apaga mais esse campo. No crédito do Simples o programa preenche 0; nos outros ajustes avisa para você escolher.",
-    "Nota de redução de valores (situação 09 e 10, de 2027) conferida pela regra nova; em arquivo de 2026 avisa que a situação é a 08.",
-    "Saídas extemporâneas (situação 01, 07 e 10) ficam fora do total de débitos, como manda o Guia Prático."
+    "Captura automática das NFC-e e NF-e (emitidas e recebidas) dos clientes de SC pelo serviço da SEF/SC para contabilistas: uma vez por dia, no servidor, com o e-CPF A1 do contador instalado no Windows. Ligar em Configurações → Captura das NFC-e e NF-e (SEF/SC)."
   ]
 }
