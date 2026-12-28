@@ -831,6 +831,12 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         for l in recomposicao["linhas"]:  # conferência: a receita da contabilidade x as vendas usadas no cálculo
             l["receita_ecd"] = receita_ecd.get(l["periodo"])
             l["vendas_usadas"] = l["vendas_brutas"]
+        # esses meses saem da lista da estimativa: foram refeitos com a ECD
+        resto = sorted(p for p in est["meses"] if p not in recompor_meses and dentro(p))
+        for i, t in enumerate(avisos):
+            if t.startswith("ESTIMATIVA em "):
+                avisos[i] = ("ESTIMATIVA em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in resto) + t[t.index(":"):]) if resto else None
+        avisos[:] = [t for t in avisos if t]
         avisos.append("APURAÇÃO RECOMPOSTA em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in recompor_meses) + ": a EFD-"
                       "Contribuições não traz as vendas; o PIS/COFINS devido foi refeito pelas NFC-e/NF-e (vendas) e "
                       "pelo SPED Fiscal (compras), com as regras de cada data, e comparado com o DARF pago e com a ECD "

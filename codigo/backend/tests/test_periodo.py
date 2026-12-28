@@ -66,6 +66,8 @@ def _xmls(mes, numeros):
 
 @pytest.fixture(scope="module")
 def emp():
+    from app.engine import periodo as _per
+    _per.PEQUENO = 0  # as notas destes testes são de R$ 100: aqui toda venda fora da EFD conta (o limite tem teste próprio)
     db.init()
     arqs = [_efd(m, n, apuracao=m != "2024-01") for m, n in MESES.items()]
     # itens: tudo em 12/2023, 01/2024 e 01/2025; em 02/2024 falta a nota 3
@@ -209,3 +211,18 @@ def test_compra_lancada_no_mes_seguinte_nao_aparece_como_fora_da_efd(emp):
     assert compras.listar(con, e, "2022-01", "2022-12") == []
     assert [x["situacao"] for x in compras.listar(con, e, "2023-01", "2023-11")] == ["CREDITADO"]
     con.rollback()
+
+
+def test_venda_fora_da_efd_de_valor_pequeno_nao_trava_o_periodo(emp):
+    from app.engine import periodo as _per
+    con, e = emp
+    mes = "2024-06"
+    assert all(r["status"] == "IMPORTADO" for r in importar([_efd(mes, 0), _xmls(mes, [1, 2])]))
+    _per.PEQUENO = 1000
+    try:
+        c = conferir_periodo(con, e, mes, mes)
+        m = c["meses"][0]
+        assert (m["situacao"], c["completo"]) == ("PEQUENO", True) and aviso(c) is None
+        assert c["pequenos"] == dict(meses=[mes], notas=2, valor=200.0)
+    finally:
+        _per.PEQUENO = 0

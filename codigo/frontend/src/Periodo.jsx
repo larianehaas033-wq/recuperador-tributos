@@ -11,6 +11,8 @@ const SIT = {
   FORA_EFD: ['Vendas fora da EFD', 'bg-red-50 text-bad'],
   SEM_DADOS: ['Falta arquivo', 'bg-red-50 text-bad'],
   CONFERIDO: ['Conferido', 'bg-navy-100 text-navy'],
+  ECD: ['Resolvido pela ECD', 'bg-sky-50 text-sky-800'],
+  PEQUENO: ['Valor pequeno', 'bg-slate-100 text-muted'],
 }
 // Última coluna do mês a mês: o mês entra inteiro no cálculo (✓) ou falta algo (✗), com o motivo
 function Calculo({ m }) {
@@ -29,12 +31,12 @@ function Calculo({ m }) {
         : `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, a EFD precisa ser retificada com essas vendas.`],
     CONFERIDO: [`conferido; ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`, `Só entram depois que a EFD de ${mm} for retificada e importada.`],
   }[m.situacao]
-  if (m.ecd && (semVendas || m.situacao === 'SEM_DADOS') && (m.fora_efd > 0 || m.situacao === 'SEM_DADOS')) {
+  if (m.situacao === 'ECD') {
     const t = 'Apuração recomposta: a análise refaz o PIS/COFINS do mês pelas NFC-e/NF-e, cupons (ECF) e compras do SPED Fiscal, com as regras da data, e compara com o DARF pago e a ECD. Para pedir, retificar a EFD e a DCTF do mês.'
     return (
       <span className="inline-flex items-start gap-2" title={t}>
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-100 text-base font-bold text-sky-700">↻</span>
-        <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-sky-800">recomposto pela ECD</span><br /><span className="text-muted">Calculado com prova contábil. Para pedir: retificar a EFD{m.situacao === 'SEM_DADOS' ? ' (entregar a de ' + mm + ')' : ''} e a DCTF.</span></span>
+        <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-sky-800">recomposto pela ECD</span><br /><span className="text-muted">Calculado com prova contábil. Para pedir: {m.efd_contrib ? 'retificar a EFD' : 'entregar a EFD de ' + mm} e a DCTF.</span></span>
       </span>
     )
   }
@@ -47,6 +49,12 @@ function Calculo({ m }) {
       </span>
     )
   }
+  if (m.situacao === 'PEQUENO') return (
+    <span className="inline-flex items-start gap-2" title="Notas soltas de valor pequeno fora da EFD: não mudam o resultado.">
+      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
+      <span className="max-w-[15rem] text-xs leading-tight text-muted">{n(m.fora_efd)} nota(s) soltas ({brl(m.valor_fora_efd)}): não mudam o resultado</span>
+    </span>
+  )
   if (!r) return <span title="O mês entra inteiro no cálculo" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
   return (
     <span className="inline-flex items-start gap-2" title={r[1]}>
@@ -110,13 +118,17 @@ export function Conferencia({ c, aberto = false, onConferir }) {
     <div className="space-y-3">
       <Aviso tipo={c.completo || pendentes === 0 ? 'ok' : 'alerta'}>
         {c.completo
-          ? <><b>Nada falta para o PIS/COFINS de {mes(c.ini)} a {mes(c.fim)}.</b> Todos os {c.total_meses} meses têm a EFD-Contribuições e os produtos de todas as vendas que ela traz, e nenhuma venda importada da SEFAZ ficou fora dela.</>
+          ? <><b>Nada falta para o PIS/COFINS de {mes(c.ini)} a {mes(c.fim)}.</b> Todos os {c.total_meses} meses têm o que o cálculo precisa.
+            {(c.pela_ecd || []).length > 0 && <> Meses com a EFD sem as vendas foram refeitos pela ECD (apuração recomposta): {lista(c.pela_ecd)}; para pedir, retificar ou entregar a EFD desses meses.</>}
+            {c.pequenos?.notas > 0 && <> Notas soltas fora da EFD em {lista(c.pequenos.meses)} ({brl(c.pequenos.valor)}): valor pequeno, não muda o resultado.</>}</>
           : <>
             {pendentes > 0
               ? <><b>Há problema em {pendentes} de {c.total_meses} meses.</b> O valor de PIS/COFINS sai incompleto.</>
               : <><b>Os problemas do período já foram conferidos por você.</b></>}
             {conferidos.length > 0 && <div className="mt-1 text-xs">Conferidos: {conferidos.map((x) => `${mes(x.periodo)} (${x.obs})`).join('; ')}.</div>}
+            {(c.pela_ecd || []).length > 0 && <div className="mt-1 text-xs">Resolvidos pela ECD (apuração recomposta): {lista(c.pela_ecd)}. Não falta arquivo; para pedir, falta retificar ou entregar a EFD desses meses.</div>}
             {essenciais.length > 0 && <div className="mt-1">Importe:<ul className="list-disc pl-5">{essenciais.map((x) => <li key={x.tipo}><b>{x.nome}:</b> {lista(x.meses)}</li>)}</ul></div>}
+            {c.pequenos?.notas > 0 && <div className="mt-1 text-xs">Notas soltas fora da EFD em {lista(c.pequenos.meses)} ({brl(c.pequenos.valor)}): valor pequeno, não muda o resultado.</div>}
             {c.nao_declaradas.notas > 0 && (c.nao_declaradas.por_mes
               ? <ForaEfd nd={c.nao_declaradas} />
               : <div className="mt-1"><b>Vendas fora da EFD-Contribuições:</b> {n(c.nao_declaradas.notas)} notas ({brl(c.nao_declaradas.valor)}) em {lista(c.nao_declaradas.meses)}.</div>)}
@@ -134,7 +146,7 @@ export function Conferencia({ c, aberto = false, onConferir }) {
       )}
       {outros.length > 0 && (
         <div className="text-sm">
-          <div className="font-semibold text-navy">Falta só para o ICMS e o cruzamento com o SPED Fiscal</div>
+          <div className="font-semibold text-navy">Só para o ICMS (não afeta o PIS/COFINS)</div>
           <ul className="mt-1 list-disc pl-5 text-muted">{outros.map((x) => <li key={x.tipo}>{x.nome}: {x.meses.length === c.total_meses ? 'todos os meses do período' : lista(x.meses)}</li>)}</ul>
         </div>
       )}
