@@ -1,11 +1,12 @@
 {
-  "versao": "2.1.37",
+  "versao": "2.1.38",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.37.zip",
-  "sha256": "75b2532fb5c3f420983be0a5080a27eace3fbc4ef88792887a18f195693427fa",
+  "pacote": "atualizacoes/sistema-2.1.38.zip",
+  "sha256": "26d2658c0f1d1f889fae319981c52dfbd9bcf8154fd87a9ecfd8825c4aa6c2e7",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.23.1",
   "notas": [
-    "Painel: lixeira em cada empresa (só o administrador) para excluir a empresa com todos os arquivos e análises, com confirmação."
+    "PIS e COFINS: as vendas por cupom fiscal (ECF, com Redução Z) que estão na EFD-Contribuições entram na análise produto por produto, como as notas. Serve para os anos antes da NFC-e.",
+    "Planilhas de itens do DF-e: se o Windows prender o arquivo logo depois do envio, o programa tenta de novo; quando não reconhece uma planilha, mostra o motivo."
   ]
 }
