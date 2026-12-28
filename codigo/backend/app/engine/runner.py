@@ -487,6 +487,9 @@ def _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms
 def _isento(base, row) -> str | None:
     """Monofásico ou alíquota zero na data da nota (regra que confere com o produto). None: tributado."""
     from .comum import contem, norm
+    from .coerencia import conferir
+    if row.get("descricao") and conferir(row.get("ncm"), row.get("descricao"), base).grave:
+        return None  # NCM não confere com o produto (ex.: frango temperado no 0207): fica tributado, como na análise item a item
     desc = norm(row.get("descricao") or "")
     for tipo in ("MONOFASICO", "ALIQ_ZERO"):
         r = base.classificar(row.get("ncm"), row.get("data") or row.get("periodo"), tipo, row.get("descricao"))
