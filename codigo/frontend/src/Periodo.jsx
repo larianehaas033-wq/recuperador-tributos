@@ -8,6 +8,7 @@ const lista = (ms) => ms.map(mes).join(', ')
 const SIT = {
   OK: ['Completo', 'bg-green-50 text-ok'],
   INCOMPLETO: ['Incompleto', 'bg-amber-100 text-amber-800'],
+  FORA_EFD: ['Vendas fora da EFD', 'bg-red-50 text-bad'],
   SEM_DADOS: ['Falta arquivo', 'bg-red-50 text-bad'],
 }
 
@@ -16,6 +17,10 @@ function Tem({ sim, nao = 'Falta', tom = 'text-bad' }) {
 }
 
 function vendas(m) {
+  return <>{comProdutos(m)}{m.fora_efd > 0 && <div className="text-xs font-semibold text-bad">{n(m.fora_efd)} fora da EFD ({brl(m.valor_fora_efd)})</div>}</>
+}
+
+function comProdutos(m) {
   if (!m.efd_contrib) return <span className="text-muted">—</span>
   if (!m.vendas) return m.consolidada ? <span className="text-ok">Produtos na própria EFD</span> : <span className="text-warn">Nenhuma venda</span>
   const falta = m.vendas - m.vendas_com_itens
@@ -37,10 +42,11 @@ export function Conferencia({ c, aberto = false }) {
     <div className="space-y-3">
       <Aviso tipo={c.completo ? 'ok' : 'alerta'}>
         {c.completo
-          ? <><b>Nada falta para o PIS/COFINS de {mes(c.ini)} a {mes(c.fim)}.</b> Todos os {c.total_meses} meses têm a EFD-Contribuições e os produtos de todas as vendas que ela traz.</>
+          ? <><b>Nada falta para o PIS/COFINS de {mes(c.ini)} a {mes(c.fim)}.</b> Todos os {c.total_meses} meses têm a EFD-Contribuições e os produtos de todas as vendas que ela traz, e nenhuma venda importada da SEFAZ ficou fora dela.</>
           : <>
-            <b>Faltam dados em {c.total_meses - c.meses_ok} de {c.total_meses} meses.</b> Sem eles, o valor de PIS/COFINS sai incompleto. Importe:
-            <ul className="mt-1 list-disc pl-5">{essenciais.map((x) => <li key={x.tipo}><b>{x.nome}:</b> {lista(x.meses)}</li>)}</ul>
+            <b>Há problema em {c.total_meses - c.meses_ok} de {c.total_meses} meses.</b> O valor de PIS/COFINS sai incompleto.
+            {essenciais.length > 0 && <div className="mt-1">Importe:<ul className="list-disc pl-5">{essenciais.map((x) => <li key={x.tipo}><b>{x.nome}:</b> {lista(x.meses)}</li>)}</ul></div>}
+            {c.nao_declaradas.notas > 0 && <div className="mt-1"><b>Vendas fora da EFD-Contribuições:</b> {n(c.nao_declaradas.notas)} notas ({brl(c.nao_declaradas.valor)}) autorizadas na SEFAZ não estão no arquivo de {lista(c.nao_declaradas.meses)}. Se existe retificadora, importe. Se não existe, essas vendas não foram declaradas, e isso precisa ser visto antes de pedir dinheiro de volta.</div>}
           </>}
       </Aviso>
       {conferir.length > 0 && (
@@ -139,7 +145,7 @@ export function PeriodoAnalise({ id, inicial, ocupado, onAnalisar, ir }) {
             className={`rounded-md border px-3 py-2 text-sm font-semibold ${per?.[0] === p[0] && per?.[1] === p[1] ? 'border-navy bg-navy text-white' : 'border-line text-navy hover:bg-navy-50'}`}>{nome}</button>
         ))}
         <div className="ml-auto flex gap-2">
-          {atual && !c.completo && <button className="btn-ghost" onClick={() => ir('importar')}><Icon name="importar" />Importar o que falta</button>}
+          {atual && c.importar.some((x) => x.essencial) && <button className="btn-ghost" onClick={() => ir('importar')}><Icon name="importar" />Importar o que falta</button>}
           <button className="btn-gold" disabled={ocupado || !atual || !!erro} onClick={() => onAnalisar(per)}>
             <Icon name="play" />{atual && !c.completo ? 'Analisar mesmo assim' : 'Analisar este período'}
           </button>

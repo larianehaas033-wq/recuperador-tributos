@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import db  # noqa: E402
 from app.config import DB_PATH  # noqa: E402
 from app.engine import compras  # noqa: E402
-from app.engine.periodo import conferir_periodo, validar  # noqa: E402
+from app.engine.periodo import aviso, conferir_periodo, validar  # noqa: E402
 from app.engine.runner import executar_analise, recalcular  # noqa: E402
 from app.importador import importar  # noqa: E402
 from app.main import app  # noqa: E402
@@ -119,6 +119,34 @@ def test_periodo_completo(emp):
     con, e = emp
     c = conferir_periodo(con, e, "2024-01", "2024-01")
     assert c["completo"] and not [x for x in c["importar"] if x["essencial"]]
+
+
+def test_venda_da_sefaz_fora_da_efd_nao_passa_por_completo(emp):
+    con, e = emp
+    mes = "2024-04"
+    assert all(r["status"] == "IMPORTADO" for r in importar([_efd(mes, 0), _xmls(mes, [1, 2, 3])]))
+    con.execute("UPDATE notas_fiscais SET cancelada=1 WHERE chave=?", (_chave(mes, 3),))
+    con.commit()
+    c = conferir_periodo(con, e, mes, mes)
+    m = c["meses"][0]
+    assert (m["situacao"], m["fora_efd"], m["valor_fora_efd"], c["completo"]) == ("FORA_EFD", 2, 200.0, False)
+    assert not [x for x in c["importar"] if x["essencial"]]
+    assert "2 notas de venda (R$ 200,00)" in aviso(c) and "Falta importar" not in aviso(c)
+    # mês com cupom fiscal (ECF) na EFD: a NFC-e que ficou fora continua aparecendo; consolidado por C180, não dá para saber
+    arq = con.execute("SELECT id FROM arquivos_sped WHERE empresa_id=? AND periodo_ini LIKE ?", (e, f"{mes}%")).fetchone()["id"]
+    for origem, esperado in (("C481", 2), ("C181", 0)):
+        con.execute("INSERT INTO itens_nota (empresa_id, arquivo_id, origem, periodo, ind_oper, cfop) VALUES (?,?,?,?,'1','5102')",
+                    (e, arq, origem, mes))
+        assert conferir_periodo(con, e, mes, mes)["meses"][0]["fora_efd"] == esperado
+    con.execute("DELETE FROM itens_nota WHERE empresa_id=? AND periodo=? AND origem IN ('C481','C181')", (e, mes))
+    con.execute("UPDATE itens_nota SET cfop='5929' WHERE chave=? AND origem='XML'", (_chave(mes, 2),))
+    assert conferir_periodo(con, e, mes, mes)["meses"][0]["fora_efd"] == 1  # nota de cupom já emitido não é outra venda
+    con.execute("DELETE FROM notas_fiscais WHERE empresa_id=? AND periodo=?", (e, mes))  # não muda os outros testes
+    con.execute("DELETE FROM itens_nota WHERE empresa_id=? AND periodo=?", (e, mes))
+    con.execute("DELETE FROM apuracoes WHERE empresa_id=? AND periodo=?", (e, mes))
+    con.execute("DELETE FROM arquivos_sped WHERE empresa_id=? AND (periodo_ini LIKE ? OR id NOT IN (SELECT arquivo_id FROM "
+                "notas_fiscais))", (e, f"{mes}%"))
+    con.commit()
 
 
 def test_simples_nao_cobra_efd_contribuicoes(emp):

@@ -3,6 +3,8 @@
 Situação de cada mês, do ponto de vista do PIS/COFINS:
 - OK: tem a EFD-Contribuições e os produtos de todas as vendas que ela traz;
 - INCOMPLETO: tem a EFD-Contribuições, mas há notas de venda sem os produtos (essas vendas não entram na conta);
+- FORA_EFD: há venda autorizada na SEFAZ (XML ou planilha) que não está na EFD-Contribuições. Não é arquivo a importar: ou
+  existe uma retificadora que não veio, ou a venda não foi declarada (nada foi pago nela, então nada há a recuperar);
 - SEM_DADOS: falta a EFD-Contribuições (nada de PIS/COFINS é calculado).
 Mês do Simples Nacional não tem EFD-Contribuições: vale ter as notas de venda (XML ou planilha).
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import re
 
+from ..rules.loader import carregar
 from .faltando import _fmt, _lista, _meses_entre
 
 MAX_MESES = 120
@@ -89,8 +92,25 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
     # vendas sem nota individual na EFD: consolidadas por produto (C181) ou cupom fiscal (C481/C491)
     consolidada = meses_com("SELECT DISTINCT i.periodo FROM itens_nota i JOIN arquivos_sped a ON a.id=i.arquivo_id WHERE "
                             "i.empresa_id=? AND a.tipo='EFD_CONTRIB' AND i.ind_oper='1' AND i.origem<>'C170'")
+    por_total = meses_com("SELECT DISTINCT periodo FROM itens_nota WHERE empresa_id=? AND origem IN ('C181','C185')")
     xml_venda = meses_com("SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='1'")
-    xml_compra = meses_com("SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='0'")
+    xml_compra = meses_com("SELECT DISTINCT periodo FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='0' "
+                           "AND ind_emit='1'")
+    # venda autorizada na SEFAZ e fora de qualquer EFD-Contribuições (só CFOP de venda: remessa e perda não vão nela)
+    na_efd = {r["chave"] for r in q("SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='SPED_CONTRIB'") if r["chave"]}
+    base = carregar()
+    # 5.929/6.929 é a nota de uma venda que já saiu em cupom fiscal ou NFC-e: contaria a mesma venda duas vezes
+    cfops = sorted((base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"})
+    nao_declaradas: dict[str, list] = {}
+    for r in con.execute(
+            "SELECT n.periodo, n.chave, n.vl_doc FROM notas_fiscais n WHERE n.empresa_id=? AND n.origem='XML' "
+            "AND n.ind_oper='1' AND n.ind_emit='0' AND COALESCE(n.cancelada,0)=0 AND n.periodo BETWEEN ? AND ? AND EXISTS "
+            f"(SELECT 1 FROM itens_nota i WHERE i.nota_id=n.id AND i.cfop IN ({','.join('?' * len(cfops))}))",
+            (empresa_id, ini, fim, *cfops)):
+        if r["chave"] and r["chave"] not in na_efd:
+            x = nao_declaradas.setdefault(r["periodo"], [0, 0.0])
+            x[0] += 1
+            x[1] += r["vl_doc"] or 0
     apurados = meses_com("SELECT DISTINCT periodo FROM apuracoes WHERE empresa_id=? AND tributo IN ('PIS','COFINS')")
 
     meses = []
@@ -98,7 +118,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
         d = doc.get(m) or zero()
         contrib, icms = efd["EFD_CONTRIB"].get(m), efd["EFD_ICMS_IPI"].get(m)
         faltas, conferir, falta_icms = [], [], []
-        sit = "OK"
+        sit, fora_efd, valor_fora = "OK", 0, 0.0
         if contrib is None and regimes.get(m) == "SIMPLES_NACIONAL":
             if m not in xml_venda:
                 sit = "SEM_DADOS"
@@ -111,7 +131,11 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                 sit = "INCOMPLETO"
                 faltas.append(dict(tipo="ITENS_VENDA", texto="Produtos de " + _pl(d["vendas_sem"], "nota", "notas")
                                                              + " de venda (planilha de itens ou XML)"))
-            if not d["vendas"] and m not in consolidada:
+            if m in nao_declaradas and m not in por_total:  # venda consolidada (C180) não traz a chave da nota: não compara
+                fora_efd, valor_fora = nao_declaradas[m]
+                if sit == "OK":
+                    sit = "FORA_EFD"
+            if not d["vendas"] and not fora_efd and m not in consolidada:
                 conferir.append(dict(tipo="SEM_VENDAS", texto="A EFD-Contribuições não traz nenhuma venda"))
             if m not in apurados:
                 conferir.append(dict(tipo="SEM_APURACAO", texto="EFD-Contribuições sem a apuração (M200/M600)"))
@@ -128,6 +152,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                           xml_compra=m in xml_compra, simples=contrib is None and regimes.get(m) == "SIMPLES_NACIONAL",
                           vendas=d["vendas"], vendas_com_itens=d["vendas"] - d["vendas_sem"],
                           valor_sem_itens=round(d["valor_sem"], 2), consolidada=m in consolidada,
+                          fora_efd=fora_efd, valor_fora_efd=round(valor_fora, 2),
                           faltas=faltas, conferir=conferir, icms=falta_icms))
 
     importar = []  # o que ela precisa importar, juntado por tipo de arquivo
@@ -145,8 +170,11 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
     n_canc = con.execute("SELECT count(*) n FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND cancelada=1 "
                          "AND periodo BETWEEN ? AND ?", (empresa_id, ini, fim)).fetchone()["n"]
     ok = sum(1 for x in meses if x["situacao"] == "OK")
+    nd = [x for x in meses if x["fora_efd"]]
+    nao_decl = dict(meses=[x["periodo"] for x in nd], notas=sum(x["fora_efd"] for x in nd),
+                    valor=round(sum(x["valor_fora_efd"] for x in nd), 2))
     return dict(ini=ini, fim=fim, completo=ok == len(meses), total_meses=len(meses), meses_ok=ok, meses=meses,
-                importar=importar, fora=dict(arquivos=fora_arquivos, notas=n_fora, canceladas=n_canc))
+                importar=importar, nao_declaradas=nao_decl, fora=dict(arquivos=fora_arquivos, notas=n_fora, canceladas=n_canc))
 
 
 def aviso(conf: dict) -> str | None:
@@ -154,6 +182,14 @@ def aviso(conf: dict) -> str | None:
     if conf["completo"]:
         return None
     falta = "; ".join(f"{x['nome']}: {x['texto']}" for x in conf["importar"] if x["essencial"])
-    return (f"DADOS INCOMPLETOS no período de {_fmt(conf['ini'])} a {_fmt(conf['fim'])}: {conf['meses_ok']} de "
-            f"{conf['total_meses']} meses completos. Falta: {falta}. O valor de PIS/COFINS pode mudar quando esses "
-            "arquivos forem importados.")
+    out = (f"DADOS INCOMPLETOS no período de {_fmt(conf['ini'])} a {_fmt(conf['fim'])}: {conf['meses_ok']} de "
+           f"{conf['total_meses']} meses completos.")
+    if falta:
+        out += f" Falta importar: {falta}. O valor de PIS/COFINS pode mudar quando esses arquivos forem importados."
+    nd = conf["nao_declaradas"]
+    if nd["notas"]:
+        valor = f"{nd['valor']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        out += (f" Em {_lista(nd['meses'])} há {_pl(nd['notas'], 'nota', 'notas')} de venda (R$ {valor}) autorizadas na SEFAZ "
+                "que não estão na EFD-Contribuições importada: conferir se existe retificadora ou se as vendas não foram "
+                "declaradas.")
+    return out

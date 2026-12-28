@@ -564,7 +564,7 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
     with db.tx() as con:
         con.executemany(
             f"INSERT INTO creditos_identificados ({','.join(CRED_COLS)}) VALUES ({','.join('?' * len(CRED_COLS))})",
-            [[analise_id if k == "analise_id" else c.dict()[k] for k in CRED_COLS] for c in creditos],
+            [[analise_id if k == "analise_id" else d[k] for k in CRED_COLS] for d in (c.dict() for c in creditos)],
         )
         con.execute(
             "UPDATE analises SET status='CONCLUIDA', periodo_ini=?, periodo_fim=?, versao_regras=?, "
