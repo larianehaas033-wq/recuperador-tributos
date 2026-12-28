@@ -147,8 +147,16 @@ export default function ProvasPerdcomp({ id, baixar }) {
       {d.a_pagar.length > 0 && (
         <Aviso>Em {d.a_pagar.map((x) => `${competencia(x.periodo)} (${x.tributo}, ${brl(x.valor)})`).join('; ')}, o crédito errado nas compras passa do que há a recuperar. Ao retificar, aparece esse valor a pagar, mais multa e juros.</Aviso>
       )}
+      {d.em_aberto.length > 0 && (
+        <Aviso tipo="erro"><b>Pode haver imposto em aberto.</b> O DARF é menor que o devido na EFD-Contribuições, ou não há DARF:
+          <ul className="mt-1 list-disc pl-5">{d.em_aberto.map((x) => (
+            <li key={x.periodo + x.tributo}>{competencia(x.periodo)}, {x.tributo}: devido {brl(x.efd)}, pago {brl(x.pago)}</li>
+          ))}</ul>
+          <p className="mt-1">Confira a DCTF ou a DCTFWeb e a Situação Fiscal no e-CAC. Se houver dívida, a Receita pode usar a restituição para abater. Se você importou a EFD desses meses depois, envie a lista do e-CAC de novo.</p>
+        </Aviso>
+      )}
       {d.pago_diferente.length > 0 && (
-        <Aviso><b>O DARF não é igual ao devido na EFD-Contribuições.</b>
+        <Aviso><b>O DARF é maior que o devido na EFD-Contribuições.</b>
           <ul className="mt-1 list-disc pl-5">{d.pago_diferente.map((x) => (
             <li key={x.periodo + x.tributo}>{competencia(x.periodo)}, {x.tributo}: pago {brl(x.pago)}, na EFD {brl(x.efd)}</li>
           ))}</ul>

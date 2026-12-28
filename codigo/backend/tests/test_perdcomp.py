@@ -208,6 +208,10 @@ def test_lista_de_pagamentos_do_ecac_preenche_os_darfs(aid):
     assert (pis["darf"]["data_pagto"], pis["darf"]["principal"], pis["darf"]["num_darf"]) == ("2025-04-25", 1100, "07012500000000001")
     assert pis["codigo_receita"] == "6912" and pis["darf"]["dctf_retificada"] and pis["prazo_final"] == "2030-04-25"
     assert [(x["tributo"], x["diferenca"]) for x in r.json()["fichas"]["pago_diferente"] if x["tributo"] == "PIS"] == [("PIS", 1000)]
+    assert [(x["tributo"], x["pago"]) for x in r.json()["fichas"]["em_aberto"]] == []   # COFINS: a lista dela não foi lida
+    pouco = "25/04/2025 6912 07012500000000001 31/03/2025 60,00 0,00 0,00 60,00"
+    aberto = enviar(_lista(linhas=[pouco])).json()["fichas"]
+    assert [(x["tributo"], x["diferenca"]) for x in aberto["em_aberto"]] == [("PIS", -40)] and not aberto["pago_diferente"]
     dois = [um, "30/05/2025 6912 07012500000000009 31/03/2025 50,00 0,00 0,00 50,00"]
     pis = enviar(_lista(linhas=dois)).json()["fichas"]["fichas"][1]
     assert pis["darf"]["principal"] == 1150 and any("2 DARFs" in x for x in pis["falta"])

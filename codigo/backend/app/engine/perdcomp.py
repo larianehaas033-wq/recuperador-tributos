@@ -77,13 +77,20 @@ def vendas_fora_da_efd(con, empresa_id: int) -> list[dict]:
         FROM fora WHERE modelo = '65' OR imposto > 0 GROUP BY periodo ORDER BY periodo""", {"e": empresa_id})
 
 
-def pago_diferente_da_efd(con, empresa_id: int, darfs: dict) -> list[dict]:
-    """Meses em que o DARF pago não é igual ao devido na EFD-Contribuições (M200/M600)."""
+def pago_x_efd(con, empresa_id: int, darfs: dict) -> tuple[list[dict], list[dict]]:
+    """(meses com DARF maior que o devido na EFD-Contribuições, meses com valor que pode estar em aberto).
+    Mês sem nenhum DARF só conta depois de lida a lista do e-CAC daquele tributo: antes disso, só falta preencher."""
     devido = {(r["periodo"], r["tributo"]): D(r["v"]) for r in db.rows(con, SQL_DEVIDO, (empresa_id,))}
-    return [{"periodo": p, "tributo": t, "pago": r2(d["principal"]), "efd": r2(devido[(p, t)]),
-             "diferenca": r2(D(d["principal"]) - devido[(p, t)])}
-            for (p, t), d in sorted(darfs.items())
-            if (p, t) in devido and D(d["principal"]) > 0 and D(d["principal"]) != devido[(p, t)]]
+    com_lista = {t for (_, t), d in darfs.items() if d["codigo"]}
+    a_mais, em_aberto = [], []
+    for (p, t), v in sorted(devido.items()):
+        pago = D(darfs.get((p, t), {}).get("principal"))
+        linha = {"periodo": p, "tributo": t, "pago": r2(pago), "efd": r2(v), "diferenca": r2(pago - v)}
+        if pago > v:
+            a_mais.append(linha)
+        elif pago < v and (pago > 0 or t in com_lista):
+            em_aberto.append(linha)
+    return a_mais, em_aberto
 
 
 def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
@@ -98,6 +105,7 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
     regime_atual = con.execute("SELECT regime FROM empresas WHERE id=?", (eid,)).fetchone()["regime"]
 
     fora = vendas_fora_da_efd(con, eid)
+    pago_a_mais, em_aberto = pago_x_efd(con, eid, darfs)
     fora_no_mes = {x["periodo"]: x for x in fora}
     out, a_pagar = [], []
     for c in competencias:
@@ -159,7 +167,7 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
             "situacao": "ENVIADO" if enviado else ("PRONTO" if not falta else "FALTA"),
         })
     return {"empresa_id": eid, "fichas": out, "a_pagar": a_pagar, "vendas_fora": fora,
-            "pago_diferente": pago_diferente_da_efd(con, eid, darfs),
+            "pago_diferente": pago_a_mais, "em_aberto": em_aberto,
             "total_pedido": r2(sum((f["valor_pedido"] for f in out), ZERO)),
             "prontos": sum(f["situacao"] == "PRONTO" for f in out),
             "enviados": sum(f["situacao"] == "ENVIADO" for f in out)}
