@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.46",
+  "versao": "2.1.47",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.46.zip",
-  "sha256": "7a7b14b0e7bd52edae545493260a29faac232bf2bc35a81ca30ce31f28683f87",
+  "pacote": "atualizacoes/sistema-2.1.47.zip",
+  "sha256": "59be0edac616ae6ef4d03ec8c5836711c0a544aec02d25c1ff44740f83a53f63",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "ECD (SPED Contábil) na importação e apuração recomposta dos meses com EFD-Contribuições vazia: vendas da NFC-e/NF-e e do ECF, compras do SPED Fiscal, comparadas com o DARF e a ECD"
+    "Conferência do período mais clara: meses refeitos pela ECD aparecem como 'Resolvido pela ECD' e notas soltas abaixo de R$ 1.000 como 'Valor pequeno', sem travar o período; a estimativa não lista mais os meses recompostos"
   ]
 }
