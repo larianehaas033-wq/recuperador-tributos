@@ -157,7 +157,7 @@ const REGRAS = [
 const DUVIDAS = [
   ['O programa transmite o SPED?', 'Não. Ele entrega o arquivo corrigido; você passa no PVA, assina e transmite.'],
   ['A guia no Domínio não bateu com o programa.', 'Confira as notas que o Domínio não importa (por exemplo, saída emitida por terceiro, como retorno de troca). Lance à mão ou faça o ajuste no Domínio, sem mexer no arquivo que vai ser transmitido.'],
-  ['Como atualizo o programa?', 'No servidor: Configurações → "Procurar atualização do programa". Ele também atualiza sozinho de segunda a sexta, entre 8h e 9h. Nos outros computadores, aperte Ctrl + F5.'],
+  ['Como atualizo o programa?', 'No servidor: Configurações → "Procurar atualização do programa". Ele também atualiza sozinho de segunda a sexta, entre 8h e 9h. Janela que ficou aberta durante a atualização recarrega sozinha em até 1 minuto (ou ao voltar para ela); se não recarregar, aperte Ctrl + F5.'],
   ['Onde ficam os dados?', 'No servidor, em %LOCALAPPDATA%\\RecuperadorTributos. Antes de uma atualização grande, copie essa pasta com o programa fechado.'],
   ['Esqueci a senha do administrador.', 'Use o recuperador de senha do pacote de continuidade, no próprio servidor.'],
 ]

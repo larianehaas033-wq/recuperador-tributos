@@ -65,12 +65,20 @@ function Principal({ sessao }) {
   const [atualizando, setAtualizando] = useState(false)
   const [versao, setVersao] = useState(null)
   const [baixando, setBaixando] = useState(false)
-  const carregarVersao = useCallback(() => api.get('/api/versao').then(setVersao).catch(() => {}), [])
+  // versão com que esta tela foi aberta: se o programa foi atualizado por outra janela (ou pelo Claude), a tela que
+  // ficou aberta ainda mostra a versão antiga. Ao perceber a troca, recarrega sozinha.
+  const versaoTela = useRef(null)
+  const carregarVersao = useCallback(() => api.get('/api/versao').then((v) => {
+    if (versaoTela.current === null) versaoTela.current = v?.atual || ''
+    else if (v?.atual && versaoTela.current && v.atual !== versaoTela.current) { window.location.reload(); return }
+    setVersao(v)
+  }).catch(() => {}), [])
   useEffect(() => {
     carregarVersao()
-    const t = setInterval(carregarVersao, 5 * 60 * 1000)  // a verificação na internet roda em segundo plano
+    const t = setInterval(carregarVersao, 60 * 1000)  // só lê o estado local; a verificação na internet roda em segundo plano
     window.addEventListener('versao-verificada', carregarVersao)
-    return () => { clearInterval(t); window.removeEventListener('versao-verificada', carregarVersao) }
+    window.addEventListener('focus', carregarVersao)
+    return () => { clearInterval(t); window.removeEventListener('versao-verificada', carregarVersao); window.removeEventListener('focus', carregarVersao) }
   }, [carregarVersao])
 
   // reabre o programa na mesma janela: o servidor reinicia com a versão nova e a tela recarrega sozinha
