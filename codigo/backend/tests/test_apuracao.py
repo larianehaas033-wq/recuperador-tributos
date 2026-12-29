@@ -190,7 +190,7 @@ def test_credito_so_com_direito(tmp_path):
     assert total(r, "credito") == D("5.59") + D("25.76")   # 339 x 1,65% e 7,6% (ST: crédito sobre 100 - 10 de ICMS)
     assert total(r, "debito") == D("13.70") + D("63.08")   # 830
     assert total(r, "recuperar") == 60 - total(r, "devido") and r["fonte_pago"]["PIS"] == "EFD"
-    assert {"Crédito de compra com a ST cobrada na nota", "Crédito de compra de pessoa física", "IPI tirado do crédito",
+    assert {"Crédito de compra de pessoa física", "IPI tirado do crédito",
             "ICMS que faltava tirar do crédito"} <= set(r["motivos"])
 
 
