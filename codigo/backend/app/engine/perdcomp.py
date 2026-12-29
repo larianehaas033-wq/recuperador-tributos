@@ -85,13 +85,24 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
         con, "SELECT * FROM perdcomp_darf WHERE empresa_id=?", (eid,))}
     efds = {(r["periodo_ini"] or "")[:7]: r for r in db.rows(
         con, "SELECT * FROM arquivos_sped WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (eid,))}
+    declarado = {(r["periodo"], r["tributo"]): r["v"] for r in db.rows(con, SQL_DEVIDO, (eid,))}
     regime_atual = con.execute("SELECT regime FROM empresas WHERE id=?", (eid,)).fetchone()["regime"]
 
     conf = resumo.get("conferencia") or {}  # só os meses da análise
     ini, fim = conf.get("ini", "0000-00"), conf.get("fim", "9999-99")
-    fora = vendas_fora_da_efd(con, eid, ini, fim)
+    # mês refeito pela análise: a venda fora da EFD que está no SPED Fiscal já entrou na conta e o pago já foi comparado com
+    # o devido certo. Só continua como aviso a venda que não está em nenhum SPED, e só no mês em que há pedido
+    refeitos = {m["periodo"]: m["situacao"] for m in (resumo.get("apuracao") or {}).get("meses", [])}
+    fora = []
+    for x in vendas_fora_da_efd(con, eid, ini, fim):
+        if x["periodo"] in refeitos:
+            if refeitos[x["periodo"]] != "PEDIR" or x["notas"] == x["no_fiscal"]:
+                continue
+            x = dict(x, notas=x["notas"] - x["no_fiscal"], valor=round(x["valor"] - x["valor_no_fiscal"], 2),
+                     imposto=round(x["imposto"] - x["imposto_no_fiscal"], 2))
+        fora.append(x)
     pago_a_mais, em_aberto = pago_x_efd(con, eid, darfs)   # dívida de qualquer mês atinge a restituição: sem filtro
-    pago_a_mais = [x for x in pago_a_mais if ini <= x["periodo"] <= fim]
+    pago_a_mais = [x for x in pago_a_mais if ini <= x["periodo"] <= fim and x["periodo"] not in refeitos]
     fora_no_mes = {x["periodo"]: x for x in fora}
     out, a_pagar = [], []
     for c in competencias:
@@ -141,6 +152,7 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
             "periodo": per, "tributo": trib,
             "codigo_receita": darf.get("codigo") or ("" if regime in ("MISTO", "SIMPLES_NACIONAL", "") else
                                CODIGO_RECEITA[(trib, regime == "LUCRO_REAL")]),
+            "devido_efd": declarado.get((per, trib), 0.0) if efd else None,   # o da EFD entregue; recolhido é o pago
             "recolhido": c["recolhido"], "bruto": c["bruto"], "desconto": c["desconto"],
             "saldo_credor": r2(D(c["saldo_credor"]) - do_saldo), "restituivel": c["restituivel"],
             "principal_indevido": principal, "acrescimos": acrescimos, "valor_pedido": r2(principal + acrescimos),
@@ -153,7 +165,7 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
             "darf": {k: darf.get(k) for k in CAMPOS}, "falta": falta,
             "situacao": "ENVIADO" if enviado else ("PRONTO" if not falta else "FALTA"),
         })
-    return {"empresa_id": eid, "fichas": out, "a_pagar": a_pagar, "vendas_fora": fora,
+    return {"empresa_id": eid, "fichas": out, "a_pagar": a_pagar, "vendas_fora": fora, "refeitos": sorted(refeitos),
             "pago_diferente": pago_a_mais, "em_aberto": em_aberto,
             "total_pedido": r2(sum((f["valor_pedido"] for f in out), ZERO)),
             "prontos": sum(f["situacao"] == "PRONTO" for f in out),

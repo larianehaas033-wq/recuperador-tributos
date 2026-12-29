@@ -348,10 +348,6 @@ def cruzar(con, empresa_id: int, periodo: str | None = None) -> dict:
     periodos_esc = defaultdict(set)  # origem -> meses escriturados
     for a in arquivos:
         periodos_esc["SPED_ICMS" if a["tipo"] == "EFD_ICMS_IPI" else "SPED_CONTRIB"].add(a["p"])
-        if not a["assinado"]:
-            nome = "EFD ICMS/IPI" if a["tipo"] == "EFD_ICMS_IPI" else "EFD-Contribuições"
-            avisos.append(f"{nome} {a['p'][5:]}/{a['p'][:4]} sem assinatura digital: é o arquivo do sistema, ainda "
-                          "não transmitido. O cruzamento serve para corrigir antes de transmitir.")
     if not arquivos:
         return dict(empresa_id=empresa_id, periodo=periodo, inconsistencias=[], avisos=[
             "Importe a EFD ICMS/IPI ou a EFD-Contribuições do mês para cruzar com as notas."], resumo=_resumo([], {}))

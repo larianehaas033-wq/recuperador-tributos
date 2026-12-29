@@ -154,7 +154,7 @@ class MotorIcms:
         out += self._credito_nao_apurado()
         saidas = self.xml_itens.filter(pl.col("ind_oper") == "1")
         if not self.xml_itens.height:
-            avisos.append("Sem XMLs importados: as teses de ICMS que dependem do item da venda não foram analisadas.")
+            avisos.append("Para procurar também crédito de ICMS nas vendas, importe os XMLs ou a planilha de itens.")
         out += self._st_tributado(saidas)
         if self.modal:
             out += self._ressarcimento(saidas)
@@ -164,8 +164,6 @@ class MotorIcms:
                           "alíquota não foram analisados.")
         if self.periodos and self.xml_notas.height:
             out += self._cruzamento()
-        elif self.xml_notas.height:
-            avisos.append("Sem EFD ICMS/IPI importada: o cruzamento XML x SPED não foi feito.")
         return out, avisos
 
     # -------------------------------------------------------------- ST tributada de novo

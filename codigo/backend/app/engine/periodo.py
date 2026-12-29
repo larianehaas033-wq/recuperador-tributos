@@ -7,6 +7,8 @@ Situação de cada mês, do ponto de vista do PIS/COFINS:
   retificadora que não foi importada, ou a EFD foi entregue sem essas vendas. O imposto pode ter sido declarado na DCTF e
   pago mesmo assim: só a DCTF/DCTFWeb e o DARF do mês dizem;
 - SEM_DADOS: falta a EFD-Contribuições (nada de PIS/COFINS é calculado);
+- REFEITO: a EFD deixou vendas de fora (ou não foi entregue), mas a análise refaz o mês com o SPED Fiscal e as notas:
+  nada a conferir. Antes da análise vale a previsão (Lucro Real com SPED Fiscal); depois, os meses de fato refeitos;
 - ECD: a EFD veio sem as vendas (ou não foi entregue), mas a ECD tem o PIS/COFINS do mês: a análise refaz a apuração
   (apuração recomposta). Para pedir, falta só retificar ou entregar a EFD;
 Toda diferença tem de ser explicada nota por nota, até o centavo: não há valor pequeno que se ignore.
@@ -83,18 +85,22 @@ def vendas_fora_da_efd(con, empresa_id: int, ini: str = "0000-00", fim: str = "9
             (empresa_id, ini, fim, *cfops)):
         if r["periodo"] in com_efd - por_total and r["chave"] and r["chave"] not in na_efd:
             x = meses.setdefault(r["periodo"], dict(periodo=r["periodo"], notas=0, valor=0.0, imposto=0.0,
-                                                    no_fiscal=0, valor_no_fiscal=0.0))
+                                                    no_fiscal=0, valor_no_fiscal=0.0, imposto_no_fiscal=0.0))
             x["notas"] += 1
             if r["chave"] in no_fiscal:  # está no SPED Fiscal do mês: a EFD-Contribuições deixou a venda de fora
                 x["no_fiscal"] += 1
                 x["valor_no_fiscal"] += r["vl_doc"] or 0
+                x["imposto_no_fiscal"] += r["imposto"] or 0
             x["valor"] += r["vl_doc"] or 0
             x["imposto"] += r["imposto"] or 0
-    return [dict(x, valor=round(x["valor"], 2), imposto=round(x["imposto"], 2), valor_no_fiscal=round(x["valor_no_fiscal"], 2))
+    return [dict(x, valor=round(x["valor"], 2), imposto=round(x["imposto"], 2), valor_no_fiscal=round(x["valor_no_fiscal"], 2),
+                 imposto_no_fiscal=round(x["imposto_no_fiscal"], 2))
             for _, x in sorted(meses.items())]
 
 
-def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | None = None) -> dict:
+def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | None = None,
+                     refeitos: set | None = None) -> dict:
+    """refeitos: meses que a análise refez; None (antes da análise) usa a previsão."""
     if regimes is None:
         from .runner import regimes_por_periodo
         regimes, _ = regimes_por_periodo(con, empresa_id)
@@ -198,6 +204,13 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
             conferir.append(dict(tipo="ENTREGAR_EFD" if contrib is None else "RETIFICAR_EFD",
                                  texto="EFD-Contribuições não entregue: entregar (o cálculo usou a ECD)" if contrib is None
                                  else "EFD-Contribuições sem as vendas: retificar (o cálculo usou a ECD)"))
+        refeito = m in refeitos if refeitos is not None else (
+            sit in ("FORA_EFD", "CONFERIDO") and icms is not None and regimes.get(m) in ("LUCRO_REAL", "MISTO"))
+        if refeito:
+            if sit != "INCOMPLETO":   # sem os produtos de uma venda, o valor ainda pode mudar: continua faltando
+                sit = "REFEITO"
+                faltas = []
+            conferir = [x for x in conferir if x["tipo"] == "SEM_ASSINATURA"]
         if icms is None:
             falta_icms.append(dict(tipo="EFD_ICMS_IPI", texto="EFD ICMS/IPI"))
         if m not in xml_compra:
@@ -206,7 +219,7 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                           xml_compra=m in xml_compra, simples=contrib is None and regimes.get(m) == "SIMPLES_NACIONAL",
                           vendas=d["vendas"], vendas_com_itens=d["vendas"] - d["vendas_sem"],
                           valor_sem_itens=round(d["valor_sem"], 2), consolidada=m in consolidada,
-                          fora_efd=fora_efd, valor_fora_efd=round(valor_fora, 2),
+                          refeito=refeito, fora_efd=fora_efd, valor_fora_efd=round(valor_fora, 2),
                           conferido=dict(conferidos[m]) if m in conferidos else None, ecd=m in com_ecd,
                           fora_no_fiscal=fora_lista.get(m, {}).get("no_fiscal", 0),
                           valor_fora_no_fiscal=fora_lista.get(m, {}).get("valor_no_fiscal", 0.0),
@@ -227,9 +240,9 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                          "AND NOT (periodo BETWEEN ? AND ?)", (empresa_id, ini, fim)).fetchone()["n"]
     n_canc = con.execute("SELECT count(*) n FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND cancelada=1 "
                          "AND periodo BETWEEN ? AND ?", (empresa_id, ini, fim)).fetchone()["n"]
-    ok = sum(1 for x in meses if x["situacao"] in ("OK", "ECD"))
+    ok = sum(1 for x in meses if x["situacao"] in ("OK", "ECD", "REFEITO"))
     conf = [x for x in meses if x["situacao"] == "CONFERIDO"]
-    nd = sorted((x for x in meses if x["fora_efd"] and x["situacao"] not in ("CONFERIDO", "ECD")),
+    nd = sorted((x for x in meses if x["fora_efd"] and not x["refeito"] and x["situacao"] not in ("CONFERIDO", "ECD")),
                 key=lambda x: -x["valor_fora_efd"])
     nao_decl = dict(meses=sorted(x["periodo"] for x in nd), notas=sum(x["fora_efd"] for x in nd),
                     valor=round(sum(x["valor_fora_efd"] for x in nd), 2),
@@ -258,6 +271,6 @@ def aviso(conf: dict) -> str | None:
     if nd["notas"]:
         valor = f"{nd['valor']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         out += (f" Em {_lista(nd['meses'])} há {_pl(nd['notas'], 'nota', 'notas')} de venda (R$ {valor}) autorizadas na SEFAZ "
-                "que não estão na EFD-Contribuições importada: conferir se existe retificadora e, na DCTF/DCTFWeb e no DARF "
-                "do mês, se o imposto foi declarado e pago.")
+                "fora da EFD-Contribuições, que o programa não conseguiu incluir: importe a retificadora ou o SPED Fiscal do "
+                "mês.")
     return out

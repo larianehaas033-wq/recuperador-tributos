@@ -138,6 +138,7 @@ class Apurador:
         from ..parsers.ecd_fatos import ler_fatos
         self.base, self.arq, self.X, self.canc, self.pagos = base, arquivos, itens, canceladas, pagos
         self.pago_ecd, self.aluguel_resposta, self.revisoes = pago_ecd or {}, aluguel, revisoes or {}
+        self.ecd_bruto: dict = {}   # (mês, tributo): (débito, crédito) da contabilidade
         self.vendas = (base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"}
         cc = base.cfops("entrada_revenda") | base.cfops("entrada_credito")
         self.compras = cc | {"2" + k[1:] for k in cc}
@@ -456,21 +457,26 @@ class Apurador:
         F, extras = self._bloco_f(ctx, E)
         ajustes = self._ajustes(per, E, ap)
         M, res, blocos1 = self._bloco_m(ap, ajustes, per)
-        pago, fonte = {}, {}
+        pago, fonte, decl = {}, {}, {}
         for trib, reg in (("PIS", "M200"), ("COFINS", "M600")):
+            # débito e crédito que formaram o valor declarado: da EFD ou, se ela veio zerada, da contabilidade
+            m = next((p for p in E if p[1] == reg), None) if proprio else None
+            deb, cred = (f(m[2]), f(m[3]) + f(m[4])) if m else (Z, Z)
+            decl[trib] = (deb, cred) if deb else self.ecd_bruto.get((per, trib), (Z, Z))
             if (per, trib) in self.pagos:
                 pago[trib], fonte[trib] = D(str(self.pagos[(per, trib)])), "DARF"
             else:
-                decl = next((f(p[13]) for p in E if p[1] == reg), Z) if proprio else Z
+                valor = next((f(p[13]) for p in E if p[1] == reg), Z) if proprio else Z
                 pela_ecd = self.pago_ecd.get((per, trib))
-                if decl or not pela_ecd:
-                    pago[trib], fonte[trib] = decl, "EFD"
+                if valor or not pela_ecd:
+                    pago[trib], fonte[trib] = valor, "EFD"
                 else:
                     pago[trib], fonte[trib] = r2(D(str(pela_ecd))), "ECD"
         out = dict(periodo=per, pago={t: pago[t] for t in pago}, fonte_pago=fonte, devido={t: res[t]["devido"] for t in res},
                    debito={t: res[t]["debito"] for t in res}, credito={t: res[t]["credito"] for t in res},
                    sobra={t: res[t]["sobra"] for t in res}, recuperar={t: pago[t] - res[t]["devido"] for t in res},
                    vendas=ap.trib + ap.ntot - extras, refeita=not proprio or not tem_venda,
+                   declarado=decl,
                    motivos={k: r2(v) for k, v in ap.motivos.items() if abs(v) >= D("0.01")}, avisos=ap.avisos)
         self._situacao(out, ap, S, E)
         if linhas:
@@ -866,8 +872,6 @@ class Apurador:
         if falta > max(vendas * D("0.01"), D(1000)):
             conferir.append(f"faltam reduções Z do ECF: o contador do equipamento andou {n(falta)} sem cupom no "
                             "SPED Fiscal. Peça ao técnico a leitura da memória fiscal")
-        elif falta:
-            out["avisos"].append(f"O contador do ECF andou {n(falta)} sem redução Z no SPED Fiscal (menos de 1% da venda).")
         if ecd and D(str(ecd)) - vendas > max(D(str(ecd)) * D("0.01"), D(1000)):
             conferir.append(f"a contabilidade mostra {n(D(str(ecd)) - vendas)} de venda a mais que as notas")
         if vendas and ap.sem_item > vendas * D("0.05"):
@@ -990,7 +994,10 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None) -> Apurador
         pagos[(r["periodo"], r["tributo"])] += r["principal"]
     ecd = {(r["periodo"], r["tributo"]): max((r["debito"] or 0) - (r["credito"] or 0), 0) for r in con.execute(
         "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
-    return Apurador(base, arq, itens, canceladas, dict(pagos), ecd, resposta(con, empresa_id, "aluguel"), revisoes)
+    ap = Apurador(base, arq, itens, canceladas, dict(pagos), ecd, resposta(con, empresa_id, "aluguel"), revisoes)
+    ap.ecd_bruto = {(r["periodo"], r["tributo"]): (D(str(r["debito"] or 0)), D(str(r["credito"] or 0))) for r in con.execute(
+        "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
+    return ap
 
 
 TESE = "APURACAO_REFEITA"
@@ -1017,13 +1024,20 @@ def refazer(ap: Apurador, dentro, selic: dict, hoje, progress=None) -> dict | No
         r["total"], r["total_corrigido"] = sum(r["recuperar"].values(), Z), sum(r["corrigido"].values(), Z)
         if any(r["sobra"].values()):
             r["avisos"].append(f"Sobra crédito de {n(sum(r['sobra'].values()))} para os meses seguintes: não foi usado na conta.")
+        # de onde vem a diferença, fechando com o total: vendas, crédito das compras e o que foi pago além do declarado
+        decl = r.pop("declarado")
+        vendas = sum((decl[t][0] - r["debito"][t] for t in TRIBUTOS), Z)
+        compras = sum((r["credito"][t] - decl[t][1] for t in TRIBUTOS), Z)
+        r["origem"] = {"vendas": r2(vendas), "compras": r2(compras), "outros": r2(r["total"] - r2(vendas) - r2(compras))}
         r["motivos"] = sorted(({"motivo": k, "valor": v} for k, v in r["motivos"].items()), key=lambda x: -abs(x["valor"]))
         meses.append(r)
     if not meses:
         return None
     soma = lambda s, c="total": r2(sum((m[c] for m in meses if m["situacao"] == s), Z))  # noqa: E731
     sem_nome = [m["periodo"] for m in meses if m["aluguel_sem_nome"] > 0]
+    a_pedir = [m["origem"] for m in meses if m["situacao"] == "PEDIR"]
     return {
+        "origem": {k: r2(sum((o[k] for o in a_pedir), Z)) for k in ("vendas", "compras", "outros")},
         "meses": meses, "nao_refeitos": fora, "pedir": soma("PEDIR"), "pedir_corrigido": soma("PEDIR", "total_corrigido"),
         "qtd_pedir": sum(m["situacao"] == "PEDIR" for m in meses), "conferir": soma("CONFERIR"),
         "pago_a_menos": -soma("SEM_VALOR") if soma("SEM_VALOR") < 0 else Z,

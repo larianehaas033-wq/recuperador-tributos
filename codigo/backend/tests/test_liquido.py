@@ -34,7 +34,7 @@ def risco(valor, tese="RISCO_CRED_MONOFASICO", **kw):
 
 
 def apurar(creditos, apuracoes, selic=SELIC):
-    _aplicar_limites(creditos, apuracoes, selic, HOJE, [])
+    _aplicar_limites(creditos, apuracoes, selic, HOJE)
     liq, res = apurar_liquido(creditos, apuracoes, selic, HOJE, BASE), _resumo(creditos, BASE)
     assert liq["bruto"] == res["total_corrigido"] + res["total_saldo_credor"]
     assert liq["liquido"] == liq["bruto"] - liq["desconto"]

@@ -58,5 +58,5 @@ def test_sped_fiscal_sozinho_regime_manual_e_st_debitado():
                 for r in rows if r["tese"] == "ICMS_ST_TRIBUTADO_C190")
     assert st == [("5405", "000", 7.0, "BAIXA", "800"), ("5405", "060", 17.0, "ALTA", "800")]
     avisos = json.loads(con.execute("SELECT avisos_json FROM analises WHERE id=?", (aid,)).fetchone()[0])
-    assert any("informado manualmente" in a for a in avisos)
+    assert not any("informado manualmente" in a for a in avisos)   # foi a pessoa que informou
     assert not any("REGIME NÃO IDENTIFICADO" in a for a in avisos)

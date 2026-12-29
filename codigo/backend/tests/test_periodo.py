@@ -167,7 +167,7 @@ def test_periodos_somados_dao_o_total_e_so_falam_dos_seus_meses(emp):
     assert (a["periodo_ini"], a["periodo_fim"], a["filtro_ini"], a["filtro_fim"]) == ("2024-01", "2024-12", "2024-01", "2024-12")
     assert {x[0] for x in a["creditos"]} == {"2024-01", "2024-02"}
     assert any("DADOS INCOMPLETOS" in x and "1 de 12" in x for x in a["avisos"])
-    assert any(x.startswith("4 notas de venda") for x in a["avisos"]) and any("ATENÇÃO: 1 notas de venda" in x for x in a["avisos"])
+    assert not any("notas de venda estão só" in x for x in a["avisos"])
     assert not any("2023" in x or "2025" in x for x in a["avisos"] if "Regime" in x or "sem assinatura" in x or "M200" in x)
     assert tudo["filtro_ini"] is None and tudo["resumo"]["conferencia"]["ini"] == "2023-12"
     # revisar um NCM refaz a mesma análise: o período não pode se perder

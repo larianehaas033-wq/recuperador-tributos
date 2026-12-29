@@ -58,30 +58,29 @@ def presenca(con, empresa_id: int) -> dict[str, set[str]]:
 
 def faltando(con, empresa_id: int) -> list[dict]:
     p = presenca(con, empresa_id)
-    avisos = []
+    avisos, ja = [], {}
     for tipo, nome in TIPOS.items():
         tem = p[tipo]
         if len(tem) < 2:
             continue
         buracos = [m for m in _meses_entre(min(tem), max(tem)) if m not in tem]
+        ja[tipo] = set(buracos)
         if buracos:
             avisos.append(dict(tipo=tipo, meses=buracos,
-                               mensagem=f"Faltam meses de {nome} no meio do período: {_lista(buracos)}."))
+                               mensagem=f"{nome}: {_lista(buracos)}."))
     sem_itens = sorted(p["NFCE_RESUMO"] - p["NFCE"] - p["ECF"])
     if sem_itens:
         avisos.append(dict(tipo="NFCE_ITENS", meses=sem_itens,
-                           mensagem="A EFD-Contribuições traz as NFC-e só no resumo e faltam os itens das NFC-e "
-                                    f"(planilha de itens do DF-e ou XML): {_lista(sem_itens)}. Sem eles, as vendas por "
-                                    "NFC-e desses meses não entram na análise de PIS/COFINS."))
+                           mensagem="Itens das NFC-e (planilha de itens do DF-e ou XML): "
+                                    f"{_lista(sem_itens)}. Sem eles, essas vendas ficam fora do PIS/COFINS."))
     outros = (p["NFE"] | p["NFCE"] | p["EFD_ICMS_IPI"])
-    sem_contrib = sorted(outros - p["EFD_CONTRIB"])
+    sem_contrib = sorted(outros - p["EFD_CONTRIB"] - ja.get("EFD_CONTRIB", set()))
     if sem_contrib and p["EFD_CONTRIB"]:
         avisos.append(dict(tipo="SEM_EFD_CONTRIB", meses=sem_contrib,
-                           mensagem=f"Meses com notas ou EFD ICMS/IPI e sem a EFD-Contribuições: {_lista(sem_contrib)}. "
-                                    "O PIS/COFINS desses meses não é analisado."))
+                           mensagem=f"EFD-Contribuições: {_lista(sem_contrib)}."))
     if p["EFD_ICMS_IPI"]:
-        sem_icms = sorted(p["EFD_CONTRIB"] - p["EFD_ICMS_IPI"])
+        sem_icms = sorted(p["EFD_CONTRIB"] - p["EFD_ICMS_IPI"] - ja.get("EFD_ICMS_IPI", set()))
         if sem_icms:
             avisos.append(dict(tipo="SEM_EFD_ICMS", meses=sem_icms,
-                               mensagem=f"Meses com EFD-Contribuições e sem a EFD ICMS/IPI: {_lista(sem_icms)}."))
+                               mensagem=f"EFD ICMS/IPI: {_lista(sem_icms)}."))
     return avisos

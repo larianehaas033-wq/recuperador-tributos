@@ -958,6 +958,17 @@ async def perdcomp_pagamentos(aid: int, files: list[UploadFile]):
         return {**r, "fichas": perdcomp.fichas(con, aid)}
 
 
+@app.post("/api/analises/{aid}/perdcomp/lista")
+def perdcomp_lista(aid: int):
+    """Excel com uma linha por DARF, para usar na hora do pedido no e-CAC."""
+    from .reports.provas import lista_pedidos
+    _exigir_liquido(aid)
+    try:
+        return lista_pedidos(aid)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @app.post("/api/analises/{aid}/perdcomp/pacote")
 def perdcomp_pacote(aid: int):
     """Monta o ZIP das provas (pode demorar: leva os itens e os XMLs); a tela baixa quando termina."""

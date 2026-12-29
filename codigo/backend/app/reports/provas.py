@@ -55,7 +55,7 @@ DOCUMENTOS = [
 PASSOS = [
     ("Baixe este pacote ANTES de importar a EFD retificadora no programa.",
      "A retificadora substitui a original na análise, e a prova do erro deixa de aparecer."),
-    ("Confira o DARF de cada mês.", "No e-CAC, veja a data de arrecadação e o valor e preencha na tela Provas PER/DCOMP."),
+    ("Confira o DARF de cada mês.", "No e-CAC, o comprovante tem de ter a mesma data e o mesmo valor da lista dos pedidos."),
     ("Retifique a EFD-Contribuições.", "Corrija os itens das abas \"Itens pagos a mais\" e \"Crédito a retirar\" da memória "
      "de cálculo. As duas correções vão juntas, no mesmo mês."),
     ("Retifique a declaração do débito.", "DCTF para os meses até 12/2024; DCTFWeb, pelo MIT, de 01/2025 em diante. "
@@ -172,7 +172,7 @@ def _excel(destino: Path, aid: int, f: dict, base, arquivos: list[dict], refeita
         ("Situação", 18, ""), ("O que falta", 70, ""), ("Nº do PER/DCOMP", 28, "")],
         ([_mes(x["periodo"]), x["tributo"], x["codigo_receita"] or "ver DARF",
           _data_br(x["pago_em"]) + (" (estimada)" if x["pago_em_estimado"] else ""), x["darf"]["num_darf"],
-          x["darf"]["principal"], x["recolhido"], x["bruto"], x["desconto"], x["saldo_credor"], x["valor_certo"],
+          x["darf"]["principal"], x["devido_efd"], x["bruto"], x["desconto"], x["saldo_credor"], x["valor_certo"],
           x["principal_indevido"], x["acrescimos"], x["valor_pedido"], _data_br(x["prazo_final"]), x["declaracao"],
           SITUACAO[x["situacao"]], "; ".join(x["falta"]), x["darf"]["num_perdcomp"]] for x in f["fichas"]),
         "Nenhum mês com valor a pedir.")
@@ -288,17 +288,15 @@ def _leia_primeiro(destino: Path, e: dict, f: dict, faltando: list[str]) -> None
                   for x in f["em_aberto"]], (30, 30, 41, 41, 40), direita=(2, 3, 4))
     if f["pago_diferente"]:
         d.titulo("Atenção: o pago é maior que o devido na EFD")
-        d.texto("Nestes meses o DARF não bate com a EFD-Contribuições. Confira a DCTF ou a DCTFWeb do mês. Se a EFD está "
-                "zerada ou sem parte das vendas, ela precisa ser refeita antes: o que sobra do DARF não é todo pago a mais.")
+        d.texto("O programa não conseguiu refazer estes meses. Confira se a EFD tem todas as vendas: se faltar, o que sobra do "
+                "DARF não é todo pago a mais.")
         d.tabela(["Mês", "Tributo", "Pago no DARF", "Devido na EFD", "Diferença"],
                  [[_mes(x["periodo"]), x["tributo"], _brl(x["pago"]), _brl(x["efd"]), _brl(x["diferenca"])]
                   for x in f["pago_diferente"]], (30, 30, 41, 41, 40), direita=(2, 3, 4))
     if f["vendas_fora"]:
         d.titulo("Atenção: vendas que não estão na EFD")
-        d.texto("Estas notas foram autorizadas na SEFAZ e não aparecem na EFD-Contribuições do mês. Confira a "
-                "declaração do mês (DCTF ou DCTFWeb). Se o PIS/COFINS está lá, o imposto foi declarado: falta retificar a EFD "
-                "e conferir se foi pago. Se não está, o imposto é devido e pode passar do que há a recuperar. Resolva isso "
-                "antes de enviar qualquer pedido.")
+        d.texto("O programa não conseguiu incluir estas vendas na conta. O imposto delas diminui o valor a pedir: inclua na EFD "
+                "retificadora e analise de novo antes de enviar o pedido.")
         d.tabela(["Mês", "Notas", "Valor das vendas", "PIS/COFINS nas notas"],
                  [[_mes(x["periodo"]), str(x["notas"]), _brl(x["valor"]), _brl(x["imposto"])] for x in f["vendas_fora"]],
                  (40, 32, 55, 55), direita=(1, 2, 3))
@@ -381,7 +379,7 @@ def _memorial(destino: Path, a: dict, e: dict, f: dict, aid: int, base, n_xml: i
     d.tabela(["Mês", "Tributo", "Código", "Pago em", "Devido na EFD", "Valor certo", "A maior"],
              [[_mes(x["periodo"]), x["tributo"], x["codigo_receita"] or "ver DARF",
                _data_br(x["pago_em"]) if not x["pago_em_estimado"] else "a informar",
-               _brl(x["recolhido"]) if x["recolhido"] is not None else "a conferir",
+               _brl(x["devido_efd"]) if x["devido_efd"] is not None else "sem EFD",
                _brl(x["valor_certo"]) if x["valor_certo"] is not None else "a conferir", _brl(x["valor_pedido"])] for x in fs]
              + [["Total", "", "", "", "", "", _brl(f["total_pedido"])]], (16, 20, 20, 26, 34, 34, 32), (4, 5, 6))
     if any(D(x["acrescimos"]) > 0 for x in fs):
@@ -470,6 +468,32 @@ def _procurar_xmls(origens: list[Path], chaves: set[str]):
                 continue
 
 
+def _lista(destino: Path, f: dict) -> None:
+    """Uma linha por DARF, com o que o PER/DCOMP Web pede."""
+    p = _Planilha()
+    linhas = [[i, _mes(x["periodo"]), x["tributo"], x["codigo_receita"] or "ver DARF",
+               _data_br(x["pago_em"]) if not x["pago_em_estimado"] else "falta o DARF", x["darf"]["num_darf"] or "falta o DARF",
+               x["darf"]["principal"], x["valor_pedido"], _data_br(x["prazo_final"]), x["valor_certo"], x["declaracao"]]
+              for i, x in enumerate(f["fichas"], 1)]
+    linhas.append(["Total", None, None, None, None, None, None, f["total_pedido"], None, None, None])
+    p.aba("Pedidos", [("Nº", 7, ""), ("Período", 10, ""), ("Tributo", 10, ""), ("Código da receita", 11, ""), ("Data do pagamento", 14, ""),
+                      ("Nº do DARF", 24, ""), ("Valor pago", 14, "R$"), ("Valor a pedir (sem Selic)", 16, "R$"), ("Pedir até", 12, ""),
+                      ("Valor certo do mês, para a declaração", 18, "R$"), ("Declaração a retificar antes", 20, "")], linhas)
+    p.wb.save(destino)
+
+
+def lista_pedidos(aid: int) -> dict:
+    with db.tx() as con:
+        f = pc.fichas(con, aid)
+        nome = con.execute("SELECT nome FROM empresas WHERE id=?", (f["empresa_id"],)).fetchone()["nome"]
+    if not f["fichas"]:
+        raise ValueError("Esta análise não tem PIS/COFINS a pedir de volta.")
+    nome = "".join(ch for ch in (nome or "empresa") if ch.isalnum() or ch in " -_")[:40].strip().replace(" ", "_")
+    saida = _livre(config.DATA_DIR / "relatorios" / f"Lista_dos_pedidos_{nome}_analise{aid}.xlsx")
+    _lista(saida, f)
+    return {"nome": saida.name, "caminho": str(saida)}
+
+
 def gerar_pacote(aid: int, progress=None, hoje: date | None = None) -> dict:
     import hashlib
     import shutil
@@ -532,6 +556,8 @@ def gerar_pacote(aid: int, progress=None, hoje: date | None = None) -> dict:
             refeita = json.loads(a["resumo_json"] or "{}").get("apuracao")
             _excel(tmp / "m.xlsx", aid, f, base, arquivos, refeita)
             z.write(tmp / "m.xlsx", "2 - Memoria de calculo.xlsx")
+            _lista(tmp / "p.xlsx", f)
+            z.write(tmp / "p.xlsx", "0 - Lista dos pedidos.xlsx")
             avisar("Escrevendo o memorial", 0.9)
             _memorial(tmp / "m.pdf", a, e, f, aid, base, achados, refeita)
             z.write(tmp / "m.pdf", "1 - Memorial do credito.pdf")

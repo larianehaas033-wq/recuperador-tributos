@@ -287,6 +287,11 @@ def test_da_importacao_ao_pedido_e_a_efd_retificada(tmp_path):
     assert liq["liquido"] == ref["pedir_corrigido"] and round(liq["bruto"] - liq["desconto"], 2) == liq["liquido"]
     assert float(f["total_pedido"]) == ref["pedir"]
     assert any("PVA" in x for x in f["fichas"][0]["falta"])
+    # o mês refeito não deixa alerta: a venda fora da EFD já entrou na conta e o pago já foi comparado
+    mes = r["conferencia"]["meses"][0]
+    assert mes["fora_efd"] == 0 and mes["refeito"] and r["conferencia"]["completo"] and [x["tipo"] for x in mes["conferir"]] == ["SEM_ASSINATURA"]
+    assert f["vendas_fora"] == f["pago_diferente"] == [] and f["refeitos"] == ["2024-01"]
+    assert round(sum(ref["origem"].values()), 2) == ref["pedir"] and ref["origem"] == ref["meses"][0]["origem"]
 
     from app.reports.efd_retificada import gerar
     from app.reports.relatorios import gerar_excel, gerar_pdf
@@ -300,6 +305,11 @@ def test_da_importacao_ao_pedido_e_a_efd_retificada(tmp_path):
     cnt = Counter(p[1] for p in L)
     assert all(cnt[p[2]] == int(p[3]) for p in L if p[1] == "9900")
     assert [p[25] for p in L if p[1] == "C170"] == ["06", "73"]   # bebida fria no varejo: alíquota zero
+    from openpyxl import load_workbook
+    from app.reports.provas import lista_pedidos
+    ws = load_workbook(lista_pedidos(aid)["caminho"]).active
+    assert [c.value for c in ws[1]][:3] == ["Nº", "Período", "Tributo"] and ws.max_row == 4   # PIS, COFINS e o total
+    assert round(ws.cell(4, 8).value, 2) == ref["pedir"]
     assert gerar_excel(aid).is_file() and gerar_pdf(aid).is_file()
     from app.reports.provas import gerar_pacote
     assert Path(gerar_pacote(aid)["caminho"]).is_file()

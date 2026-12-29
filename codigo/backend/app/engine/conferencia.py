@@ -100,8 +100,6 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
     avisos = []
     ultimo = f"{periodo}-{calendar.monthrange(int(periodo[:4]), int(periodo[5:]))[1]:02d}"
     prox = f"{int(periodo[:4]) + (periodo[5:] == '12')}-{int(periodo[5:]) % 12 + 1:02d}"
-    if not any(a["assinado"] for a in arq if a["id"] == id_arq):
-        avisos.append("EFD ICMS/IPI sem assinatura digital (arquivo do sistema, ainda não transmitido).")
 
     entradas_sped = {n["chave"] for n in sped if n["ind_oper"] == "0"}
     resultado = {}
@@ -119,8 +117,6 @@ def conferir(con, empresa_id: int, periodo: str) -> dict:
             tem_sefaz = any(x["modelo"] == mod and x["periodo"] == periodo for x in xml_todas)
             if not tem_sefaz:
                 linhas.append(dict(modelo=MODELO.get(mod, mod), sefaz=None, sped=_r(tot_b), dif=None, bate=None))
-                avisos.append(f"{'Saídas' if oper == '1' else 'Entradas'} em {MODELO.get(mod, 'modelo ' + mod)}: não há "
-                              f"XML/planilha do SEFAZ de {periodo[5:]}/{periodo[:4]} importada; só o total do SPED aparece.")
                 continue
             tot_a = _zero()
             for x in a:

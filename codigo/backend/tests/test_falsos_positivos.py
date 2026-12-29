@@ -120,7 +120,7 @@ def test_regime_identificado_por_competencia_e_conflito():
     """)
     reg, av = regimes_por_periodo(con, 1)
     assert reg == {"2021-05": "SIMPLES_NACIONAL", "2022-01": "LUCRO_PRESUMIDO", "2023-01": "LUCRO_REAL"}
-    assert any("por competência" in a for a in av) and any("2023-01" in a and "CRT" in a for a in av)
+    assert len(av) == 1 and "2023-01" in av[0] and "CRT" in av[0]   # só o conflito: o regime de cada mês não pede nada
     vazio = sqlite3.connect(":memory:")
     vazio.row_factory = sqlite3.Row
     vazio.executescript("CREATE TABLE arquivos_sped (empresa_id, tipo, periodo_ini, regime);"

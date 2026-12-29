@@ -5,66 +5,6 @@ import { Aviso, Icon } from './ui'
 const mes = (p) => `${p.slice(5, 7)}/${p.slice(0, 4)}`
 const n = (v) => v.toLocaleString('pt-BR')
 const lista = (ms) => ms.map(mes).join(', ')
-const SIT = {
-  OK: ['Completo', 'bg-green-50 text-ok'],
-  INCOMPLETO: ['Incompleto', 'bg-amber-100 text-amber-800'],
-  FORA_EFD: ['Vendas fora da EFD', 'bg-red-50 text-bad'],
-  SEM_DADOS: ['Falta arquivo', 'bg-red-50 text-bad'],
-  CONFERIDO: ['Conferido', 'bg-navy-100 text-navy'],
-  ECD: ['Resolvido pela ECD', 'bg-sky-50 text-sky-800'],
-}
-// O que se sabe das vendas fora da EFD-Contribuições do mês, para dizer a causa e o que fazer
-function foraTexto(m, mm) {
-  const fora = m.fora_efd - m.fora_no_fiscal
-  const partes = []
-  if (m.fora_no_fiscal > 0) partes.push(`${m.fora_no_fiscal === m.fora_efd ? (m.fora_efd === 1 ? 'A nota está' : `As ${n(m.fora_efd)} notas estão`) : `${n(m.fora_no_fiscal)} (${brl(m.valor_fora_no_fiscal)}) estão`} no SPED Fiscal.`)
-  if (fora > 0) partes.push(`${fora === 1 ? (m.fora_efd === 1 ? 'A nota não está' : '1 não está') : `${n(fora)} não estão`} nem no SPED Fiscal: confira no portal da SEFAZ.`)
-  partes.push(`Retificar a EFD-Contribuições de ${mm}.`)
-  return partes.join(' ')
-}
-
-// Última coluna do mês a mês: o mês entra inteiro no cálculo (✓) ou falta algo (✗), com o motivo
-function Calculo({ m }) {
-  const mm = mes(m.periodo)
-  const semVendas = !m.vendas && !m.consolidada
-  // o que buscar para o mês entrar inteiro no cálculo
-  const r = {
-    SEM_DADOS: m.simples
-      ? [`faltam as notas de venda de ${mm}`, `Baixe a planilha de itens das NF-e/NFC-e de ${mm} no SAT (DF-e) e importe.`]
-      : [`falta a EFD-Contribuições de ${mm}`, `Baixe no ReceitanetBX (SPED Contribuições, período ${mm}). Se não aparecer, ela não foi entregue: precisa ser transmitida. Se há NFC-e do mês, a análise estima o valor por elas.`],
-    INCOMPLETO: [`faltam os produtos de ${n(m.vendas - m.vendas_com_itens)} nota(s)`, `Baixe a planilha de itens das NFC-e/NF-e de ${mm} no SAT (DF-e) e importe. Se já importou, são notas canceladas ou de outro mês: veja a malha.`],
-    FORA_EFD: semVendas
-      ? [`EFD de ${mm} entregue sem as vendas`, `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, não há arquivo a buscar: a EFD precisa ser retificada com as vendas (confira o imposto na DCTF/DCTFWeb).`]
-      : [`${n(m.fora_efd)} nota(s) fora da EFD (${brl(m.valor_fora_efd)})`, foraTexto(m, mm)],
-    CONFERIDO: [`conferido; ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`, `Só entram depois que a EFD de ${mm} for retificada e importada.`],
-  }[m.situacao]
-  if (m.situacao === 'ECD') {
-    const t = 'Apuração recomposta: a análise refaz o PIS/COFINS do mês pelas NFC-e/NF-e, cupons (ECF) e compras do SPED Fiscal, com as regras da data, e compara com o DARF pago e a ECD. Para pedir, retificar a EFD e a DCTF do mês.'
-    return (
-      <span className="inline-flex items-start gap-2" title={t}>
-        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-100 text-base font-bold text-sky-700">↻</span>
-        <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-sky-800">recomposto pela ECD</span><br /><span className="text-muted">Calculado com prova contábil. Para pedir: {m.efd_contrib ? 'retificar a EFD' : 'entregar a EFD de ' + mm} e a DCTF.</span></span>
-      </span>
-    )
-  }
-  if (m.fora_efd > 0 && (m.situacao === 'FORA_EFD' || m.situacao === 'CONFERIDO')) {
-    const t = `As ${n(m.fora_efd)} venda(s) fora da EFD entram no cálculo pela NFC-e/NF-e${semVendas ? ' e o crédito das compras pelo SPED Fiscal' : ''}. Sai separado, fora dos totais. ${r[1]}`
-    return (
-      <span className="inline-flex items-start gap-2" title={t}>
-        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-base font-bold text-amber-700">!</span>
-        <span className="max-w-[19rem] text-xs leading-snug"><span className="font-semibold text-amber-800">{semVendas ? 'EFD sem as vendas' : 'a EFD deixou vendas de fora'}</span><br /><span className="text-muted">{r[1]}</span></span>
-      </span>
-    )
-  }
-  if (!r) return <span title="O mês entra inteiro no cálculo" className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-base font-bold text-ok">✓</span>
-  return (
-    <span className="inline-flex items-start gap-2" title={r[1]}>
-      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-100 text-base font-bold text-bad">✗</span>
-      <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-bad">{r[0]}</span><br /><span className="text-muted">{r[1]}</span></span>
-    </span>
-  )
-}
-
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
 const MES_CURTO = (v) => `${MESES[Number(v.slice(5, 7)) - 1]}/${v.slice(0, 4)}`

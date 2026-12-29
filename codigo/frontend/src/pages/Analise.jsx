@@ -2,7 +2,6 @@ import React, { Fragment, useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { aguardar, api, brl, cnpj, competencia, dataHora, NATUREZA, VIA } from '../api'
 import { Aviso, Confianca, Icon, Kpi, Progresso, Titulo } from '../ui'
-import { Conferencia } from '../Periodo'
 import ProvasPerdcomp from './ProvasPerdcomp'
 
 const CORES = { PIS: '#0B1F3A', COFINS: '#4E6A93', ICMS: '#C9A24B' }
@@ -157,11 +156,6 @@ function Operacao({ id, op, dados, teses }) {
   if (!dados) return <Aviso tipo="info">Analise de novo para ver este painel.</Aviso>
   return (
     <div className="space-y-4">
-      {saida && dados.notas_sem_produtos > 0 && (
-        <Aviso tipo="erro">
-          {dados.notas_sem_produtos} notas de venda ({brl(dados.valor_sem_produtos)}) estão só resumidas na EFD-Contribuições (NFC-e, registro C175), sem os produtos. Importe os XMLs dessas NFC-e e analise de novo: o valor a recuperar vai mudar.
-        </Aviso>
-      )}
       <div className="grid gap-3 md:grid-cols-4">
         <Kpi rotulo={saida ? 'Vendas examinadas' : 'Compras examinadas'} valor={brl(dados.valor_operacoes)}
           detalhe={`${dados.notas} notas · ${dados.itens} itens`} />
@@ -186,7 +180,7 @@ function RevisaoNcm({ id, ncms, teses, onMudou }) {
   }
   return (
     <div className="space-y-3">
-      <Aviso tipo="ok">Esta conferência é opcional. O programa já confere cada NCM pela lista legal, pela descrição do produto e pelos XMLs de compra. Use os botões só se quiser corrigir um caso específico: <b>Confirmar</b> leva o NCM para os totais, <b>Descartar</b> tira o NCM desta tese para este cliente.</Aviso>
+      <div className="text-sm text-muted">Opcional: <b>Confirmar</b> leva o NCM para os totais; <b>Descartar</b> tira o NCM desta tese para este cliente.</div>
       {job && <Progresso job={job} />}
       <div className="card overflow-hidden">
         <table className="w-full">
@@ -363,11 +357,91 @@ function Liquido({ l, verItens }) {
   )
 }
 
-const SIT = { PEDIR: ['A pedir', 'text-ok'], SEM_VALOR: ['Sem valor a pedir', 'text-muted'], CONFERIR: ['Conferir antes', 'text-warn'] }
+const mesAno = (p) => `${p.slice(5, 7)}/${p.slice(0, 4)}`
+const meses = (l) => l.map(mesAno).join(', ')
+
+// Avisos que não pedem nada à pessoa: o detalhe técnico fica no Excel e nas provas. As versões antigas gravavam mais deles
+const SEM_ACAO = /^(DADOS INCOMPLETOS|ESTIMATIVA em|APURAÇÃO RECOMPOSTA|Regime i|Nas competências do regime cumulativo|Mês sem EFD-Contribuições|Fontes oficiais|Sem EFD ICMS|Sem XMLs|Para procurar também|EFD-Contribuições consolidada|LC 224\/2025:|Em .* a EFD-Contribuições não traz a apuração|Competências sem apuração)|estão só resumidas na\s+EFD-Contribuições/
+
+// O que depende da pessoa, em ordem. O que o programa resolveu sozinho não aparece
+function ProximoPasso({ r, avisos, empresaId, onResponder, ir, verProvas }) {
+  const [erro, setErro] = useState(null)
+  const c = r.conferencia, ap = r.apuracao
+  const responder = async (valor) => {
+    setErro(null)
+    try {
+      await api.post(`/api/empresas/${empresaId}/apuracao/resposta`, { pergunta: 'aluguel', valor })
+      onResponder()
+    } catch (e) { setErro(e.message) }
+  }
+  const itens = []
+  const add = (k, texto, acao) => itens.push({ k, texto, acao })
+  // sem a conta mês a mês, falta de arquivo muda o valor inteiro; com ela, o mês sai como "Fora do pedido" no quadro
+  if (!ap) for (const x of (c?.importar || []).filter((x) => x.essencial)) add(x.tipo, <><b>Importe {x.nome}</b>: {meses(x.meses)}.</>, <button className="btn-ghost !py-1 text-xs" onClick={() => ir('importar')}>Importar</button>)
+  for (const t of avisos) add(t, t.replace(/^ATENÇÃO: /, '').replace(/^./, (l) => l.toUpperCase()))
+  if (ap) {
+    const semDarf = ap.meses.filter((m) => Object.values(m.fonte_pago).some((f) => f !== 'DARF')).map((m) => m.periodo)
+    if (semDarf.length) add('darf', <><b>Envie a lista de pagamentos do e-CAC</b>{semDarf.length === ap.meses.length ? '' : ` (falta ${meses(semDarf)})`}: o total pode mudar.</>,
+      <button className="btn-ghost !py-1 text-xs" onClick={verProvas}>Enviar</button>)
+    if (ap.aluguel && !ap.aluguel.resposta) add('aluguel', <><b>Quem recebe o aluguel da loja?</b> Se for empresa, há mais {brl(ap.aluguel.valor)} a recuperar, com o contrato como prova.</>,
+      <span className="flex gap-2"><button className="btn-ghost !py-1 text-xs" onClick={() => responder('PESSOA')}>Pessoa física</button><button className="btn-ghost !py-1 text-xs" onClick={() => responder('EMPRESA')}>Empresa (CNPJ)</button></span>)
+    if (ap.qtd_pedir > 0) {
+      add('efd', <><b>Baixe as EFD retificadas</b> no quadro abaixo, valide no PVA e transmita.</>)
+      add('dctf', <><b>Retifique a DCTF</b> (até 12/2024) e a DCTFWeb (de 01/2025 em diante) com o valor da lista dos pedidos.</>)
+      add('pedir', <><b>Faça os pedidos no e-CAC</b> com a lista e as provas.</>, <button className="btn-ghost !py-1 text-xs" onClick={verProvas}>Ver os pedidos</button>)
+    }
+  }
+  if (!itens.length) return null
+  return (
+    <div className="card mb-6 p-5">
+      <div className="mb-3 font-semibold text-navy">Próximo passo</div>
+      <ol className="space-y-2">
+        {itens.map((x, i) => (
+          <li key={x.k} className="flex flex-wrap items-start gap-3 text-sm">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-bold text-white">{i + 1}</span>
+            <span className="min-w-[260px] flex-1 pt-0.5">{x.texto}</span>{x.acao}
+          </li>
+        ))}
+      </ol>
+      {erro && <div className="mt-3"><Aviso tipo="erro">{erro}</Aviso></div>}
+    </div>
+  )
+}
+
+const ORIGEM = [
+  ['vendas', 'Imposto cobrado a mais nas vendas'],
+  ['compras', 'Crédito de compra sem direito, já descontado', 'Crédito de compra a que a empresa tinha direito'],
+  ['outros', 'Pago acima do que estava na declaração', 'Pago abaixo do que estava na declaração'],
+]
+const nomeOrigem = ([k, mais, menos], v) => (k === 'compras' ? (v > 0 ? menos : mais) : k === 'vendas' && v < 0 ? 'Imposto que faltava nas vendas e nas outras receitas' : v < 0 ? menos : mais)
+
+// De onde vem o valor: a conta que fecha com o total, os produtos e a lei
+function Origem({ o, total, ncms }) {
+  if (!o) return null
+  const produtos = (tese) => [...new Set(ncms.filter((n) => n.tese === tese && n.confianca === 'ALTA' && n.descricao).map((n) => n.descricao.trim()))].slice(0, 6).join(', ')
+  const leis = [
+    ['Produtos de alíquota zero', 'PISCOF_ALIQ_ZERO_SAIDA', 'Lei 10.925/2004, art. 1º; Lei 13.097/2015'],
+    ['Produtos monofásicos (o imposto já foi pago pela indústria)', 'PISCOF_MONO_SAIDA', 'Lei 10.147/2000; Lei 10.485/2002; Lei 10.833/2003'],
+  ].map(([t, k, lei]) => ({ t, lei, p: produtos(k) })).filter((x) => x.p)
+  return (
+    <div className="card mb-6 p-5">
+      <div className="mb-2 font-semibold text-navy">De onde vem o valor</div>
+      <div className="max-w-2xl text-sm">
+        {ORIGEM.filter(([k]) => Math.abs(o[k]) >= 0.01).map((x) => (
+          <div key={x[0]} className="flex justify-between gap-4 py-1"><span>{nomeOrigem(x, o[x[0]])}</span><span className={`num ${o[x[0]] < 0 ? 'text-bad' : ''}`}>{brl(o[x[0]])}</span></div>
+        ))}
+        <div className="mt-1 flex justify-between gap-4 border-t border-line pt-2 font-bold text-navy"><span>PIS/COFINS a pedir</span><span className="num">{brl(total)}</span></div>
+      </div>
+      <div className="mt-3 space-y-1 text-xs text-muted">
+        {leis.map((x) => <div key={x.t}><b className="text-ink">{x.t}:</b> {x.p}. {x.lei}.</div>)}
+        <div><b className="text-ink">ICMS dentro da base do PIS/COFINS:</b> STF, Tema 69; Lei 14.592/2023.</div>
+      </div>
+    </div>
+  )
+}
 
 // Cada mês refeito com todos os arquivos do cliente: pago x devido, o porquê e a EFD retificada
-function Apuracao({ r, id, empresaId, onResponder }) {
-  const [aberto, setAberto] = useState(null)
+function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
   const [job, setJob] = useState(null)
   const [erro, setErro] = useState(null)
   const [pronto, setPronto] = useState(null)
@@ -387,65 +461,48 @@ function Apuracao({ r, id, empresaId, onResponder }) {
       onResponder()
     } catch (e) { setErro(e.message) }
   }
-  const outros = r.meses.filter((m) => m.situacao !== 'PEDIR')
+  // o mês que não entra diz só o motivo, em poucas palavras; o detalhe está no Excel
+  const curto = (t) => t.split(/: | \(|\. /)[0]
+  const linhas = [...r.meses, ...r.nao_refeitos.map((x) => ({ periodo: x.periodo, fora: x.motivo })), ...semArquivo.map((x) => ({ periodo: x, fora: 'falta a EFD-Contribuições' }))]
+    .sort((x, y) => x.periodo.localeCompare(y.periodo))
   return (
     <div className="card mb-6 p-5" id="apuracao">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-3xl">
-          <div className="font-semibold text-navy">PIS/COFINS refeito mês a mês: {brl(r.pedir)} a pedir em {r.qtd_pedir} {r.qtd_pedir === 1 ? 'mês' : 'meses'}{r.pedir_corrigido > r.pedir ? ` (${brl(r.pedir_corrigido)} com Selic)` : ''}</div>
-          <p className="mt-1 text-xs text-muted">O programa refez a conta de cada mês com todas as notas, os cupons e a contabilidade (ECD) e comparou com o que foi pago. Na dúvida, usa o entendimento da Receita. Clique no mês para ver o que estava diferente.</p>
+        <div>
+          <div className="font-semibold text-navy">PIS/COFINS mês a mês: {brl(r.pedir)} a pedir em {r.qtd_pedir} {r.qtd_pedir === 1 ? 'mês' : 'meses'}{r.pedir_corrigido > r.pedir ? ` (${brl(r.pedir_corrigido)} com Selic)` : ''}</div>
+          <p className="mt-1 text-xs text-muted">O que foi pago menos o que era devido. Só a sobra é pedida.</p>
         </div>
         <button className="btn-primary" disabled={!!job} onClick={gerar}><Icon name="excel" />{job ? 'Gerando...' : 'Baixar EFD retificadas'}</button>
       </div>
       {job && <div className="mb-3"><Progresso job={job} /></div>}
       {erro && <div className="mb-3"><Aviso tipo="erro">{erro}</Aviso></div>}
-      {pronto && <div className="mb-3"><Aviso tipo="ok"><b>{pronto.nome}</b> foi para a sua pasta <b>Downloads</b>: {pronto.arquivos} arquivos, {pronto.pedir} para validar no PVA. Comece pelo LEIA-ME.</Aviso></div>}
-      {r.aluguel && (
-        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
-          <b>Quem recebe o aluguel da loja?</b> A contabilidade não diz em {r.aluguel.meses.map(competencia).join(', ')}. Se for uma empresa, há mais {brl(r.aluguel.valor)} de crédito, com o contrato como prova. {r.aluguel.resposta ? '' : 'Sem resposta, o crédito fica fora.'}
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button className={r.aluguel.resposta === 'PESSOA' ? 'btn-primary' : 'btn-ghost'} disabled={!!job} onClick={() => responder('PESSOA')}>Pessoa física</button>
-            <button className={r.aluguel.resposta === 'EMPRESA' ? 'btn-primary' : 'btn-ghost'} disabled={!!job} onClick={() => responder('EMPRESA')}>Empresa (CNPJ)</button>
-          </div>
-        </div>
-      )}
+      {pronto && <div className="mb-3"><Aviso tipo="ok"><b>{pronto.nome}</b> foi para a sua pasta <b>Downloads</b>: {pronto.pedir} arquivos para validar no PVA.</Aviso></div>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-navy-50"><tr>
-            <th className="th">Mês</th><th className="th">Situação</th><th className="th text-right">Pago</th><th className="th text-right">Débito certo</th>
-            <th className="th text-right">Crédito certo</th><th className="th text-right">Devido</th><th className="th text-right">Diferença</th>
+            <th className="th">Mês</th><th className="th text-right">Pago</th><th className="th text-right">Devido certo</th>
+            <th className="th text-right">A recuperar</th><th className="th">Situação</th>
           </tr></thead>
           <tbody>
-            {r.meses.map((m) => (
-              <Fragment key={m.periodo}>
-                <tr className="cursor-pointer hover:bg-navy-50/60" onClick={() => setAberto(aberto === m.periodo ? null : m.periodo)}>
-                  <td className="td num font-semibold">{aberto === m.periodo ? '▾' : '▸'} {competencia(m.periodo)}</td>
-                  <td className={`td text-xs font-semibold ${SIT[m.situacao][1]}`}>{SIT[m.situacao][0]}</td>
-                  <td className="td num text-right">{brl(soma(m.pago))}</td>
-                  <td className="td num text-right">{brl(soma(m.debito))}</td>
-                  <td className="td num text-right">{brl(soma(m.credito))}</td>
-                  <td className="td num text-right">{brl(soma(m.devido))}</td>
-                  <td className={`td num text-right font-semibold ${m.situacao === 'PEDIR' ? 'text-navy' : m.total < 0 ? 'text-bad' : 'text-muted'}`}>{brl(m.total)}</td>
-                </tr>
-                {aberto === m.periodo && (
-                  <tr><td className="td bg-navy-50/40 text-xs" colSpan={7}>
-                    {m.conferir.map((t) => <div key={t} className="mb-1 font-semibold text-warn">Conferir: {t}.</div>)}
-                    <div className="mb-1 font-semibold text-navy">O que estava diferente do certo na declaração (efeito no imposto)</div>
-                    {m.motivos.map((x) => <div key={x.motivo} className="flex max-w-xl justify-between gap-4 py-0.5"><span>{x.motivo}</span><span className={`num ${x.valor < 0 ? 'text-ok' : 'text-bad'}`}>{x.valor > 0 ? '+' : ''}{brl(x.valor)}</span></div>)}
-                    {m.receita_ecd != null && <div className="mt-1 text-muted">Vendas usadas: {brl(m.vendas)}. Receita na contabilidade: {brl(m.receita_ecd)}.</div>}
-                    {m.avisos.map((t) => <div key={t} className="mt-1 text-muted">{t}</div>)}
-                  </td></tr>
-                )}
-              </Fragment>
+            {linhas.map((m) => m.fora ? (
+              <tr key={m.periodo}><td className="td num font-semibold">{competencia(m.periodo)}</td><td className="td" /><td className="td" /><td className="td num text-right">—</td>
+                <td className="td text-xs"><b className="text-warn">Fora do pedido:</b> {curto(m.fora)}</td></tr>
+            ) : (
+              <tr key={m.periodo}>
+                <td className="td num font-semibold">{competencia(m.periodo)}</td>
+                <td className="td num text-right">{brl(soma(m.pago))}</td>
+                <td className="td num text-right">{m.situacao === 'CONFERIR' ? '—' : brl(soma(m.devido))}</td>
+                <td className="td num text-right font-semibold text-navy">{m.situacao === 'PEDIR' ? brl(m.total) : '—'}</td>
+                <td className="td text-xs">{m.situacao === 'CONFERIR' ? <><b className="text-warn">Fora do pedido:</b> {m.conferir.map(curto).join('; ')}</>
+                  : <span className={`font-semibold ${m.situacao === 'PEDIR' ? 'text-ok' : 'text-muted'}`}>{m.situacao === 'PEDIR' ? 'A pedir' : 'Nada a pedir'}</span>}</td>
+              </tr>
             ))}
           </tbody>
         </table>
       </div>
       <div className="mt-3 space-y-1 text-xs text-muted">
-        {outros.length > 0 && <div>Só os meses "A pedir" entram no total.{r.conferir > 0 && <> Em "Conferir antes" há {brl(r.conferir)} que podem mudar.</>}{r.pago_a_menos > 0 && <> Nos meses "Sem valor a pedir", o devido passa do pago em {brl(r.pago_a_menos)}: ao retificar um deles, essa diferença aparece a pagar.</>}</div>}
-        {r.energia > 0 && <div>Conta de luz sem crédito tomado: até {brl(r.energia)} a mais, fora do total. É estimativa pela contabilidade; precisa das faturas da distribuidora em nome da empresa.</div>}
-        {r.nao_refeitos.length > 0 && <div>Meses que o programa não refaz: {r.nao_refeitos.map((x) => `${competencia(x.periodo)} (${x.motivo})`).join('; ')}. Neles vale a conta item a item.</div>}
-        <div>Valores sem Selic. A EFD retificada precisa ser validada no PVA antes de transmitir.</div>
+        {r.energia > 0 && <div>Dá para somar até {brl(r.energia)} da conta de luz, se houver as faturas em nome da empresa.</div>}
+        {r.aluguel?.resposta && <div>Aluguel recebido por {r.aluguel.resposta === 'PESSOA' ? 'pessoa física: sem crédito' : 'empresa: com crédito'}. <button className="font-semibold text-navy underline" onClick={() => responder(r.aluguel.resposta === 'PESSOA' ? 'EMPRESA' : 'PESSOA')}>Mudar para {r.aluguel.resposta === 'PESSOA' ? 'empresa' : 'pessoa física'}</button></div>}
       </div>
     </div>
   )
@@ -548,7 +605,7 @@ function Estimativa({ e }) {
 
 export default function Analise({ id, ir }) {
   const [d, setD] = useState(null)
-  const [aba, setAba] = useState('teses')
+  const [abaEscolhida, setAba] = useState(null)
   const [filtro, setFiltro] = useState({})
   const [job, setJob] = useState(null)
   const [gerando, setGerando] = useState(null)
@@ -572,8 +629,12 @@ export default function Analise({ id, ir }) {
   const r = a.resumo
   const e = d.empresa
   const teses = a.teses_info
-  // o quadro "Dados usados nesta análise" já diz o que falta; a frase fica para o Excel e o PDF
-  const avisos = (a.avisos || []).filter((t) => !(r.conferencia && t.startsWith('DADOS INCOMPLETOS')))
+  const avisos = (a.avisos || []).filter((t) => !SEM_ACAO.test(t))
+  const icms = r.liquido?.por_tributo?.ICMS?.liquido || 0
+  const contaPorTese = !r.apuracao || r.apuracao.nao_refeitos.length > 0   // sem isso, vale o quadro mês a mês
+  const comConta = new Set(r.apuracao ? [...r.apuracao.meses, ...r.apuracao.nao_refeitos].map((m) => m.periodo) : [])
+  const semArquivo = r.apuracao ? (r.conferencia?.meses || []).filter((m) => m.situacao === 'SEM_DADOS' && !comConta.has(m.periodo)).map((m) => m.periodo) : []
+  const riscos = r.liquido ? r.liquido.outros_riscos : r.riscos
 
   const reanalisar = async () => {
     const { job: j } = await api.post(`/api/empresas/${e.id}/analisar`, a.filtro_ini ? { ini: a.filtro_ini, fim: a.filtro_fim } : {})
@@ -582,6 +643,7 @@ export default function Analise({ id, ir }) {
     ir('analise', nova)
   }
 
+  const aba = abaEscolhida || (r.apuracao?.qtd_pedir ? 'provas' : 'teses')
   const verItens = (tese) => { setFiltro({ tese }); setAba('itens') }
 
   return (
@@ -598,25 +660,28 @@ export default function Analise({ id, ir }) {
 
       {job && <div className="mb-4"><Progresso job={job} /></div>}
       {arquivo && <div className="mb-4"><ArquivoGerado arquivo={arquivo} /></div>}
-      {r.conferencia && <div className="card mb-5 p-5"><div className="mb-3 font-semibold text-navy">Dados usados nesta análise</div><Conferencia c={r.conferencia} /></div>}
-      {avisos.length > 0 && <div className="mb-5 space-y-2">{avisos.map((t, i) => <Aviso key={i}>{t}</Aviso>)}</div>}
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Kpi rotulo="Líquido a recuperar" valor={r.liquido ? brl(r.liquido.liquido) : '—'} detalhe={r.liquido?.refeitos ? 'Pago menos o devido, mês a mês' : r.liquido ? 'Já sem o crédito tomado errado nas compras' : 'Clique em "Analisar de novo"'} destaque />
-        <Kpi rotulo="Encontrado (bruto)" valor={brl((r.total_corrigido || 0) + (r.total_saldo_credor || 0))} detalhe="Com Selic, antes do desconto" />
-        <Kpi rotulo="Não comprovado" valor={brl(r.a_verificar)} tom="verificar" detalhe="Fora dos totais; motivo em cada item" />
-        <Kpi rotulo="Riscos" valor={brl(r.riscos)} tom="risco" detalhe={r.liquido?.desconto ? `${brl(r.liquido.outros_riscos)} fora do desconto` : 'Podem ser cobrados da empresa'} />
-        <Kpi rotulo="Perdido pelo prazo" valor={brl(r.prescrito)} detalhe={`Corte: ${a.data_corte_prescricao}`} />
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Kpi rotulo="Líquido a recuperar" valor={r.liquido ? brl(r.liquido.liquido) : '—'} destaque detalhe={r.liquido ? undefined : 'Clique em "Analisar de novo"'} />
+        {r.liquido && icms > 0 && <>
+          <Kpi rotulo="PIS/COFINS" valor={brl(r.liquido.liquido - icms)} detalhe="Pedido na Receita Federal" />
+          <Kpi rotulo="ICMS" valor={brl(icms)} detalhe="Pedido no Estado" />
+        </>}
+        {contaPorTese && r.a_verificar > 0 && <Kpi rotulo="Não comprovado" valor={brl(r.a_verificar)} tom="verificar" detalhe="Fora do total" />}
+        {contaPorTese && riscos > 0 && <Kpi rotulo="Riscos" valor={brl(riscos)} tom="risco" detalhe="Podem ser cobrados da empresa" />}
+        {r.prescrito > 0 && <Kpi rotulo="Perdido pelo prazo" valor={brl(r.prescrito)} detalhe="Mais de 5 anos" />}
       </div>
 
-      {r.liquido
-        ? <Liquido l={r.liquido} verItens={verItens} />
-        : <div className="mb-6"><Aviso>Esta análise foi feita numa versão anterior, sem o desconto do crédito tomado errado nas compras. <b>Não passe este total ao cliente:</b> clique em "Analisar de novo".</Aviso></div>}
-      {r.apuracao && <Apuracao r={r.apuracao} id={id} empresaId={e.id} onResponder={reanalisar} />}
+      {!r.liquido && <div className="mb-6"><Aviso><b>Não passe este total ao cliente:</b> a análise é antiga. Clique em "Analisar de novo".</Aviso></div>}
+      <ProximoPasso r={r} avisos={avisos} empresaId={e.id} onResponder={reanalisar} ir={ir}
+        verProvas={() => { setAba('provas'); setTimeout(() => document.getElementById('abas')?.scrollIntoView({ behavior: 'smooth' }), 50) }} />
+      {r.apuracao && <Apuracao r={r.apuracao} id={id} empresaId={e.id} onResponder={reanalisar} semArquivo={semArquivo} />}
+      {r.apuracao && <Origem o={r.apuracao.origem} total={r.apuracao.pedir} ncms={d.ncms} />}
+      {r.liquido && contaPorTese && <Liquido l={r.liquido} verItens={verItens} />}
       {r.recomposicao && <Recomposicao r={r.recomposicao} />}
       {r.estimativa && <Estimativa e={r.estimativa} />}
 
-      <div className="mb-6 grid gap-4 lg:grid-cols-3">
+      {contaPorTese && <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <div className="card p-5 lg:col-span-2">
           <div className="mb-2 font-semibold text-navy">Valores por competência (bruto)</div>
           <div className="h-64">
@@ -641,12 +706,11 @@ export default function Analise({ id, ir }) {
               <span className="num font-semibold">{r.liquido ? brl(r.liquido.por_tributo[t].liquido) : '—'}</span>
             </div>
           ))}
-          <div className="mt-3 text-xs text-muted">Selic até {a.selic_ate ? competencia(a.selic_ate) : 'não carregada'}. Só entram valores comprovados automaticamente pela lei e pelos arquivos do cliente. O crédito tomado errado nas compras já foi descontado; os outros riscos ficam fora.</div>
         </div>
-      </div>
+      </div>}
 
-      <div className="mb-4 flex flex-wrap gap-1 border-b border-line">
-        {[['teses', 'Por tese'], ['saidas', 'Saídas auditadas'], ['entradas', 'Entradas auditadas'], ['cadastro', 'Cadastro tributário'], ['itens', 'Todos os itens'], ['ncm', `Revisão de NCM (${d.ncms.length})`], ['roteiro', 'Como recuperar'], ['provas', 'Provas PER/DCOMP']].map(([k, n]) => (
+      <div id="abas" className="mb-4 flex flex-wrap gap-1 border-b border-line">
+        {[['provas', 'Provas PER/DCOMP'], ['teses', 'Por tese'], ['saidas', 'Saídas auditadas'], ['entradas', 'Entradas auditadas'], ['cadastro', 'Cadastro tributário'], ['itens', 'Todos os itens'], ['ncm', `Revisão de NCM (${d.ncms.length})`], ['roteiro', 'Como recuperar']].map(([k, n]) => (
           <button key={k} onClick={() => { setAba(k); if (k === 'itens') setFiltro({}) }}
             className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold ${aba === k ? 'border-gold text-navy' : 'border-transparent text-muted hover:text-navy'}`}>{n}</button>
         ))}

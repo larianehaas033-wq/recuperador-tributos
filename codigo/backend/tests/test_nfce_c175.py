@@ -70,8 +70,8 @@ def test_nfce_resumida_usa_itens_do_xml_e_avisa_o_que_falta():
         ("PIS", 1.65, "700", "1"), ("COFINS", 7.6, "700", "1")}
     import json
     avisos = json.loads(con.execute("SELECT avisos_json FROM analises WHERE id=?", (aid,)).fetchone()[0])
-    assert any("1 notas de venda" in a and "lidos dos XMLs" in a for a in avisos)
-    assert any("ATENÇÃO: 1 notas de venda (R$ 100,00)" in a and "C175" in a for a in avisos)
+    assert len([a for a in avisos if "Planilha de itens" in a]) == 1   # o que falta aparece uma vez só
+    assert not any("C175" in a for a in avisos)
     res = json.loads(con.execute("SELECT resumo_json FROM analises WHERE id=?", (aid,)).fetchone()[0])
     s = res["operacoes"]["SAIDA"]
     assert (s["notas"], s["itens"], s["valor_operacoes"], s["notas_sem_produtos"], s["valor_sem_produtos"]) == \

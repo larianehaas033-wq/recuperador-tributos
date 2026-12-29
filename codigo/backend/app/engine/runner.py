@@ -86,13 +86,14 @@ def _produtos(con, empresa_id: int) -> dict:
     return {r["cod_item"]: dict(r) for r in rows}
 
 
-def _aplicar_limites(creditos: list[Credito], apuracoes: dict, selic: dict, hoje: date, avisos: list) -> None:
+def _aplicar_limites(creditos: list[Credito], apuracoes: dict, selic: dict, hoje: date) -> set:
     """Divide cada valor entre restituível (vira dinheiro/compensação, corrigido pela Selic) e saldo credor.
 
     PIS/COFINS: por competência, o que reduz a contribuição devida só vira restituição até o valor
     efetivamente recolhido (M200/M600 campo 13). Débito indevido é alocado antes dos créditos extemporâneos.
     ICMS: a restituição é tratada pelo valor apurado (cada UF tem rito próprio); créditos de entrada ficam
     como crédito a lançar.
+    Volta os meses em que o limite não pôde ser aplicado (sem M200/M600).
     """
     grupos: dict[tuple, list[Credito]] = defaultdict(list)
     sem_apuracao = set()
@@ -135,9 +136,7 @@ def _aplicar_limites(creditos: list[Credito], apuracoes: dict, selic: dict, hoje
             c.valor_corrigido = r2(c.valor_restituivel * (1 + f / 100)) if f is not None else c.valor_restituivel
         elif c.natureza != "RISCO":
             c.valor_corrigido = ZERO
-    if sem_apuracao:
-        avisos.append("Competências sem apuração (M200/M600) importada: " + ", ".join(sorted(sem_apuracao))
-                      + ". O limite do valor recolhido não foi aplicado nelas.")
+    return sem_apuracao
 
 
 NOME_REGIME = {"LUCRO_REAL": "Lucro Real (não cumulativo)", "LUCRO_PRESUMIDO": "Lucro Presumido (cumulativo)",
@@ -280,8 +279,6 @@ def regimes_por_periodo(con, empresa_id: int, periodo: tuple[str, str] | None = 
         divergente = sorted(p for p in meses if dentro(p) and p in regimes and regimes[p] != manual)
         for p in meses:
             regimes.setdefault(p, manual)
-        avisos.append(f"Regime informado manualmente: {NOME_REGIME.get(manual, manual)} (vale nos meses sem "
-                      "EFD-Contribuições).")
         # as próprias vendas no SPED Fiscal mostram se a empresa usa CSOSN (Simples) ou CST (regime normal)
         csts = [r["cst_icms"] or "" for r in con.execute(
             "SELECT a.cst_icms FROM analitico_icms a JOIN notas_fiscais n ON n.id=a.nota_id "
@@ -316,21 +313,6 @@ def regimes_por_periodo(con, empresa_id: int, periodo: tuple[str, str] | None = 
                       "vêm da EFD-Contribuições (registro 0110); a EFD ICMS/IPI (SPED Fiscal) não informa o regime. "
                       "Importe a EFD-Contribuições do mesmo período para a análise de PIS/COFINS de entradas e saídas.")
         return regimes, avisos
-    faixas, atual = [], None
-    for per in sorted(p for p in regimes if dentro(p)):
-        if atual and atual[0] == regimes[per]:
-            atual[2] = per
-        else:
-            atual = [regimes[per], per, per]
-            faixas.append(atual)
-    texto = "; ".join(f"{NOME_REGIME.get(r, r)} de {a[5:]}/{a[:4]} a {b[5:]}/{b[:4]}" for r, a, b in faixas)
-    if not faixas:
-        return regimes, avisos
-    avisos.append(("Regime identificado por competência: " if len(faixas) > 1 else "Regime identificado: ") + texto
-                  + (". Cada competência foi analisada pelas regras do seu regime." if len(faixas) > 1 else "."))
-    if any(r == "LUCRO_PRESUMIDO" for r, _, _ in faixas):
-        avisos.append("Nas competências do regime cumulativo não há crédito de entradas (Lei 10.637/2002, art. 8º, e "
-                      "Lei 10.833/2003, art. 10).")
     if conflito:
         avisos.append("ATENÇÃO: nas competências " + ", ".join(sorted(conflito)) + " a EFD-Contribuições indica "
                       "regime normal, mas as notas emitidas trazem CRT do Simples Nacional. Confirme o regime antes "
@@ -450,14 +432,12 @@ def _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms
         return vazio
     # mês sem EFD-Contribuições: vale o regime dos dois meses vizinhos, se for o mesmo
     sem_efd = sorted(set(fora["periodo"].drop_nulls().unique().to_list()) - set(meses_efd) - set(regimes))
-    presumidos = []
     for m in sem_efd:
         y, mm = int(m[:4]), int(m[5:])
         ant = f"{y - (mm == 1)}-{12 if mm == 1 else mm - 1:02d}"
         prox = f"{y + (mm == 12)}-{1 if mm == 12 else mm + 1:02d}"
         if regimes.get(ant) and regimes.get(ant) == regimes.get(prox) and regimes[ant] != "SIMPLES_NACIONAL":
             regimes[m] = regimes[ant]
-            presumidos.append(m)
     fora = fora.filter(pl.col("periodo").is_in([p for p, r in regimes.items() if r != "SIMPLES_NACIONAL"]))
     if not fora.height:
         return vazio
@@ -475,9 +455,6 @@ def _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms
                       + (" e o crédito das compras do SPED Fiscal" if meses_compras & set(vis) else "")
                       + ". O valor sai separado, fora dos totais comprovados. A fonte certa é o relatório da apuração "
                         "de quem fez a escrita; para pedir na Receita, a EFD do mês precisa ser retificada.")
-    if [m for m in presumidos if dentro(m)]:
-        avisos.append("Mês sem EFD-Contribuições, com o regime dos meses vizinhos: "
-                      + ", ".join(f"{p[5:]}/{p[:4]}" for p in presumidos if dentro(p)) + ".")
     return {"itens": pl.concat(partes, how="diagonal_relaxed"), "meses": meses, "meses_compras": meses_compras,
             "chaves": set(fora["chave"].unique().to_list()),
             "chaves_compras": set(compras["chave"].drop_nulls().unique().to_list()) if compras.height else set(),
@@ -642,6 +619,9 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             JOIN arquivos_sped a ON a.id = n.arquivo_id
             WHERE n.empresa_id=? AND a.tipo='EFD_CONTRIB' AND n.ind_oper='1' AND COALESCE(n.cancelada,0)=0
               AND NOT EXISTS (SELECT 1 FROM itens_nota i WHERE i.nota_id = n.id)""", (empresa_id,))
+        canceladas = {r["chave"] for r in con.execute(
+            "SELECT chave FROM notas_fiscais WHERE empresa_id=? AND origem='XML' AND ind_oper='1' AND cancelada=1",
+            (empresa_id,)) if r["chave"]}
         ajustes_contrib = db.rows(con, "SELECT * FROM ajustes_contrib WHERE empresa_id=?", (empresa_id,))
         contrib_arqs = db.rows(con, "SELECT substr(periodo_ini,1,7) p, le_ajustes, nome FROM arquivos_sped "
                                     "WHERE empresa_id=? AND tipo='EFD_CONTRIB'", (empresa_id,))
@@ -664,10 +644,8 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         regimes, avisos_regime = regimes_por_periodo(con, empresa_id, periodo)
         empresa["regimes"] = regimes
         faixa = periodo or periodo_importado(con, empresa_id)
-        conferencia = conferir_periodo(con, empresa_id, *faixa, regimes) if faixa else None
         ultima_atual = con.execute(
             "SELECT max(executado_em) m FROM atualizacoes WHERE status IN ('OK','SEM_MUDANCA','ALTERADA')").fetchone()["m"]
-        pendentes = [r["nome"] for r in con.execute("SELECT nome FROM fontes_monitoradas WHERE pendente_revisao=1")]
         nao_assinados = [f"{'EFD ICMS/IPI' if r['tipo'] == 'EFD_ICMS_IPI' else 'EFD-Contribuições'} "
                          f"{r['periodo_ini'][5:7]}/{r['periodo_ini'][:4]} ({r['nome']})" for r in con.execute(
             "SELECT tipo, periodo_ini, nome FROM arquivos_sped WHERE empresa_id=? AND assinado=0 "
@@ -681,8 +659,6 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
 
     if not itens_contrib.height and not xml_itens.height and not entradas_icms.height:
         avisos.append("Nenhum dado importado para esta empresa.")
-    if conferencia and (texto := aviso_periodo(conferencia)):
-        avisos.append(texto)
     avisos += avisos_regime
     if nao_assinados:
         avisos.append("ATENÇÃO: arquivo(s) SPED sem assinatura digital, ou seja, não são o arquivo transmitido ao fisco: "
@@ -691,9 +667,6 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                         "PVA/ReceitaNet) para conferir o que o fisco recebeu.")
     if not selic:
         avisos.append("Tabela Selic não carregada: valores sem correção. Use 'Atualizar base' com internet.")
-    if pendentes:
-        avisos.append("Fontes oficiais alteradas e ainda não revisadas: " + "; ".join(pendentes)
-                      + ". Confira se a mudança afeta as regras antes de entregar o relatório.")
 
     xml_saidas = xml_itens.filter(pl.col("ind_oper") == "1")
     sem_itens_faltando: list = []
@@ -711,22 +684,9 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             do_xml = _pis_pelo_resumo(do_xml, {r["chave"]: r["resumo_pis"] for r in sem_itens if r["chave"]}, cst_efd)
             itens_contrib = pl.concat([itens_contrib.drop("rid"), do_xml.drop("rid")], how="diagonal_relaxed")
             itens_contrib = itens_contrib.with_row_index("rid")
-        faltam = [r for r in sem_itens if r["chave"] not in cobertas and dentro(r["periodo"])]
-        if periodo:
-            cobertas &= {r["chave"] for r in sem_itens if dentro(r["periodo"])}
+        # cancelada na SEFAZ e declarada na EFD como válida: não falta arquivo (a conferência do período diz o que fazer)
+        faltam = [r for r in sem_itens if r["chave"] not in cobertas and r["chave"] not in canceladas and dentro(r["periodo"])]
         sem_itens_faltando = faltam
-        if cobertas:
-            avisos.append(f"{len(cobertas)} notas de venda estão só resumidas na EFD-Contribuições (C175, sem os "
-                          "produtos): os itens foram lidos dos XMLs dessas notas.")
-        if faltam:
-            total = r2(sum(D(r["vl_doc"]) for r in faltam))
-            meses = sorted({r["periodo"] for r in faltam if r["periodo"]})
-            brl = f"{total:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-            periodo_txt = f" de {meses[0]} a {meses[-1]}" if meses else ""
-            avisos.append(f"ATENÇÃO: {len(faltam)} notas de venda (R$ {brl}) estão só resumidas na "
-                          "EFD-Contribuições, sem os produtos (NFC-e com registro C175). Sem os produtos, essas vendas "
-                          "não entram nas teses de monofásico, alíquota zero e ICMS na base. Importe os XMLs das "
-                          f"NFC-e{periodo_txt} e analise de novo.")
     meses_venda_efd = set(itens_contrib.filter(pl.col("ind_oper") == "1")["periodo"].drop_nulls().unique().to_list())
     compras_efd = itens_contrib.filter(pl.col("ind_oper") == "0")
     est = _estimativa(base, empresa, regimes, itens_contrib, xml_saidas, entradas_icms, chaves_efd,
@@ -794,7 +754,7 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
         c.periodo in est["meses_compras"] and c.chave in est["chaves_compras"]))}
     estimados = [c for c in creditos if id(c) in est_ids]
     comprovados = [c for c in creditos if id(c) not in est_ids]
-    _aplicar_limites(comprovados, apuracoes, selic, hoje, avisos)
+    sem_apuracao = _aplicar_limites(comprovados, apuracoes, selic, hoje)
     lim = {}
     if estimados:
         usado = defaultdict(lambda: ZERO)
@@ -805,7 +765,7 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             pago = max(D(apuracoes.get((per, trib)) or 0), darfs.get((per, trib), ZERO))
             if (per, trib) in apuracoes or (per, trib) in darfs:
                 lim[(per, trib)] = max(pago - usado[(per, trib)], ZERO)
-        _aplicar_limites(estimados, lim, selic, hoje, [])
+        _aplicar_limites(estimados, lim, selic, hoje)
     # apuração refeita mês a mês pelos arquivos guardados: onde ela vale, substitui a soma por tese e a estimativa
     refeita = None
     if regimes and any(r in ("LUCRO_REAL", "MISTO") for r in regimes.values()):
@@ -816,6 +776,15 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             refeita = refazer(apurador, lambda p: dentro(p) and regimes.get(p) in ("LUCRO_REAL", "MISTO"),
                               selic, hoje, progress)
     refeitos = {m["periodo"] for m in refeita["meses"]} if refeita else set()
+    if resto := sorted(sem_apuracao - refeitos):
+        avisos.append("Em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in resto) + " a EFD-Contribuições não traz a apuração "
+                      "(M200/M600): confira o valor pago no mês, porque o limite dele não foi aplicado.")
+    conferencia = None
+    if faixa:
+        with db.tx() as con:
+            conferencia = conferir_periodo(con, empresa_id, *faixa, regimes, refeitos)
+        if texto := aviso_periodo(conferencia):
+            avisos.insert(0, texto)
     resumo_est = None
     alta_ids = {id(c) for c in estimados if c.confianca == "ALTA"}
     if estimados:
