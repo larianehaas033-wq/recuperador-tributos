@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.52",
+  "versao": "2.1.53",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.52.zip",
-  "sha256": "376f22b2fe1a83a4f93e0a65916e492f7397a4ec819f3484c78a00a8a2487ab4",
+  "pacote": "atualizacoes/sistema-2.1.53.zip",
+  "sha256": "d2ec6901f95ae8dbf49e3b9c01afa3f77606c2900f0497187da53400c0458b44",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "Análise: cada mês abre em verde (direito do cliente) e vermelho (usou e não devia), somando exatamente o valor a recuperar; tela do período só com o que falta importar; menos avisos"
+    "Crédito das compras com ICMS-ST (só a ST fica fora); compras do SPED Fiscal que faltavam na EFD-Contribuições entram com os produtos; arredondamento em uma linha"
   ]
 }
