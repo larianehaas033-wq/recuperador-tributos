@@ -407,6 +407,8 @@ def test_cigarro_substituicao_tributaria(tmp_path):
     assert venda[25] == "05" and compra[25] == "75"
     assert (venda[26], venda[27], venda[32], venda[33]) == ("0", "0,65", "0", "3")   # PVA: alíquota da 4.3.12, base zero
     assert not any(p[1] == "M400" and p[2] == "05" for p in L)
+    m210 = [p for p in L if p[1] == "M210" and p[2] == "31"]   # o PVA exige M210/M610 código 31 com a alíquota da ST
+    assert m210 and m210[0][8] == "0,65" and [p for p in L if p[1] == "M610" and p[2] == "31"][0][8] == "3"
     assert total(r, "credito") == 0
     assert r["motivos"]["Venda isenta que foi tributada"] < 0
 

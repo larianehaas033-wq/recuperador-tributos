@@ -120,7 +120,7 @@ class _Mes:
         self.deb = defaultdict(lambda: [Z, Z])
         self.nt = Counter()
         self.cred = Counter()
-        self.trib = self.ntot = Z
+        self.trib = self.ntot = self.st = Z
         self.motivos = Counter()
         self.avisos: list[str] = []
         self.sem_item = Z
@@ -133,7 +133,9 @@ class _Mes:
             if receita:
                 self.trib += bruto
         else:
-            if cst != "05":   # substituição tributária não vai no M400/M800 (o PVA soma ali só os CST 04, 06, 07, 08 e 09)
+            if cst == "05":   # substituição tributária: vai no M210/M610 código 31 (sem valor), não no M400/M800
+                self.st += bruto
+            else:
                 self.nt[(cst, nat or "999", conta)] += bruto
             if receita:
                 self.ntot += bruto
@@ -987,6 +989,10 @@ class Apurador:
                 blocos.append(["", apu, c, n(g), n(b), "0", "0", n(b), at if c == "01" else "0,65" if T == "PIS" else "4",
                                "", "", n(v), n(mj), n(nj), "0", "0", n(w), ""])
                 blocos += [q[:9] for q in js]
+            if ap.st:
+                # revenda com ST (cigarro): o PVA exige um M210/M610 código 31 com a alíquota da tabela 4.3.12, sem base
+                blocos.append(["", apu, "31", n(ap.st), "0", "0", "0", "0", "0,65" if T == "PIS" else "3", "", "",
+                               "0", "0", "0", "0", "0", "0", ""])
             deb = max(deb, Z)
             usa = min(disp, deb)
             sobra, dev = disp - usa, deb - usa
@@ -1065,7 +1071,15 @@ class Apurador:
             if cod not in tem["0200"]:
                 z.append(p)
                 usados["un"].add(p[6])
-        z += [["", "0190", u, "UNIDADE " + u, ""] for u in sorted(usados["un"] - tem["0190"] - {""})]
+        # toda unidade usada num 0200 ou num C170 precisa do seu 0190 (o PVA recusa: "Informar unidade no 0190")
+        un_item = {p[2]: p[6] for p in z if p[1] == "0200"}
+        for _, ls in docs:
+            for q in ls:
+                if q[1] == "C170" and not q[6]:
+                    q[6] = un_item.get(q[3]) or "UN"
+        precisa = usados["un"] | set(un_item.values()) | {q[6] for _, ls in docs for q in ls if q[1] == "C170"}
+        desc_un = {p[2]: p[3] for p in list(S) + list(E) if p[1] == "0190"}
+        z += [["", "0190", u, desc_un.get(u) or "UNIDADE " + u, ""] for u in sorted(precisa - tem["0190"] - {""})]
         pc = self.part_consumidor
         if pc and pc[2] in usados["part"] and pc[2] not in tem["0150"]:
             z.append(pc)
@@ -1077,6 +1091,12 @@ class Apurador:
             elif a in self.plano:
                 p = self.plano[a]
                 z.append(["", "0500", p[2], p[3], p[4], p[5], a, p[8], "", "", ""])
+        # conta contábil que não está no 0500 (nem na ECD): o PVA recusa; vai a conta padrão de compra ou de venda do cliente
+        com_0500 = {p[6] for p in z if p[1] == "0500"}
+        for d, ls in docs:
+            for q in ls:
+                if q[1] == "C170" and q[37] and q[37] not in com_0500:
+                    q[37] = self.ct_compra if d[2] == "0" and self.ct_compra in com_0500 else self.ct_venda if self.ct_venda in com_0500 else ""
         ordem = ["0000", "0001", "0035", "0100", "0110", "0111", "0140", "0145", "0150", "0190", "0200", "0205", "0206",
                  "0208", "0400", "0450", "0500", "0600"]
         grupos = []
