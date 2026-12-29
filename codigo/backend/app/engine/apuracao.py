@@ -34,7 +34,10 @@ FIN_P, FIN_C = D("0.0065"), D("0.04")
 FIM = "2026-03"   # de 04/2026 em diante vale a redução linear da LC 224/2025, que esta conta ainda não faz
 BAIXA = {"5202", "5411", "6202", "6411", "5927", "5910", "6910"}
 DEVOL_VENDA = {"1201", "1202", "1410", "1411", "2201", "2202", "2410", "2411"}
-CST_T = {"MONOFASICO": "04", "ALIQ_ZERO": "06", "": "01"}
+CST_T = {"MONOFASICO": "04", "ALIQ_ZERO": "06", "ST": "05", "": "01"}
+# cigarro (2402.20.00): o fabricante recolhe o PIS/COFINS no lugar do varejista (Lei 9.532/1997, art. 53; Lei 11.196/2005,
+# art. 62). Na revenda não há débito (CST 05) e a compra não dá crédito (Lei 10.833/2003, art. 3º, I, "a", e art. 1º, § 3º, III)
+NCM_ST = ("24022000",)
 # o que a conta não sabe refazer: o mês fica na análise antiga, com o motivo na tela
 NAO_FAZ = {"A100": "serviços (A100)", "C180": "vendas consolidadas (C180)", "C190": "compras consolidadas (C190)",
            "C380": "nota modelo 2 (C380)", "C395": "nota modelo 2 (C395)", "C490": "cupom consolidado (C490)",
@@ -128,7 +131,8 @@ class _Mes:
             if receita:
                 self.trib += bruto
         else:
-            self.nt[(cst, nat or "999", conta)] += bruto
+            if cst != "05":   # substituição tributária não vai no M400/M800 (o PVA soma ali só os CST 04, 06, 07, 08 e 09)
+                self.nt[(cst, nat or "999", conta)] += bruto
             if receita:
                 self.ntot += bruto
 
@@ -264,6 +268,8 @@ class Apurador:
         from .runner import _isento
         if suspeito(ncm, desc):
             return ""
+        if (ncm or "").startswith(NCM_ST):
+            return "ST"
         k = (per, ncm, desc)
         if k not in self._tipo:
             t = _isento(self.base, dict(periodo=per, data=per + "-15", ncm=ncm, descricao=desc, cod_item="", cst_pis=cst)) or ""
@@ -401,8 +407,8 @@ class Apurador:
         if entrada:
             if cf in self.compras or cf in DEVOL_VENDA:
                 if t:
-                    poe("70" if t == "MONOFASICO" else "73", base)
-                    porque = "Crédito de compra que a lei não permite (monofásico ou alíquota zero)"
+                    poe("75" if t == "ST" else "70" if t == "MONOFASICO" else "73", base)
+                    porque = "Crédito de compra que a lei não permite (monofásico, alíquota zero ou cigarro)"
                 elif cf in self.compras and pf:
                     poe("98")
                     porque = "Crédito de compra de pessoa física"
@@ -460,7 +466,7 @@ class Apurador:
                            "Saída que não é venda: imposto refeito"] += resto
             if c == "01":
                 ap.venda("01", v, f(p[26]), conta, receita=cf in self.vendas)
-            elif c in ("04", "06", "08"):
+            elif c in ("04", "05", "06", "08"):
                 ap.venda(c, v, Z, conta, self.nat(per, ncm, desc, t) if t else "999", receita=cf in self.vendas)
         elif porque and antes:
             ap.motivos[porque] += antes
@@ -1037,8 +1043,9 @@ def resposta(con, empresa_id: int, pergunta: str) -> str | None:
     return r["valor"] if r else None
 
 
-def montar(con, empresa_id: int, base, revisoes: dict | None = None) -> Apurador | None:
-    """Junta as cópias guardadas dos arquivos e os itens das notas. None: a empresa não tem como ser refeita."""
+def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: str | None = None) -> Apurador | None:
+    """Junta as cópias guardadas dos arquivos e os itens das notas. None: a empresa não tem como ser refeita.
+    periodo (AAAA-MM): lê só os itens das notas que estão nos SPED daquele mês (gerar a EFD de um mês fica rápido)."""
     arq = {"contrib": {}, "fiscal": {}, "ecd": []}
     chave = {"EFD_CONTRIB": "contrib", "EFD_ICMS_IPI": "fiscal"}
     cnpjs = {"contrib": set(), "fiscal": set()}
@@ -1055,9 +1062,23 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None) -> Apurador
     if not arq["contrib"] or not arq["fiscal"] or len((cnpjs["contrib"] | cnpjs["fiscal"]) - {None}) > 1:
         return None   # com filial, o SPED Fiscal vem um por estabelecimento
     itens, canceladas, dono = defaultdict(list), set(), {}
-    for r in con.execute("SELECT n.id nid, n.chave ch, n.cancelada ca, i.* FROM notas_fiscais n LEFT JOIN itens_nota i "
-                         "ON i.nota_id=n.id WHERE n.empresa_id=? AND n.origem='XML' AND n.chave IS NOT NULL ORDER BY n.id, i.id",
-                         (empresa_id,)):
+    sql = ("SELECT n.id nid, n.chave ch, n.cancelada ca, i.* FROM notas_fiscais n LEFT JOIN itens_nota i "
+           "ON i.nota_id=n.id WHERE n.empresa_id=? AND n.origem='XML' AND n.chave IS NOT NULL")
+    if periodo:
+        chs = set()
+        for t in ("fiscal", "contrib"):
+            if periodo in arq[t]:
+                with open(arq[t][periodo][0], encoding="latin-1", errors="replace") as fh:
+                    for linha in fh:
+                        if linha.startswith("|C100|"):
+                            c = linha.split("|")
+                            if len(c) > 9 and c[9]:
+                                chs.add(c[9])
+        con.execute("CREATE TEMP TABLE IF NOT EXISTS _chaves_mes (chave TEXT PRIMARY KEY)")
+        con.execute("DELETE FROM _chaves_mes")
+        con.executemany("INSERT OR IGNORE INTO _chaves_mes VALUES (?)", [(c,) for c in chs])
+        sql += " AND n.chave IN (SELECT chave FROM _chaves_mes)"
+    for r in con.execute(sql + " ORDER BY n.id, i.id", (empresa_id,)):
         if r["ca"]:
             canceladas.add(r["ch"])
         elif r["descricao"] is not None and dono.setdefault(r["ch"], r["nid"]) == r["nid"]:

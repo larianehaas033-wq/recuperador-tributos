@@ -77,7 +77,7 @@ def gerar(aid: int, progress=None, periodo: str | None = None) -> dict:
             raise ValueError("Esta análise não tem a apuração refeita: importe a EFD-Contribuições e o SPED Fiscal dos meses e "
                              "clique em \"Analisar de novo\".")
         avisar("Lendo os arquivos do cliente", 0.02)
-        ap = montar(con, e["id"], carregar(), revisoes)
+        ap = montar(con, e["id"], carregar(), revisoes, periodo)
     if not ap:
         raise ValueError("As cópias dos arquivos SPED não estão mais no computador do programa: importe os arquivos de novo.")
     antes = {m["periodo"]: m for m in refeita["meses"]}

@@ -30,7 +30,8 @@ def chave(n, mod="55", cnpj=FORN):
 
 def prods():
     return [_l("0200", "B1", "BISCOITO TESTE", "", "", "UN", "00", "19053100", "", "19", "", "0", ""),
-            _l("0200", "R1", "REFRIGERANTE TESTE 2L", "", "", "UN", "00", "22021000", "", "22", "", "0", "")]
+            _l("0200", "R1", "REFRIGERANTE TESTE 2L", "", "", "UN", "00", "22021000", "", "22", "", "0", ""),
+            _l("0200", "G1", "CIGARRO TESTE", "", "", "UN", "00", "24022000", "", "24", "", "0", "")]
 
 
 def c100(op, n, vl, sit="00", part="F1", emit="1"):
@@ -343,7 +344,7 @@ def test_explicacao_do_mes_fecha_no_centavo():
     from app.engine.apuracao import explicar
     r = dict(pago={"PIS": D("100"), "COFINS": D("460")}, debito={"PIS": D("80"), "COFINS": D("370")},
              credito={"PIS": D("30"), "COFINS": D("140")}, sobra={"PIS": D("0"), "COFINS": D("0")},
-             motivos={"Venda isenta que foi tributada": D("-50"), "Crédito de compra que a lei não permite (monofásico ou alíquota zero)": D("20")})
+             motivos={"Venda isenta que foi tributada": D("-50"), "Crédito de compra que a lei não permite (monofásico, alíquota zero ou cigarro)": D("20")})
     r["total"] = sum(r["pago"].values()) - (sum(r["debito"].values()) - sum(r["credito"].values()))
     decl = {"PIS": (D("90"), D("35"), D("40"), D("55")), "COFINS": (D("420"), D("160"), D("170"), D("260"))}
     linhas = explicar(r, decl)
@@ -392,3 +393,18 @@ def test_somas_que_o_pva_confere(tmp_path):
     assert D(next(p for p in L if p[1] == "M210")[3].replace(",", ".")) == D("1000")
     assert sum(D(p[3].replace(",", ".")) for p in L if p[1] == "M400") == D("200")
     assert next(p for p in L if p[1] == "M105" and p[2] == "09")[4] == "14,92"
+
+
+
+def test_cigarro_substituicao_tributaria(tmp_path):
+    """Cigarro: o fabricante recolhe pelo varejista. Venda sem débito (CST 05, fora do M400) e compra sem crédito."""
+    docs = [*VENDA, c100("1", 3, "500", emit="0"), c170("G1", "500", "5405", cst="01", conta="408"),
+            c100("0", 4, "400"), c170("G1", "400", "1403", cst_icms="060")]
+    r = apurador(tmp_path, docs, m200("10", "50"), VENDA_SF).mes("2024-01", linhas=True)
+    L = r["linhas"]
+    venda = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "5405"][0]
+    compra = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "1403"][0]
+    assert venda[25] == "05" and compra[25] == "75"
+    assert not any(p[1] == "M400" and p[2] == "05" for p in L)
+    assert total(r, "credito") == 0
+    assert r["motivos"]["Venda isenta que foi tributada"] < 0
