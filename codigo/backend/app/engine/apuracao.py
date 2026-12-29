@@ -121,6 +121,7 @@ class _Mes:
         self.sem_item = Z
 
     def venda(self, cst, bruto, base, conta, nat=None, receita=True):
+        """bruto: o VL_ITEM / VL_OPR que vai no arquivo (o PVA soma esses campos no M210 e no M400/M800)."""
         if cst in ("01", "02"):
             self.deb[cst][0] += bruto
             self.deb[cst][1] += base
@@ -305,9 +306,9 @@ class Apurador:
             a = g.setdefault((cf, CST_T[t], ct), [Z, Z, Z])
             a[0] += v
             a[1] += d + ic
-            a[2] += v - d
+            a[2] += v
             if t:
-                ap.venda(CST_T[t], v - d, Z, ct, self.nat(per, i["ncm"], i["descricao"], t))
+                ap.venda(CST_T[t], v, Z, ct, self.nat(per, i["ncm"], i["descricao"], t))
                 if i["cst_pis"] == "01":
                     ap.motivos["Venda isenta que foi tributada"] -= (v - d - ic) * TOTAL
             elif i["cst_pis"] in ("04", "06"):
@@ -319,7 +320,7 @@ class Apurador:
             p, c = (r2(b * AP), r2(b * AC)) if taxa else (Z, Z)
             if taxa:
                 tp, tc = tp + p, tc + c
-                ap.venda("01", bruto, b, ct)
+                ap.venda("01", v, b, ct)
             linhas.append(["", "C175", cf, n(v), n(v - b), cst, n(b), "1,65" if taxa else "0", "", "", n(p), cst, n(b),
                            "7,6" if taxa else "0", "", "", n(c), ct, "", ""])
         return linhas, tp, tc
@@ -331,7 +332,7 @@ class Apurador:
             ap.sem_item += f(h[12])
             for z in declaradas:
                 if z[1] == "C175":
-                    ap.venda(z[5], f(z[3]) - f(z[4]) if z[5] not in ("01", "02") else f(z[6]), f(z[6]), z[17] or self.ct_venda)
+                    ap.venda(z[5], f(z[3]), f(z[6]), z[17] or self.ct_venda)
             return declaradas, f(h[26]), f(h[27])
         itens = itens or []
         mot0 = Counter(ap.motivos)
@@ -458,9 +459,9 @@ class Apurador:
                            "Devolução, perda ou brinde: imposto refeito (produto sem imposto ou ICMS fora da base)" if cf in BAIXA else
                            "Saída que não é venda: imposto refeito"] += resto
             if c == "01":
-                ap.venda("01", v - d, f(p[26]), conta, receita=cf in self.vendas)
+                ap.venda("01", v, f(p[26]), conta, receita=cf in self.vendas)
             elif c in ("04", "06", "08"):
-                ap.venda(c, v - d, Z, conta, self.nat(per, ncm, desc, t) if t else "999", receita=cf in self.vendas)
+                ap.venda(c, v, Z, conta, self.nat(per, ncm, desc, t) if t else "999", receita=cf in self.vendas)
         elif porque and antes:
             ap.motivos[porque] += antes
         return p
@@ -730,7 +731,7 @@ class Apurador:
                         it = prod.get(q[3], [""] * 13)
                         q = self._c170(per, (q + [""] * 39)[:38] + [""], it[3] or q[4], it[8], p[2] == "0", ap, p[4] in ctx["pf"] or (p[2] == "0" and p[3] == "0"))
                     elif q[1] == "C175":
-                        ap.venda(q[5], f(q[3]) - f(q[4]), f(q[6]), q[17] or self.ct_venda)
+                        ap.venda(q[5], f(q[3]), f(q[6]), q[17] or self.ct_venda)
                     ls.append(q)
                 if any(q[1] == "C170" for q in ls):
                     h[26] = n(sum((f(q[30]) for q in ls if q[1] == "C170"), Z))
@@ -804,7 +805,7 @@ class Apurador:
         for p in E:
             if p[1] == "F120":
                 F.append(p)
-                ap.cred[p[2] or "09"] += f(p[10])
+                ap.cred[p[2] or "09"] += f(p[9])   # VL_BC_PIS (o 10 é a alíquota)
             elif p[1] == "F100":
                 if p[2] == "0":
                     if p[15] in ("05", "06"):

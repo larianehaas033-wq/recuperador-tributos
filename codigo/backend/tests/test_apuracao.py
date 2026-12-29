@@ -363,3 +363,32 @@ def test_compra_fora_da_efd_entra_do_sped_fiscal(tmp_path):
     assert total(r, "credito") == D("1.37") + D("6.31")   # 83 x 1,65% e 7,6%
     assert r["motivos"]["Compra que a EFD deixou de fora (está no SPED Fiscal)"] == -(D("1.37") + D("6.31"))
     assert any("notas de compra" in a for a in r["avisos"])
+
+
+def test_efd_de_um_mes_so(tmp_path, monkeypatch):
+    """O botão do mês gera só o .txt daquele mês, sem ZIP."""
+    from app.reports import efd_retificada as er
+    monkeypatch.setattr(er.config, "DATA_DIR", tmp_path)
+
+    class Ap:
+        def mes(self, per, linhas=False):
+            return {"recuperar": {"PIS": D("1"), "COFINS": D("2")},
+                    "linhas": [["", "0000", "006", "1", "", "ABC1", "01012024"], ["", "9999", "2"]]}
+    r = er._um_mes(Ap(), {"nome": "Teste"}, 1, "2024-01", {"total": "3"}, lambda *_: None)
+    assert r["nome"].startswith("EFD-Contribuicoes 01-2024 Retificadora") and r["nome"].endswith(".txt")
+    assert (tmp_path / "relatorios" / r["nome"]).read_bytes().startswith(b"|0000|006|1|")
+
+
+def test_somas_que_o_pva_confere(tmp_path):
+    """M210 (receita bruta) = soma do VL_ITEM das vendas CST 01; M400 = soma das vendas sem imposto; M105 do F120 = base dele."""
+    desc = c170("B1", "1000", "5102", "170", "1000", cst="01", conta="408").split("|")
+    desc[8] = "30"                                                     # venda com desconto: o PVA soma o VL_ITEM cheio
+    desc = "|".join(desc)
+    docs = [c100("1", 1, "970", emit="0"), desc,
+            c100("1", 8, "200", emit="0"), c170("R1", "200", "5405", cst="04", conta="408")]
+    f120 = _l("F120", "09", "99", "0", "9", "14,92", "0", "50", "14,92", "1,65", "0,25", "50", "14,92", "7,6", "1,13", "363", "", "")
+    r = apurador(tmp_path, docs, m200("10", "50"), VENDA_SF, extra=[f120]).mes("2024-01", linhas=True)
+    L = r["linhas"]
+    assert D(next(p for p in L if p[1] == "M210")[3].replace(",", ".")) == D("1000")
+    assert sum(D(p[3].replace(",", ".")) for p in L if p[1] == "M400") == D("200")
+    assert next(p for p in L if p[1] == "M105" and p[2] == "09")[4] == "14,92"

@@ -477,6 +477,16 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
   const [erro, setErro] = useState(null)
   const [pronto, setPronto] = useState(null)
   const soma = (o) => o.PIS + o.COFINS
+  const [mesJob, setMesJob] = useState(null)
+  const gerarMes = async (ev, per) => {
+    ev.stopPropagation()
+    setErro(null); setPronto(null); setMesJob(per)
+    try {
+      const { job: j } = await api.post(`/api/analises/${id}/efd-retificadas?periodo=${per}`)
+      const z = await aguardar(j, () => {})
+      baixar(z); setPronto(z)
+    } catch (e) { setErro(e.message) } finally { setMesJob(null) }
+  }
   const gerar = async () => {
     setErro(null); setPronto(null); setJob({ etapa: 'Começando', progresso: 0 })
     try {
@@ -507,17 +517,17 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
       </div>
       {job && <div className="mb-3"><Progresso job={job} /></div>}
       {erro && <div className="mb-3"><Aviso tipo="erro">{erro}</Aviso></div>}
-      {pronto && <div className="mb-3"><Aviso tipo="ok"><b>{pronto.nome}</b> foi para a sua pasta <b>Downloads</b>: {pronto.pedir} arquivos para validar no PVA.</Aviso></div>}
+      {pronto && <div className="mb-3"><Aviso tipo="ok"><b>{pronto.nome}</b> foi para a sua pasta <b>Downloads</b>: {pronto.periodo ? `a EFD de ${competencia(pronto.periodo)} para validar no PVA${pronto.sem_recibo ? ' (preencha no PVA o recibo da EFD anterior)' : ''}.` : `${pronto.pedir} arquivos para validar no PVA.`}</Aviso></div>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-navy-50"><tr>
             <th className="th">Mês</th><th className="th text-right">Pago</th><th className="th text-right">Devido certo</th>
-            <th className="th text-right">A recuperar</th><th className="th">Situação</th>
+            <th className="th text-right">A recuperar</th><th className="th">Situação</th><th className="th">EFD</th>
           </tr></thead>
           <tbody>
             {linhas.map((m) => m.fora ? (
               <tr key={m.periodo}><td className="td num font-semibold">{competencia(m.periodo)}</td><td className="td" /><td className="td" /><td className="td num text-right">—</td>
-                <td className="td text-xs"><b className="text-warn">Fora do pedido:</b> {curto(m.fora)}</td></tr>
+                <td className="td text-xs"><b className="text-warn">Fora do pedido:</b> {curto(m.fora)}</td><td className="td" /></tr>
             ) : (
               <React.Fragment key={m.periodo}>
               <tr className="cursor-pointer hover:bg-navy-50/50" onClick={() => setAberto(aberto === m.periodo ? null : m.periodo)} title="Clique para ver de onde vem o valor">
@@ -527,8 +537,9 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
                 <td className="td num text-right font-semibold text-navy">{m.situacao === 'PEDIR' ? brl(m.total) : '—'}</td>
                 <td className="td text-xs">{m.situacao === 'CONFERIR' ? <><b className="text-warn">Fora do pedido:</b> {m.conferir.map(curto).join('; ')}</>
                   : <span className={`font-semibold ${m.situacao === 'PEDIR' ? 'text-ok' : 'text-muted'}`}>{m.situacao === 'PEDIR' ? 'A pedir' : 'Nada a pedir'}</span>}</td>
+                <td className="td"><button className="btn-ghost whitespace-nowrap px-2 py-1 text-xs" disabled={!!job || !!mesJob} onClick={(ev) => gerarMes(ev, m.periodo)} title="Baixar só a EFD-Contribuições deste mês (.txt)">{mesJob === m.periodo ? 'Gerando...' : 'Baixar .txt'}</button></td>
               </tr>
-              {aberto === m.periodo && <tr><td colSpan={5} className="p-0"><PorqueMes m={m} /></td></tr>}
+              {aberto === m.periodo && <tr><td colSpan={6} className="p-0"><PorqueMes m={m} /></td></tr>}
               </React.Fragment>
             ))}
           </tbody>

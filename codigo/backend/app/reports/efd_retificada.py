@@ -64,7 +64,8 @@ def _leia_me(e, meses, fora) -> str:
     return "\r\n".join(out)
 
 
-def gerar(aid: int, progress=None) -> dict:
+def gerar(aid: int, progress=None, periodo: str | None = None) -> dict:
+    """periodo (AAAA-MM): só a EFD daquele mês, em .txt, sem ZIP (mais rápido)."""
     avisar = progress or (lambda *_: None)
     with db.tx() as con:
         a = dict(con.execute("SELECT * FROM analises WHERE id=?", (aid,)).fetchone())
@@ -80,6 +81,10 @@ def gerar(aid: int, progress=None) -> dict:
     if not ap:
         raise ValueError("As cópias dos arquivos SPED não estão mais no computador do programa: importe os arquivos de novo.")
     antes = {m["periodo"]: m for m in refeita["meses"]}
+    if periodo:
+        if periodo not in antes:
+            raise ValueError(f"{_mes(periodo)} não foi refeito nesta análise.")
+        return _um_mes(ap, e, aid, periodo, antes[periodo], avisar)
     nome = "".join(ch for ch in (e["nome"] or "empresa") if ch.isalnum() or ch in " -_")[:40].strip().replace(" ", "_")
     pasta = config.DATA_DIR / "relatorios"
     pasta.mkdir(parents=True, exist_ok=True)
@@ -108,3 +113,23 @@ def gerar(aid: int, progress=None) -> dict:
     pedir = [m for m in meses if m["situacao"] == "PEDIR"]
     return {"nome": saida.name, "caminho": str(saida), "arquivos": len(meses), "pedir": len(pedir),
             "total": n(sum(sum(m["recuperar"].values()) for m in pedir)) if pedir else "0"}
+
+
+def _um_mes(ap, e, aid, per, antes, avisar) -> dict:
+    """A EFD-Contribuições de um mês só, pronta para o PVA."""
+    avisar(f"Gerando a EFD de {_mes(per)}", 0.3)
+    try:
+        m = ap.mes(per, linhas=True)
+    except NaoRefeito as x:
+        raise ValueError(f"{_mes(per)} não pode ser refeito: {x}") from None
+    if abs(sum(m["recuperar"].values()) - D(antes["total"])) > D("0.05"):
+        raise ValueError(f"Os dados de {_mes(per)} mudaram depois desta análise. Clique em \"Analisar de novo\" antes de gerar a EFD.")
+    linhas = m.pop("linhas")
+    retif = linhas[0][3] == "1"
+    nome = "".join(ch for ch in (e["nome"] or "empresa") if ch.isalnum() or ch in " -_")[:30].strip().replace(" ", "_")
+    pasta = config.DATA_DIR / "relatorios"
+    pasta.mkdir(parents=True, exist_ok=True)
+    saida = _livre(pasta / f"EFD-Contribuicoes {per[5:]}-{per[:4]} {'Retificadora' if retif else 'Entrega'} {nome}.txt")
+    saida.write_bytes("".join("|".join(p) + "\r\n" for p in linhas).encode("latin-1", "replace"))
+    return {"nome": saida.name, "caminho": str(saida), "arquivos": 1, "periodo": per,
+            "retificadora": retif, "sem_recibo": retif and not linhas[0][5]}

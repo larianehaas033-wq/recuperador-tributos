@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -978,11 +979,13 @@ def perdcomp_pacote(aid: int):
 
 
 @app.post("/api/analises/{aid}/efd-retificadas")
-def efd_retificadas(aid: int):
-    """Gera o ZIP com a EFD-Contribuições corrigida de cada mês refeito; a tela baixa quando termina."""
+def efd_retificadas(aid: int, periodo: str | None = None):
+    """Gera o ZIP com a EFD-Contribuições corrigida de cada mês refeito, ou só o .txt de um mês (periodo=AAAA-MM)."""
     from .reports.efd_retificada import gerar
     _exigir_liquido(aid)
-    return {"job": _job(lambda progress: gerar(aid, progress=progress))}
+    if periodo and not re.fullmatch(r"\d{4}-\d{2}", periodo):
+        raise HTTPException(400, "Mês inválido.")
+    return {"job": _job(lambda progress: gerar(aid, progress=progress, periodo=periodo))}
 
 
 class RespostaApuracao(BaseModel):
