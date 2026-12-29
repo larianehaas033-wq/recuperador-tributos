@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.48",
+  "versao": "2.1.49",
   "publicado_em": "2026-12-28",
-  "pacote": "atualizacoes/sistema-2.1.48.zip",
-  "sha256": "8aad61bd8bcbaca913e9c2c3fb399bbcc01247a5a28ac92189e54ec6ddab6f74",
+  "pacote": "atualizacoes/sistema-2.1.49.zip",
+  "sha256": "39e0ad7125e33a2616c0f533d144aa58025fbc41f8a261b6103b5f20860dccb0",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "Período da análise com calendário próprio; toda venda fora da EFD aparece mês a mês com o valor exato e diz se está no SPED Fiscal; nota cancelada na SEFAZ e declarada na EFD aparece em Para conferir"
+    "Seletor de período com atalhos e dois anos lado a lado; coluna Cálculo explica as vendas fora da EFD (se estão no SPED Fiscal) e o que retificar"
   ]
 }
