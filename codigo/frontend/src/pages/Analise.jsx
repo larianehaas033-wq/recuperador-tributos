@@ -549,6 +549,7 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
       </div>
       <div className="mt-3 space-y-1 text-xs text-muted">
         {r.energia > 0 && <div>Dá para somar até {brl(r.energia)} da conta de luz, se houver as faturas em nome da empresa.</div>}
+        {r.icms_regularizar?.length > 0 && <div className="font-semibold text-warn">ICMS a regularizar na SEFAZ (cupons fora do SPED Fiscal transmitido): {r.icms_regularizar.map((x) => `${competencia(x.periodo)} ${brl(x.valor)}`).join('; ')}, mais juros e multa de mora. É imposto estadual: não se abate do crédito de PIS/COFINS.</div>}
         {r.aluguel?.resposta && <div>Aluguel recebido por {r.aluguel.resposta === 'PESSOA' ? 'pessoa física: sem crédito' : 'empresa: com crédito'}. <button className="font-semibold text-navy underline" onClick={() => responder(r.aluguel.resposta === 'PESSOA' ? 'EMPRESA' : 'PESSOA')}>Mudar para {r.aluguel.resposta === 'PESSOA' ? 'empresa' : 'pessoa física'}</button></div>}
       </div>
     </div>

@@ -284,6 +284,11 @@ def dossie_pdf(aid: int, progress=None) -> dict:
         linhas.append(["Meses pagos a menos, a regularizar", f"{_brl(s['a_menos'])} ({', '.join(_mes(m['periodo']) for m in s['menos'])})"])
     if r.get("energia"):
         linhas.append(["Crédito de energia elétrica possível (precisa das faturas em nome da empresa)", f"até {_brl(r['energia'])}"])
+    icms = r.get("icms_regularizar") or []
+    if icms:
+        linhas.append(["ICMS a regularizar na SEFAZ (cupons fora do SPED Fiscal transmitido; tributo estadual, não se "
+                       "compensa com o crédito federal)", "; ".join(f"{_mes(x['periodo'])}: {_brl(x['valor'])}" for x in icms)
+                       + " + juros e multa de mora"])
     conferir = [m for m in s["meses"] if m["situacao"] == "CONFERIR"]
     if conferir:
         linhas.append(["Meses a conferir antes de pedir", ", ".join(_mes(m["periodo"]) for m in conferir)])
@@ -336,6 +341,11 @@ def dossie_pdf(aid: int, progress=None) -> dict:
         pend.append(f"Regularizar os meses pagos a menos ({_brl(s['a_menos'])}).")
     if r.get("energia"):
         pend.append("Pedir ao cliente as faturas de energia elétrica em nome da empresa.")
+    for x in icms:
+        pend.append(f"ICMS de {_mes(x['periodo'])}: retificar o SPED Fiscal transmitido acrescentando só o bloco dos cupons "
+                    f"(C400 a C490) e somando {_brl(x['valor'])} aos débitos do E110; retificar a DIME; pagar a diferença com "
+                    "juros e multa de mora antes de qualquer fiscalização (denúncia espontânea, CTN art. 138); guardar a "
+                    "explicação por escrito do fornecedor do sistema e a leitura da memória fiscal do ECF.")
     if conferir:
         pend.append("Resolver os meses a conferir: " + ", ".join(_mes(m["periodo"]) for m in conferir) + ".")
     for p in pend:

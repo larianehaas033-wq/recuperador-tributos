@@ -426,3 +426,19 @@ def test_cupons_do_arquivo_da_empresa(tmp_path):
     r = ap.mes("2024-01", linhas=True)
     assert r["motivos"]["Cupons do ECF que faltavam (vieram do arquivo do sistema da empresa)"] == D("18.50")   # 200 x 9,25%
     assert sum(1 for p in r["linhas"] if p[1] == "C405") == 1
+
+
+def test_cupons_do_sped_fiscal_da_empresa_e_icms_a_regularizar(tmp_path):
+    """SPED Fiscal gerado pelo sistema (sem assinatura) com os cupons que faltam: PIS/COFINS refeito e ICMS a regularizar."""
+    cup = tmp_path / "sped_cupons.txt"
+    cup.write_text("\n".join([
+        "|0000|019|0|01012024|31012024|MERCADO FICTICIO LTDA|" + CNPJ + "||SC|255000000|4202008|||A|1|",
+        "|0200|B1|BISCOITO TESTE|||UN|00|19053100||19||17|",
+        "|C400|2D|ECF|FAB123|1|", "|C405|15012024|1|10|100|5000,00|200,00|", "|C420|T1700|200,00|||",
+        "|C425|B1|1|UN|200,00|||", "|C490|000|5102|17|200,00|200,00|34,00||"]) + "\n", encoding="latin-1")
+    ap = apurador(tmp_path, VENDA, m200("10", "50"), VENDA_SF)
+    ap.arq["cupons_fiscal"] = {"2024-01": (str(cup), "sped_cupons.txt")}
+    r = ap.mes("2024-01", linhas=True)
+    assert r["icms_regularizar"] == D("34")
+    assert r["motivos"]["Cupons do ECF que faltavam (vieram do arquivo do sistema da empresa)"] == D("15.36")   # (200 - 34) x 1,65% = 2,74 e x 7,6% = 12,62
+    assert any("ICMS desses cupons a regularizar" in a for a in r["avisos"])
