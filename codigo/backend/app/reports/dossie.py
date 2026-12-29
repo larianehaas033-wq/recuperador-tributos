@@ -51,12 +51,31 @@ def _linhas(caminho: str, regs: tuple, ate: str = "") -> list[list[str]]:
     return out
 
 
+_LIDOS: dict = {}   # (empresa, arquivos e datas) -> dados lidos: a ECD é grande e o J930 fica no fim dela
+
+
 def _dos_arquivos(con, eid: int) -> tuple[dict, dict]:
     """Empresa e contabilidade como os arquivos do cliente trazem (o mais recente primeiro)."""
-    emp, cont = {}, {}
-    mun = _municipios()
     arqs = db.rows(con, "SELECT tipo, caminho FROM arquivos_sped WHERE empresa_id=? AND tipo IN ('EFD_ICMS_IPI','EFD_CONTRIB','ECD') "
                         "ORDER BY periodo_ini DESC", (eid,))
+    chave = (eid, tuple((a["tipo"], a["caminho"], _mtime(a["caminho"])) for a in arqs))
+    if chave not in _LIDOS:
+        _LIDOS.clear()
+        _LIDOS[chave] = _ler_arquivos(arqs)
+    emp, cont = _LIDOS[chave]
+    return dict(emp), dict(cont)
+
+
+def _mtime(caminho: str) -> float:
+    try:
+        return Path(caminho).stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _ler_arquivos(arqs) -> tuple[dict, dict]:
+    emp, cont = {}, {}
+    mun = _municipios()
     for a in arqs:
         if a["tipo"] == "EFD_ICMS_IPI" and not emp.get("endereco"):
             for p in _linhas(a["caminho"], ("0000", "0005", "0100"), ate="0150"):

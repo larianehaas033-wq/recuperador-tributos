@@ -201,9 +201,10 @@ _jobs_lock = threading.Lock()
 
 
 _pool_rapido = ThreadPoolExecutor(max_workers=1)  # tarefas curtas (EFD de um mês): não esperam a análise que está na fila
+_pool_docs = ThreadPoolExecutor(max_workers=2)  # contrato e dossiê: segundos, não esperam análise nem TXT
 
 
-def _job(fn, *args, rapido: bool = False) -> str:
+def _job(fn, *args, rapido: bool = False, doc: bool = False) -> str:
     jid = uuid.uuid4().hex[:12]
     with _jobs_lock:
         _jobs[jid] = {"status": "FILA", "etapa": "Aguardando", "progresso": 0.0, "resultado": None, "erro": None}
@@ -224,7 +225,7 @@ def _job(fn, *args, rapido: bool = False) -> str:
             with _jobs_lock:
                 _jobs[jid].update(status="ERRO", erro=str(e))
 
-    (_pool_rapido if rapido else _pool).submit(run)
+    (_pool_docs if doc else _pool_rapido if rapido else _pool).submit(run)
     return jid
 
 
@@ -1032,13 +1033,13 @@ def dossie_contrato_arquivo(aid: int, formato: str):
     if formato not in ("pdf", "doc"):
         raise HTTPException(400, "Formato inválido.")
     fn = dossie.contrato_pdf if formato == "pdf" else dossie.contrato_doc
-    return {"job": _job(lambda progress: fn(aid), rapido=True)}
+    return {"job": _job(lambda progress: fn(aid), doc=True)}
 
 
 @app.post("/api/analises/{aid}/dossie")
 def dossie_pdf(aid: int):
     from .reports import dossie
-    return {"job": _job(lambda progress: dossie.dossie_pdf(aid, progress), rapido=True)}
+    return {"job": _job(lambda progress: dossie.dossie_pdf(aid, progress), doc=True)}
 
 
 @app.post("/api/analises/{aid}/efd-retificadas")
