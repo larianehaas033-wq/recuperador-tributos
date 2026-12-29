@@ -17,6 +17,8 @@ Regras além da classificação do produto (monofásico, alíquota zero, tributa
 from __future__ import annotations
 
 import calendar
+import copy
+import os
 import re
 from collections import Counter, OrderedDict, defaultdict
 from decimal import ROUND_HALF_UP, Decimal
@@ -140,7 +142,11 @@ class _Mes:
 class Apurador:
     """Uma empresa, todos os meses. `arquivos`: {"contrib"|"fiscal": {AAAA-MM: (caminho, nome)}, "ecd": [caminho]}."""
 
-    def __init__(self, base, arquivos, itens, canceladas, pagos, pago_ecd=None, aluguel=None, revisoes=None):
+    PREPARADO = ("fatos", "aluguel", "plano", "conta_receita", "anos_ecd", "meses_ecd", "_tipo", "contas500", "part_consumidor",
+                 "ajuste_aluguel", "ct_venda", "ct_venda_st", "ct_compra", "ct_devol", "ct_outras", "meses", "fin_falta", "cupom_falta")
+
+    def __init__(self, base, arquivos, itens, canceladas, pagos, pago_ecd=None, aluguel=None, revisoes=None, pronto=None):
+        """pronto: o que já foi lido de todas as EFD e da ECD numa chamada anterior (os mesmos arquivos): não lê de novo."""
         from ..parsers.ecd_fatos import ler_fatos
         self.base, self.arq, self.X, self.canc, self.pagos = base, arquivos, itens, canceladas, pagos
         self.pago_ecd, self.aluguel_resposta, self.revisoes = pago_ecd or {}, aluguel, revisoes or {}
@@ -148,6 +154,11 @@ class Apurador:
         self.vendas = (base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"}
         cc = base.cfops("entrada_revenda") | base.cfops("entrada_credito")
         self.compras = cc | {"2" + k[1:] for k in cc}
+        self._lidos: dict = {}
+        if pronto:
+            for k, v in copy.deepcopy(pronto).items():
+                setattr(self, k, v)
+            return
         self.fatos = {k: {} for k in ("financeira", "outras", "receita", "energia")}
         self.aluguel, self.plano, self.conta_receita, self.anos_ecd = defaultdict(list), {}, "", set()
         for caminho in arquivos.get("ecd", []):
@@ -160,8 +171,10 @@ class Apurador:
             self.conta_receita = self.conta_receita or x["conta_receita"]
         self.meses_ecd = set(self.fatos["receita"])
         self._tipo: dict = {}
-        self._lidos: dict = {}
         self._preparar()
+
+    def preparado(self) -> dict:
+        return copy.deepcopy({k: getattr(self, k) for k in self.PREPARADO})
 
     # ------------------------------------------------------------------ leitura
     def _contrib(self, per):
@@ -540,6 +553,7 @@ class Apurador:
         self._situacao(out, ap, S, E)
         if linhas:
             out["linhas"] = self._arquivo(ctx, E, proprio, nome, ecf, outros_c, bloco_d, F, M, blocos1)
+            sem_base_st(out["linhas"])
         return out
 
     def _conferir_registros(self, E):
@@ -1043,6 +1057,20 @@ def resposta(con, empresa_id: int, pergunta: str) -> str | None:
     return r["valor"] if r else None
 
 
+# revenda de produto com PIS/COFINS por substituição (CST 05): o PVA exige a base zero (sem alíquota)
+BASES_ST = {"C170": ((25, 26), (31, 32)), "C175": ((5, 6), (11, 12)), "C481": ((2, 4),), "C485": ((2, 4),)}
+
+
+def sem_base_st(linhas):
+    for p in linhas:
+        for cst, base in BASES_ST.get(p[1], ()):
+            if len(p) > base and p[cst] == "05":
+                p[base] = "0"
+
+
+_PRONTO: dict = {}   # leitura de todas as EFD e da ECD, guardada entre um mês e outro (mesmos arquivos)
+
+
 def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: str | None = None) -> Apurador | None:
     """Junta as cópias guardadas dos arquivos e os itens das notas. None: a empresa não tem como ser refeita.
     periodo (AAAA-MM): lê só os itens das notas que estão nos SPED daquele mês (gerar a EFD de um mês fica rápido)."""
@@ -1088,7 +1116,15 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: st
         pagos[(r["periodo"], r["tributo"])] += r["principal"]
     ecd = {(r["periodo"], r["tributo"]): max((r["debito"] or 0) - (r["credito"] or 0), 0) for r in con.execute(
         "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
-    ap = Apurador(base, arq, itens, canceladas, dict(pagos), ecd, resposta(con, empresa_id, "aluguel"), revisoes)
+    resp = resposta(con, empresa_id, "aluguel")
+    marca = (empresa_id, base.versao, resp, tuple(sorted((revisoes or {}).items())),
+             tuple((t, k, v[0], os.path.getmtime(v[0])) for t in ("contrib", "fiscal") for k, v in sorted(arq[t].items())),
+             tuple((c, os.path.getmtime(c)) for c in arq["ecd"]))
+    pronto = _PRONTO.get(marca)
+    ap = Apurador(base, arq, itens, canceladas, dict(pagos), ecd, resp, revisoes, pronto=pronto)
+    if not pronto:
+        _PRONTO.clear()   # um só por vez: o da última empresa analisada
+        _PRONTO[marca] = ap.preparado()
     ap.ecd_bruto = {(r["periodo"], r["tributo"]): (D(str(r["debito"] or 0)), D(str(r["credito"] or 0))) for r in con.execute(
         "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
     return ap

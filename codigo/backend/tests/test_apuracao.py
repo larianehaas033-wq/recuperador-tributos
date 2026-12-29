@@ -405,6 +405,7 @@ def test_cigarro_substituicao_tributaria(tmp_path):
     venda = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "5405"][0]
     compra = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "1403"][0]
     assert venda[25] == "05" and compra[25] == "75"
+    assert venda[26] == "0" and venda[32] == "0"   # o PVA exige base zero na revenda com ST
     assert not any(p[1] == "M400" and p[2] == "05" for p in L)
     assert total(r, "credito") == 0
     assert r["motivos"]["Venda isenta que foi tributada"] < 0
