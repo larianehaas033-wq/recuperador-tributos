@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.60",
+  "versao": "2.1.61",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.60.zip",
-  "sha256": "9b38dfaaf1f950b0b476e2b5293df6d6c2365bc78bc496ae70489fe16ce91124",
+  "pacote": "atualizacoes/sistema-2.1.61.zip",
+  "sha256": "d7f40fc961ea28d50ed61c6f3ae09a14739a152db3493c4a501bd6124ae182cf",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "Aba Dossiê e contrato: cadastro da empresa e da contabilidade, contrato editável com PDF e Word, dossiê em PDF; NCM certo no 0200 quando o cadastro não combina com o produto (zera o aviso de CST no PVA)"
+    "SPED Fiscal gerado pelo sistema da empresa (sem assinatura) com cupons que faltam: entra como complemento, refaz o PIS/COFINS pelo totalizador de cada produto e mostra o ICMS a regularizar na SEFAZ, na tela e no dossiê."
   ]
 }
