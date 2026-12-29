@@ -208,6 +208,9 @@ def conferir_periodo(con, empresa_id: int, ini: str, fim: str, regimes: dict | N
                           valor_sem_itens=round(d["valor_sem"], 2), consolidada=m in consolidada,
                           fora_efd=fora_efd, valor_fora_efd=round(valor_fora, 2),
                           conferido=dict(conferidos[m]) if m in conferidos else None, ecd=m in com_ecd,
+                          fora_no_fiscal=fora_lista.get(m, {}).get("no_fiscal", 0),
+                          valor_fora_no_fiscal=fora_lista.get(m, {}).get("valor_no_fiscal", 0.0),
+                          canceladas_na_efd=d["canc"], valor_canceladas_na_efd=round(d["valor_canc"], 2),
                           faltas=faltas, conferir=conferir, icms=falta_icms))
 
     importar = []  # o que ela precisa importar, juntado por tipo de arquivo

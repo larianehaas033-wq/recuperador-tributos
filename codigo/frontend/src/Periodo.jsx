@@ -13,6 +13,16 @@ const SIT = {
   CONFERIDO: ['Conferido', 'bg-navy-100 text-navy'],
   ECD: ['Resolvido pela ECD', 'bg-sky-50 text-sky-800'],
 }
+// O que se sabe das vendas fora da EFD-Contribuições do mês, para dizer a causa e o que fazer
+function foraTexto(m, mm) {
+  const fora = m.fora_efd - m.fora_no_fiscal
+  const partes = []
+  if (m.fora_no_fiscal > 0) partes.push(`${m.fora_no_fiscal === m.fora_efd ? (m.fora_efd === 1 ? 'A nota está' : `As ${n(m.fora_efd)} notas estão`) : `${n(m.fora_no_fiscal)} (${brl(m.valor_fora_no_fiscal)}) estão`} no SPED Fiscal.`)
+  if (fora > 0) partes.push(`${fora === 1 ? (m.fora_efd === 1 ? 'A nota não está' : '1 não está') : `${n(fora)} não estão`} nem no SPED Fiscal: confira no portal da SEFAZ.`)
+  partes.push(`Retificar a EFD-Contribuições de ${mm}.`)
+  return partes.join(' ')
+}
+
 // Última coluna do mês a mês: o mês entra inteiro no cálculo (✓) ou falta algo (✗), com o motivo
 function Calculo({ m }) {
   const mm = mes(m.periodo)
@@ -25,9 +35,7 @@ function Calculo({ m }) {
     INCOMPLETO: [`faltam os produtos de ${n(m.vendas - m.vendas_com_itens)} nota(s)`, `Baixe a planilha de itens das NFC-e/NF-e de ${mm} no SAT (DF-e) e importe. Se já importou, são notas canceladas ou de outro mês: veja a malha.`],
     FORA_EFD: semVendas
       ? [`EFD de ${mm} entregue sem as vendas`, `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, não há arquivo a buscar: a EFD precisa ser retificada com as vendas (confira o imposto na DCTF/DCTFWeb).`]
-      : [`${n(m.fora_efd)} nota(s) fora da EFD (${brl(m.valor_fora_efd)})`, m.fora_efd <= 20
-        ? 'Notas soltas: confira no portal da SEFAZ se foram canceladas. Não há arquivo a buscar; se valem, a EFD precisa ser retificada.'
-        : `Procure retificadora de ${mm} no ReceitanetBX e importe. Se não existir, a EFD precisa ser retificada com essas vendas.`],
+      : [`${n(m.fora_efd)} nota(s) fora da EFD (${brl(m.valor_fora_efd)})`, foraTexto(m, mm)],
     CONFERIDO: [`conferido; ${n(m.fora_efd)} venda(s) fora da EFD não entram no cálculo`, `Só entram depois que a EFD de ${mm} for retificada e importada.`],
   }[m.situacao]
   if (m.situacao === 'ECD') {
@@ -40,11 +48,11 @@ function Calculo({ m }) {
     )
   }
   if (m.fora_efd > 0 && (m.situacao === 'FORA_EFD' || m.situacao === 'CONFERIDO')) {
-    const t = `Calculado por estimativa: as ${n(m.fora_efd)} venda(s) fora da EFD entram pela NFC-e/NF-e${semVendas ? ' e o crédito das compras pelo SPED Fiscal' : ''}. Sai separado, fora dos totais. ${r[1]}`
+    const t = `As ${n(m.fora_efd)} venda(s) fora da EFD entram no cálculo pela NFC-e/NF-e${semVendas ? ' e o crédito das compras pelo SPED Fiscal' : ''}. Sai separado, fora dos totais. ${r[1]}`
     return (
       <span className="inline-flex items-start gap-2" title={t}>
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-base font-bold text-amber-700">!</span>
-        <span className="max-w-[15rem] text-xs leading-tight"><span className="font-semibold text-amber-800">estimado pela NFC-e{semVendas ? ' e SPED Fiscal' : ''}</span><br /><span className="text-muted">{r[1]}</span></span>
+        <span className="max-w-[19rem] text-xs leading-snug"><span className="font-semibold text-amber-800">{semVendas ? 'EFD sem as vendas' : 'a EFD deixou vendas de fora'}</span><br /><span className="text-muted">{r[1]}</span></span>
       </span>
     )
   }
@@ -58,15 +66,60 @@ function Calculo({ m }) {
 }
 
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
-const NOME_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 
-// Escolha de mês: botão com o mês e um quadro com o ano e os 12 meses. Marca o período escolhido e apaga os meses
-// sem arquivo importado (continuam clicáveis).
-function MesPicker({ valor, onChange, rotulo, faixa, importado }) {
+const MES_CURTO = (v) => `${MESES[Number(v.slice(5, 7)) - 1]}/${v.slice(0, 4)}`
+const qtdMeses = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)) + 1
+const somaMes = (v, n) => { const t = Number(v.slice(0, 4)) * 12 + Number(v.slice(5, 7)) - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}` }
+
+function IconeCalendario({ className = '' }) {
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className={className}><rect x="3" y="4.5" width="18" height="16.5" rx="3" /><path d="M3 9.5h18M8 2.5v4M16 2.5v4" /><circle cx="8" cy="14" r=".9" fill="currentColor" /><circle cx="12" cy="14" r=".9" fill="currentColor" /><circle cx="16" cy="14" r=".9" fill="currentColor" /></svg>
+}
+
+// Um ano do calendário: 12 meses em 3 colunas. O período escolhido aparece como uma faixa contínua, com o primeiro e o
+// último mês em destaque; o ponto dourado marca mês com arquivo importado.
+function AnoGrade({ ano, ini, fim, hover, onMes, onHover, importado }) {
+  const ate = fim || (ini && hover && hover >= ini ? hover : null)
+  return (
+    <div className="w-[15.5rem]">
+      <div className="mb-3 text-center text-sm font-bold tracking-wide text-navy">{ano}</div>
+      <div className="grid grid-cols-3 gap-y-1.5">
+        {MESES.map((m, i) => {
+          const v = `${ano}-${String(i + 1).padStart(2, '0')}`
+          const ponta = v === ini || v === ate
+          const meio = ini && ate && v > ini && v < ate
+          const col = i % 3
+          const faixa = (meio || (ponta && ini && ate && ini !== ate))
+          const esq = faixa && (v === ini || col === 0) ? 'rounded-l-full' : ''
+          const dir = faixa && (v === ate || col === 2) ? 'rounded-r-full' : ''
+          const tem = importado && v >= importado[0] && v <= importado[1]
+          return (
+            <div key={m} className={`relative flex h-11 items-center justify-center ${faixa ? `bg-navy-100 ${esq} ${dir}` : ''}`}>
+              <button type="button" onClick={() => onMes(v)} onMouseEnter={() => onHover(v)}
+                title={tem ? '' : 'Sem arquivo importado neste mês'}
+                className={`relative z-10 flex h-10 w-[4.6rem] flex-col items-center justify-center rounded-full text-sm capitalize transition
+                  ${ponta ? 'bg-navy font-bold text-white shadow-md shadow-navy/25' : meio ? 'font-semibold text-navy hover:bg-white/70' : tem ? 'font-medium text-ink hover:bg-navy-50' : 'text-muted/50 hover:bg-navy-50'}`}>
+                {m}
+                <span className={`mt-0.5 h-1 w-1 rounded-full ${tem ? (ponta ? 'bg-gold' : 'bg-gold/80') : 'bg-transparent'}`} />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// Escolha do período: um campo só ("jan/2024 → dez/2025 · 24 meses") que abre atalhos à esquerda e dois anos lado a
+// lado. Primeiro clique marca o início, o segundo o fim; "Aplicar" confirma.
+function PeriodoPicker({ per, onChange, importado }) {
   const [aberto, setAberto] = useState(false)
-  const [ano, setAno] = useState(Number((valor || importado?.[0] || '2024').slice(0, 4)))
+  const [ini, setIni] = useState(per?.[0] || null)
+  const [fim, setFim] = useState(per?.[1] || null)
+  const [hover, setHover] = useState(null)
+  const anoBase = (v) => Number((v || importado?.[0] || '2024').slice(0, 4))
+  const [ano, setAno] = useState(anoBase(per?.[0]))
   const ref = React.useRef(null)
-  useEffect(() => { if (valor) setAno(Number(valor.slice(0, 4))) }, [valor])
+  const abrir = () => { setIni(per?.[0] || null); setFim(per?.[1] || null); setAno(anoBase(per?.[0])); setAberto(true) }
   useEffect(() => {
     if (!aberto) return undefined
     const fora = (e) => { if (ref.current && !ref.current.contains(e.target)) setAberto(false) }
@@ -75,37 +128,62 @@ function MesPicker({ valor, onChange, rotulo, faixa, importado }) {
     document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc) }
   }, [aberto])
-  const nomeMes = valor ? NOME_MES[Number(valor.slice(5, 7)) - 1] : ''
-  const texto = valor ? `${nomeMes[0].toUpperCase()}${nomeMes.slice(1)} de ${valor.slice(0, 4)}` : 'Escolher mês'
+  const clicar = (v) => {
+    if (!ini || fim) { setIni(v); setFim(null) } else if (v < ini) { setFim(ini); setIni(v) } else setFim(v)
+  }
+  const aplicar = (a, b) => { onChange([a, b]); setAberto(false) }
+  const atalhos = []
+  if (importado) {
+    atalhos.push(['Tudo o que foi importado', importado])
+    for (let y = Number(importado[1].slice(0, 4)); y >= Number(importado[0].slice(0, 4)); y--) atalhos.push([`Ano de ${y}`, [`${y}-01`, `${y}-12`]])
+    atalhos.push(['Últimos 12 meses importados', [somaMes(importado[1], -11), importado[1]]])
+  }
+  const igual = (p) => p && per && p[0] === per[0] && p[1] === per[1]
+  const fimVer = fim || (ini && hover && hover >= ini ? hover : null)
   return (
     <div className="relative" ref={ref}>
-      <div className="text-xs text-muted">{rotulo}</div>
-      <button type="button" onClick={() => setAberto((x) => !x)}
-        className={`mt-1 flex w-48 items-center justify-between rounded-lg border bg-white px-3 py-2 text-sm text-navy shadow-sm transition ${aberto ? 'border-navy ring-2 ring-navy/15' : 'border-line hover:border-navy/50'}`}>
-        <span className="font-medium">{texto}</span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
+      <button type="button" onClick={() => (aberto ? setAberto(false) : abrir())}
+        className={`group flex items-center gap-3 rounded-xl border bg-white py-2 pl-2 pr-4 text-left shadow-sm transition ${aberto ? 'border-navy ring-4 ring-navy/10' : 'border-line hover:border-navy/40 hover:shadow'}`}>
+        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-navy text-gold"><IconeCalendario /></span>
+        <span>
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted">Período da análise</span>
+          <span className="flex items-center gap-2 text-[15px] font-bold text-navy">
+            {per ? <>{MES_CURTO(per[0])}<span className="font-normal text-muted">→</span>{MES_CURTO(per[1])}</> : 'Escolher período'}
+            {per && <span className="rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-600">{qtdMeses(per[0], per[1])} {qtdMeses(per[0], per[1]) === 1 ? 'mês' : 'meses'}</span>}
+          </span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`ml-2 text-muted transition ${aberto ? 'rotate-180' : ''}`}><path d="m6 9 6 6 6-6" /></svg>
       </button>
       {aberto && (
-        <div className="absolute left-0 top-full z-50 mt-2 w-64 rounded-xl border border-line bg-white p-3 shadow-xl">
-          <div className="mb-2 flex items-center justify-between">
-            <button type="button" onClick={() => setAno(ano - 1)} className="flex h-8 w-8 items-center justify-center rounded-full text-lg text-navy hover:bg-navy-50" aria-label="Ano anterior">‹</button>
-            <span className="text-base font-bold text-navy">{ano}</span>
-            <button type="button" onClick={() => setAno(ano + 1)} className="flex h-8 w-8 items-center justify-center rounded-full text-lg text-navy hover:bg-navy-50" aria-label="Próximo ano">›</button>
+        <div className="absolute left-0 top-full z-50 mt-2 flex overflow-hidden rounded-2xl border border-line bg-white shadow-2xl shadow-navy/15">
+          <div className="w-52 border-r border-line bg-paper p-3">
+            <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Atalhos</div>
+            {atalhos.map(([nome, p]) => (
+              <button type="button" key={nome} onClick={() => aplicar(p[0], p[1])}
+                className={`mb-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition ${igual(p) ? 'bg-navy font-semibold text-white' : 'text-ink hover:bg-white hover:shadow-sm'}`}>
+                {nome}{igual(p) && <span>✓</span>}
+              </button>
+            ))}
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {MESES.map((m, i) => {
-              const v = `${ano}-${String(i + 1).padStart(2, '0')}`
-              const sel = v === valor
-              const dentro = faixa?.[0] && faixa?.[1] && v >= faixa[0] && v <= faixa[1]
-              const temArquivo = importado && v >= importado[0] && v <= importado[1]
-              return (
-                <button type="button" key={m} onClick={() => { onChange(v); setAberto(false) }}
-                  title={temArquivo ? '' : 'Sem arquivo importado neste mês'}
-                  className={`rounded-lg py-2 text-sm capitalize transition ${sel ? 'bg-navy font-bold text-white shadow' : dentro ? 'bg-navy-50 font-semibold text-navy hover:bg-navy-100' : temArquivo ? 'text-navy hover:bg-navy-50' : 'text-muted/60 hover:bg-slate-50'}`}>
-                  {m}
-                </button>
-              )
-            })}
+          <div className="p-5">
+            <div className="relative flex gap-8">
+              <button type="button" onClick={() => setAno(ano - 1)} aria-label="Anos anteriores"
+                className="absolute -left-1 top-0 flex h-7 w-7 items-center justify-center rounded-full border border-line text-navy hover:bg-navy-50">‹</button>
+              <button type="button" onClick={() => setAno(ano + 1)} aria-label="Próximos anos"
+                className="absolute -right-1 top-0 flex h-7 w-7 items-center justify-center rounded-full border border-line text-navy hover:bg-navy-50">›</button>
+              {[ano, ano + 1].map((y) => <AnoGrade key={y} ano={y} ini={ini} fim={fim} hover={hover} onMes={clicar} onHover={setHover} importado={importado} />)}
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4">
+              <div className="text-sm text-muted">
+                {!ini ? 'Clique no mês inicial.' : !fim ? <>De <b className="text-navy">{MES_CURTO(ini)}</b> até… clique no mês final.</>
+                  : <>De <b className="text-navy">{MES_CURTO(ini)}</b> até <b className="text-navy">{MES_CURTO(fim)}</b> · {qtdMeses(ini, fim)} {qtdMeses(ini, fim) === 1 ? 'mês' : 'meses'}</>}
+                <div className="mt-1 flex items-center gap-1.5 text-xs"><span className="h-1.5 w-1.5 rounded-full bg-gold" />mês com arquivo importado</div>
+              </div>
+              <div className="flex gap-2">
+                <button type="button" className="btn-ghost" onClick={() => setAberto(false)}>Cancelar</button>
+                <button type="button" className="btn-gold" disabled={!ini} onClick={() => aplicar(ini, fim || fimVer || ini)}>Aplicar</button>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -211,9 +289,9 @@ export function Conferencia({ c, aberto = false, onConferir }) {
           <table className="w-full">
             <thead className="bg-navy-50"><tr>
               <th className="th">Mês</th><th className="th">PIS/COFINS</th><th className="th">EFD-Contribuições</th>
-              <th className="th">Vendas com produtos</th><th className="th">EFD ICMS/IPI</th><th className="th">Notas de compra</th>
+              <th className="th">Vendas com produtos</th><th className="th">EFD ICMS/IPI</th><th className="th" title="XML ou planilha das compras: usado só no ICMS e no cruzamento com o SPED Fiscal. O PIS/COFINS usa as compras da EFD.">Notas de compra<div className="text-[10px] font-normal normal-case">(só ICMS)</div></th>
               {onConferir && <th className="th" />}
-              <th className="th" title="✓ o mês entra inteiro no cálculo · ↻ recomposto pela ECD · ! estimado · ✗ falta algo">Cálculo</th>
+              <th className="th" title="✓ o mês entra inteiro no cálculo · ↻ recomposto pela ECD · ! venda fora da EFD (entra pela NFC-e) · ✗ falta algo">Cálculo</th>
             </tr></thead>
             <tbody>
               {c.meses.map((m) => (
@@ -280,25 +358,13 @@ export function PeriodoAnalise({ id, inicial, ocupado, onAnalisar, ir }) {
       </div>
     )
   }
-  const [a, b] = d.importado
-  const anos = []
-  for (let y = Number(a.slice(0, 4)); y <= Number(b.slice(0, 4)); y++) anos.push([String(y), [`${y}-01`, `${y}-12`]])
-  const opcoes = [...anos, ['Tudo o que foi importado', d.importado]]
   const c = d.conferencia
   const atual = c && per && c.ini === per[0] && c.fim === per[1]
 
   return (
     <div className="card mb-6 p-5">
-      <div className="mb-3 font-semibold text-navy">Período da análise</div>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <MesPicker rotulo="De" valor={per?.[0]} faixa={per} importado={d.importado}
-          onChange={(v) => setPer([v, per?.[1] && per[1] >= v ? per[1] : v])} />
-        <MesPicker rotulo="Até" valor={per?.[1]} faixa={per} importado={d.importado}
-          onChange={(v) => setPer([per?.[0] && per[0] <= v ? per[0] : v, v])} />
-        {opcoes.map(([nome, p]) => (
-          <button key={nome} onClick={() => setPer(p)}
-            className={`rounded-lg border px-3 py-2 text-sm font-semibold shadow-sm transition ${per?.[0] === p[0] && per?.[1] === p[1] ? 'border-navy bg-navy text-white' : 'border-line text-navy hover:bg-navy-50'}`}>{nome}</button>
-        ))}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <PeriodoPicker per={per} onChange={setPer} importado={d.importado} />
         <div className="ml-auto flex gap-2">
           {atual && c.importar.some((x) => x.essencial) && <button className="btn-ghost" onClick={() => ir('importar')}><Icon name="importar" />Importar o que falta</button>}
           <button className="btn-gold" disabled={ocupado || !atual || !!erro} onClick={() => onAnalisar(per)}>
