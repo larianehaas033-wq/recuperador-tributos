@@ -303,9 +303,9 @@ def _aba_malha(wb, empresa_id: int, cabecalho, base) -> None:
         ws.append(["Alta" if al["gravidade"] == "ALTA" else "Média", al["titulo"], al["tributo"], al["periodo"],
                    al.get("operacao") or "", int(num) if num.isdigit() else num, al["documento"], al.get("chave"),
                    al["valor"], al["detalhe"], al["fundamento"], al["corrigir"], ""])
-        ws.cell(row=ws.max_row, column=9).number_format = "#,##0.00"
+        ws.cell(row=ws._current_row, column=9).number_format = "#,##0.00"
         if al["gravidade"] == "ALTA":
-            ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color="B42318")
+            ws.cell(row=ws._current_row, column=1).font = Font(bold=True, color="B42318")
     if not alertas:
         ws.append(["", "Nenhum indício de malha encontrado nos arquivos importados."])
     ws.auto_filter.ref = ws.dimensions
@@ -328,9 +328,9 @@ def _aba_compras(wb, a, cabecalho) -> None:
                    r["ncm"], r["cfop"], r["cst_fornecedor"], r["cst_efd"], r["valor"], r["destacado"], r["creditado"],
                    r["diferenca"], cp.SITUACOES[r["situacao"]], r["chave"], r["cnpj_emit"], ""])
         for c in (10, 11, 12, 13):
-            ws.cell(row=ws.max_row, column=c).number_format = "#,##0.00"
+            ws.cell(row=ws._current_row, column=c).number_format = "#,##0.00"
         if r["situacao"] in ("MENOR", "FORA_EFD"):
-            ws.cell(row=ws.max_row, column=14).font = Font(bold=True, color="B42318")
+            ws.cell(row=ws._current_row, column=14).font = Font(bold=True, color="B42318")
     if not linhas:
         ws.append(["", "", "", "", "Nenhuma compra com itens no período (importe a EFD ICMS/IPI e os XMLs ou a planilha do DF-e)."])
     ws.auto_filter.ref = ws.dimensions
@@ -351,9 +351,9 @@ def _aba_cadastro(wb, empresa_id: int, cabecalho) -> None:
                 v = {"ALTA": "Comprovado", "Revisar NCM": "Revisar NCM"}.get(v, "Não comprovado")
             vals.append(v)
         ws.append(vals)
-        ws.cell(row=ws.max_row, column=5).number_format = "#,##0.00"
+        ws.cell(row=ws._current_row, column=5).number_format = "#,##0.00"
         if ln["divergencias"]:
-            ws.cell(row=ws.max_row, column=6).font = Font(bold=True, color="B42318")
+            ws.cell(row=ws._current_row, column=6).font = Font(bold=True, color="B42318")
     ws.auto_filter.ref = ws.dimensions
 
 
@@ -423,8 +423,8 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
               [11, 70, 18, 12, 10, 22])
     for l in res["por_tipo"]:
         ws.append([nome_g[l["gravidade"]], l["titulo"], l["escrituracao"], l["qtd"], l["notas"], l["diferenca"]])
-        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color=cor[l["gravidade"]])
-        ws.cell(row=ws.max_row, column=6).number_format = '#,##0.00'
+        ws.cell(row=ws._current_row, column=1).font = Font(bold=True, color=cor[l["gravidade"]])
+        ws.cell(row=ws._current_row, column=6).number_format = '#,##0.00'
     if not res["por_tipo"]:
         ws.append(["", "Nenhuma inconsistência entre o SPED e as notas do SEFAZ importadas."])
     ws.append([])
@@ -441,8 +441,8 @@ def gerar_excel_cruzamento(empresa_id: int, periodo: str | None = None) -> Path:
                    f"{a['periodo'][5:]}/{a['periodo'][:4]}" if a["periodo"] else "", _data_br(a["data"]), a.get("numero_completo") or a["numero"],
                    _cnpj(a["participante"]), a["num_item"], a["produto"], a["campo"], a["sped"], a["sefaz"],
                    a["diferenca"], a["detalhe"], a["corrigir"], a["fundamento"], a["chave"]])
-        ws.cell(row=ws.max_row, column=1).font = Font(bold=True, color=cor[a["gravidade"]])
-        ws.cell(row=ws.max_row, column=14).number_format = '#,##0.00'
+        ws.cell(row=ws._current_row, column=1).font = Font(bold=True, color=cor[a["gravidade"]])
+        ws.cell(row=ws._current_row, column=14).number_format = '#,##0.00'
     ws.auto_filter.ref = ws.dimensions
     _abas_totais(wb, empresa_id, periodo, cabecalho)
     nome = "".join(ch for ch in (e["nome"] or "empresa") if ch.isalnum() or ch in " -_")[:40].strip().replace(" ", "_")

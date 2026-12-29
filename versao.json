@@ -1,11 +1,15 @@
 {
-  "versao": "2.1.50",
+  "versao": "2.1.51",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.50.zip",
-  "sha256": "206a5c0c922258462d94d1cb2032330ea7b700eb3a4c4f9544a1b28ffd3b8856",
+  "pacote": "atualizacoes/sistema-2.1.51.zip",
+  "sha256": "87d82c58ca70f837e71f73df8c6944d0c3d294ac30361f9bf03004f161232115",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "Tela aberta recarrega sozinha quando o programa é atualizado (confere a versão a cada minuto e ao voltar para a janela)"
+    "Lucro Real: o programa refaz sozinho o PIS/COFINS de cada mês com a EFD-Contribuições, o SPED Fiscal, as notas da SEFAZ e a ECD, e mostra o que pedir, o que não tem valor e o que conferir antes",
+    "Botão para baixar as EFD-Contribuições retificadas, uma por mês, para validar no PVA antes de transmitir",
+    "Avisa quando faltam reduções Z do ECF, crédito de aluguel sem direito e conta de luz sem crédito",
+    "Provas PER/DCOMP, Excel e PDF com o mesmo valor da apuração refeita",
+    "Excel da análise não trava mais em cliente com muitas notas"
   ]
 }
