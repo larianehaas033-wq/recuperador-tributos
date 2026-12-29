@@ -1,0 +1,980 @@
+"""Apuração do PIS/COFINS refeita mês a mês, do jeito que a EFD-Contribuições deveria ter sido entregue (Lucro Real).
+
+Parte dos arquivos do próprio cliente, guardados na importação: EFD-Contribuições, SPED Fiscal e ECD, com os produtos
+das NFC-e/NF-e importadas da SEFAZ. Refaz débito e crédito pela lei e, na dúvida, pelo entendimento da Receita (o menor
+risco para o cliente). O valor do mês é o que foi pago menos o que era devido. A mesma conta gera a EFD retificada.
+
+Regras além da classificação do produto (monofásico, alíquota zero, tributado):
+- ICMS fora do débito (STF, Tema 69) e do crédito (Lei 14.592/2023); IPI fora do crédito (IN RFB 2.121/2022, art. 170;
+  STJ, Tema 1.373); compra com a ST cobrada na nota não dá crédito, porque a ST vem embutida (STJ, Tema 1.231);
+- compra de pessoa física não dá crédito (Lei 10.833/2003, art. 3º, § 3º);
+- devolução, perda e brinde de produto tributado devolvem o crédito da compra (Lei 10.833/2003, art. 3º, § 13);
+- bonificação recebida em nota separada é receita tributada (Solução de Consulta Cosit 202/2021);
+- receita financeira a 4,65% (Decreto 8.426/2015) e outras receitas a 9,25%, pela ECD, só no que a EFD não trouxe;
+- aluguel só dá crédito quando é de imóvel ou máquina e quem recebe é empresa (Lei 10.833/2003, art. 3º, IV).
+"""
+from __future__ import annotations
+
+import calendar
+import re
+from collections import Counter, OrderedDict, defaultdict
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+from .. import db
+from .comum import norm
+
+D = Decimal
+Z = D(0)
+Q = D("0.01")
+AP, AC = D("0.0165"), D("0.076")
+TOTAL = AP + AC
+FIN_P, FIN_C = D("0.0065"), D("0.04")
+FIM = "2026-03"   # de 04/2026 em diante vale a redução linear da LC 224/2025, que esta conta ainda não faz
+BAIXA = {"5202", "5411", "6202", "6411", "5927", "5910", "6910"}
+DEVOL_VENDA = {"1201", "1202", "1410", "1411", "2201", "2202", "2410", "2411"}
+CST_T = {"MONOFASICO": "04", "ALIQ_ZERO": "06", "": "01"}
+# o que a conta não sabe refazer: o mês fica na análise antiga, com o motivo na tela
+NAO_FAZ = {"A100": "serviços (A100)", "C180": "vendas consolidadas (C180)", "C190": "compras consolidadas (C190)",
+           "C380": "nota modelo 2 (C380)", "C395": "nota modelo 2 (C395)", "C490": "cupom consolidado (C490)",
+           "C600": "energia ou água vendida (C600)", "C860": "CF-e SAT (C860)", "C800": "CF-e SAT (C800)",
+           "D200": "frete prestado (D200)", "D300": "passagens (D300)", "D600": "telecomunicação prestada (D600)",
+           "F130": "crédito de imobilizado pela compra (F130)", "F150": "crédito de estoque de abertura (F150)",
+           "F200": "atividade imobiliária (F200)", "F500": "regime de caixa (F500)", "F550": "regime de competência (F550)",
+           "F600": "retenção na fonte (F600)", "F700": "deduções (F700)", "F800": "crédito de incorporação (F800)",
+           "I100": "instituição financeira (I100)", "M300": "valor diferido (M300)", "M700": "valor diferido (M700)",
+           "M350": "PIS sobre a folha (M350)", "1300": "retenção de meses anteriores (1300)"}
+
+
+class NaoRefeito(Exception):
+    """O mês tem algo que esta conta não sabe refazer; vale a análise antiga."""
+
+
+def r2(v) -> Decimal:
+    return v.quantize(Q, ROUND_HALF_UP)
+
+
+def f(s) -> Decimal:
+    try:
+        return D((s or "0").strip().replace(",", ".") or "0")
+    except ArithmeticError:
+        return Z
+
+
+def n(v) -> str:
+    return (f"{r2(v):.2f}".rstrip("0").rstrip(".") or "0").replace(".", ",")
+
+
+def _d(v) -> Decimal:
+    return D(str(v or 0))
+
+
+def ler(caminho) -> list[list[str]]:
+    out = []
+    with open(caminho, encoding="latin-1", newline="") as g:
+        for linha in g:
+            linha = linha.rstrip("\r\n")
+            if not linha.startswith("|"):
+                break
+            out.append(linha.split("|"))
+            if linha.startswith("|9999|"):
+                break
+    return out
+
+
+def digito_recibo(h: str) -> str:
+    """Número do recibo da EFD = 40 caracteres do nome do arquivo baixado da Receita + dígito (módulo 11)."""
+    dv = (-sum(int(c, 16) * (i + 2) for i, c in enumerate(h[::-1]))) % 11
+    return h + (str(dv) if dv < 10 else "0")
+
+
+# código da tabela 4.3.10 (monofásico) e 4.3.13 (alíquota zero) que vai no M410/M810
+NAT_FIXA = {"MONO_COMBUSTIVEIS": "001", "MONO_ALCOOL": "001", "MONO_ALCOOL_EX": "001", "MONO_FARMA": "002",
+            "MONO_PERFUMARIA": "002", "MONO_BARRA_NAO_SABAO": "002",
+            "ZERO_SABONETE_BARRA": "128", "ZERO_HIGIENE_BUCAL": "129", "ZERO_BEBIDAS_FRIAS_2202_99": "918",
+            "ZERO_BEBIDAS_CONCENTRADO": "918", "ZERO_MILHO_FLOCOS": "108", "ZERO_PAO_PREMISTURA": "115",
+            "ZERO_LEITE": "110", "ZERO_LACTEOS": "110", "ZERO_COMPOSTO_LACTEO": "110", "ZERO_FORMULAS_INFANTIS": "110",
+            "ZERO_FORMULAS_INFANTIS_OUTRAS": "110", "ZERO_ADUBOS": "101", "ZERO_LIVROS": "903"}
+NAT_NCM = (("1101", "113"), ("1001", "114"), ("1902", "119"), ("110220", "108"), ("110313", "108"), ("110419", "108"),
+           ("0713", "105"), ("1006", "105"), ("1106", "105"), ("0901", "123"), ("2101", "123"), ("1701", "124"),
+           ("0405", "126"), ("1517", "127"), ("4818", "130"), ("150", "125"), ("151", "125"))
+
+
+def suspeito(ncm, desc) -> bool:
+    """Nome que não combina com o NCM isento (açaí com xarope e sorbet como fruta, sabão como perfumaria): fica tributado."""
+    d, m = re.sub(r"^\d+-", "", norm(desc or "")), ncm or ""
+    return bool((m[:2] == "08" and re.search(r"SORBET|SORVET|PICOLE|ACAI", d) and "POLPA" not in d)
+                or (m[:2] == "33" and d.startswith("SABAO ")))
+
+
+class _Mes:
+    """Acumulado do mês: débito por CST, venda sem imposto por código, crédito por natureza e o porquê das diferenças."""
+
+    def __init__(self):
+        self.deb = defaultdict(lambda: [Z, Z])
+        self.nt = Counter()
+        self.cred = Counter()
+        self.trib = self.ntot = Z
+        self.motivos = Counter()
+        self.avisos: list[str] = []
+        self.sem_item = Z
+
+    def venda(self, cst, bruto, base, conta, nat=None, receita=True):
+        if cst in ("01", "02"):
+            self.deb[cst][0] += bruto
+            self.deb[cst][1] += base
+            if receita:
+                self.trib += bruto
+        else:
+            self.nt[(cst, nat or "999", conta)] += bruto
+            if receita:
+                self.ntot += bruto
+
+
+class Apurador:
+    """Uma empresa, todos os meses. `arquivos`: {"contrib"|"fiscal": {AAAA-MM: (caminho, nome)}, "ecd": [caminho]}."""
+
+    def __init__(self, base, arquivos, itens, canceladas, pagos, pago_ecd=None, aluguel_empresa=False, revisoes=None):
+        from ..parsers.ecd_fatos import ler_fatos
+        self.base, self.arq, self.X, self.canc, self.pagos = base, arquivos, itens, canceladas, pagos
+        self.pago_ecd, self.aluguel_empresa, self.revisoes = pago_ecd or {}, aluguel_empresa, revisoes or {}
+        self.vendas = (base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"}
+        cc = base.cfops("entrada_revenda") | base.cfops("entrada_credito")
+        self.compras = cc | {"2" + k[1:] for k in cc}
+        self.fatos = {k: {} for k in ("financeira", "outras", "receita", "energia")}
+        self.aluguel, self.plano, self.conta_receita, self.anos_ecd = defaultdict(list), {}, "", set()
+        for caminho in arquivos.get("ecd", []):
+            x = ler_fatos(Path(caminho))
+            for k in self.fatos:
+                self.fatos[k].update(x[k])
+            for a in x["aluguel"]:
+                self.aluguel[a["periodo"]].append(a)
+            self.plano.update(x["contas"])
+            self.conta_receita = self.conta_receita or x["conta_receita"]
+        self.meses_ecd = set(self.fatos["receita"])
+        self._tipo: dict = {}
+        self._lidos: dict = {}
+        self._preparar()
+
+    # ------------------------------------------------------------------ leitura
+    def _contrib(self, per):
+        return ler(self.arq["contrib"][per][0]) if per in self.arq["contrib"] else None
+
+    def _preparar(self):
+        """Uma passada em todas as EFD: contas contábeis e participante que o cliente usa e o valor do ajuste de aluguel."""
+        usos = {k: Counter() for k in ("venda", "venda_st", "compra", "devol", "consumidor")}
+        self.contas500, self.part_consumidor, self.ajuste_aluguel = {}, None, set()
+        declarada: dict = defaultdict(lambda: Z)   # receita financeira que a EFD de cada mês já traz (F100 ou ajuste)
+        for per in sorted(self.arq["contrib"]):
+            ind = mod = ""
+            for p in self._contrib(per):
+                r = p[1]
+                if r == "C100":
+                    ind, mod = p[2], p[5]
+                    if mod == "65" and p[4]:
+                        usos["consumidor"][p[4]] += 1
+                elif r == "C170" and len(p) > 37 and p[37]:
+                    if ind == "0" and p[11] in self.compras:
+                        usos["compra"][p[37]] += 1
+                    elif ind == "0" and p[11] in DEVOL_VENDA:
+                        usos["devol"][p[37]] += 1
+                    elif ind == "1" and p[11] in self.vendas:
+                        usos["venda_st" if p[11][1:] in ("405", "403") else "venda"][p[37]] += 1
+                elif r == "C175" and p[17]:
+                    usos["venda_st" if p[2][1:] in ("405", "403") else "venda"][p[17]] += 1
+                elif r == "C481" and p[10]:
+                    usos["venda"][p[10]] += 1
+                elif r == "0500":
+                    self.contas500.setdefault(p[6], p)
+                elif r == "F100" and p[2] != "0" and p[7] == "02":
+                    declarada[per] += f(p[8])
+                elif r == "M620" and "FINANC" in norm(p[6]):
+                    declarada[per] += f(p[3]) / FIN_C * (1 if p[2] == "1" else -1)
+                elif r in ("M110", "M510") and "ALUGUE" in norm(p[6]):
+                    self.ajuste_aluguel.add((r, f(p[3])))
+        moda = lambda c, pad="": c.most_common(1)[0][0] if c else pad  # noqa: E731
+        self.ct_venda = moda(usos["venda"], self.conta_receita)
+        self.ct_venda_st = moda(usos["venda_st"], self.ct_venda)
+        self.ct_compra = moda(usos["compra"], self.ct_venda)
+        self.ct_devol = moda(usos["devol"], self.ct_compra)
+        self.ct_outras = next((c for x in self.fatos["outras"].values() for _, c, _ in x), self.ct_venda)
+        cod = moda(usos["consumidor"])
+        if cod:
+            for per in sorted(self.arq["contrib"]):
+                p = next((p for p in self._contrib(per) if p[1] == "0150" and p[2] == cod), None)
+                if p:
+                    self.part_consumidor = p
+                    break
+        self.meses = sorted(set(self.arq["contrib"]) | set(self.arq["fiscal"]))
+        self._financeira_faltando(declarada)
+        self._cupons_faltando()
+
+    def _financeira_faltando(self, declarada):
+        """Receita financeira da ECD menos a que a EFD trouxe. Se o que sobra num mês é a receita exata de um dos três
+        anteriores, ela foi declarada com atraso e não é cobrada de novo."""
+        falta = {m: [[r2(D(str(v))), c, nome] for v, c, nome in sorted(x, reverse=True)]
+                 for m, x in self.fatos["financeira"].items()}
+
+        def cobre(m, valor):
+            for x in falta.get(m, []):
+                usa = min(valor, x[0])
+                x[0], valor = x[0] - usa, valor - usa
+            return valor
+
+        for m in sorted(declarada):
+            sobra, q = cobre(m, declarada[m]), m
+            for _ in range(3):
+                q = f"{int(q[:4]) - (q[5:] == '01')}-{12 if q[5:] == '01' else int(q[5:]) - 1:02d}"
+                total = sum((x[0] for x in falta.get(q, [])), Z)
+                if total > 0 and abs(sobra - total) <= 1:
+                    cobre(q, sobra)
+                    break
+        self.fin_falta = {m: [(r2(v), c, nome) for v, c, nome in x if v > (1 if m in declarada else 0)] for m, x in falta.items()}
+
+    def _cupons_faltando(self):
+        """Redução Z que falta: o contador (CRZ) pula ou o totalizador geral (GT) anda sem venda entre duas reduções."""
+        ecf = defaultdict(list)
+        for per in sorted(self.arq["fiscal"]):
+            fab = None
+            for p in ler(self.arq["fiscal"][per][0]):
+                if p[1] == "C400":
+                    fab = p[4]
+                elif p[1] == "C405" and fab and len(p[2]) == 8:
+                    ecf[fab].append((f"{p[2][4:]}-{p[2][2:4]}-{p[2][:2]}", int(p[4] or 0), f(p[6]), f(p[7]), p[3]))
+        self.cupom_falta = {}
+        for zs in ecf.values():
+            zs.sort()
+            for a, b in zip(zs, zs[1:]):
+                falta = b[2] - b[3] - a[2]
+                if a[4] != b[4] or falta <= 1 or b[1] <= a[1] + 1:   # reinício do contador ou nada faltando
+                    continue
+                meses, m = [], a[0][:7]
+                while m <= b[0][:7]:
+                    if a[0][:7] == b[0][:7] or m not in (a[0][:7], b[0][:7]):
+                        meses.append(m)
+                    m = f"{int(m[:4]) + (m[5:] == '12')}-{1 if m[5:] == '12' else int(m[5:]) + 1:02d}"
+                for m in meses or [a[0][:7], b[0][:7]]:
+                    self.cupom_falta[m] = self.cupom_falta.get(m, Z) + falta
+
+    # ------------------------------------------------------------------ produto
+    def tipo(self, per, ncm, desc, cst="") -> str:
+        from .runner import _isento
+        if suspeito(ncm, desc):
+            return ""
+        k = (per, ncm, desc)
+        if k not in self._tipo:
+            t = _isento(self.base, dict(periodo=per, data=per + "-15", ncm=ncm, descricao=desc, cod_item="", cst_pis=cst)) or ""
+            tese = {"MONOFASICO": "PISCOF_MONO_SAIDA", "ALIQ_ZERO": "PISCOF_ALIQ_ZERO_SAIDA"}.get(t)
+            if tese and self.revisoes.get((ncm or "", tese)) == "DESCARTADO":
+                t = ""   # a contadora descartou esse NCM na revisão: fica tributado
+            self._tipo[k] = t
+        return self._tipo[k]
+
+    def nat(self, per, ncm, desc, t) -> str:
+        r = self.base.classificar(ncm, per + "-15", t, desc)
+        c, m = r.codigo if r else "", ncm or ""
+        if c in NAT_FIXA:
+            return NAT_FIXA[c]
+        if t == "MONOFASICO":
+            return "003"
+        if c == "ZERO_BEBIDAS_FRIAS":
+            return "914" if m == "22011000" else "918"
+        if c == "ZERO_HORTIFRUTI_OVOS":
+            return "117" if m[:4] == "0407" else "116"
+        if c == "ZERO_QUEIJOS":
+            return "120" if "REINO" in norm(desc or "") else "111"
+        if c == "ZERO_CARNES_PEIXES":
+            return "122" if m[:4] in ("0302", "0303", "0304") else "121"
+        if c == "ZERO_DEFENSIVOS_SEMENTES":
+            return "102" if m[:4] == "3808" else "103"
+        if c == "ZERO_ORTOPEDICOS":
+            return "301" if m[:4] == "8713" else "302" if m[:6] == "902110" else "303"
+        return next((v for p, v in NAT_NCM if m.startswith(p)), "999")
+
+    # ------------------------------------------------------------------ linhas
+    def _c175(self, per, itens, ap):
+        """NFC-e pelos produtos: uma linha por CFOP, CST e conta."""
+        g = OrderedDict()
+        for i in itens:
+            cf = i["cfop"] or "5102"
+            t = self.tipo(per, i["ncm"], i["descricao"], i["cst_pis"])
+            v, d, ic = _d(i["vl_item"]), _d(i["vl_desc"]), _d(i["vl_icms"])
+            ct = self.ct_venda_st if cf in ("5405", "5403") else self.ct_venda
+            a = g.setdefault((cf, CST_T[t], ct), [Z, Z, Z])
+            a[0] += v
+            a[1] += d + ic
+            a[2] += v - d
+            if t:
+                ap.venda(CST_T[t], v - d, Z, ct, self.nat(per, i["ncm"], i["descricao"], t))
+                if i["cst_pis"] == "01":
+                    ap.motivos["Venda isenta que foi tributada"] -= (v - d - ic) * TOTAL
+            elif i["cst_pis"] in ("04", "06"):
+                ap.motivos["Venda sem imposto de produto que a lei tributa"] += (v - d - ic) * TOTAL
+        linhas, tp, tc = [], Z, Z
+        for (cf, cst, ct), (v, d, bruto) in g.items():
+            b, v = r2(v - d), r2(v)
+            taxa = cst == "01"
+            p, c = (r2(b * AP), r2(b * AC)) if taxa else (Z, Z)
+            if taxa:
+                tp, tc = tp + p, tc + c
+                ap.venda("01", bruto, b, ct)
+            linhas.append(["", "C175", cf, n(v), n(v - b), cst, n(b), "1,65" if taxa else "0", "", "", n(p), cst, n(b),
+                           "7,6" if taxa else "0", "", "", n(c), ct, "", ""])
+        return linhas, tp, tc
+
+    def _nfce(self, per, h, declaradas, ap, faltantes=None):
+        """Linhas da NFC-e. Sem os produtos: fica o que a EFD declarou ou, se nem isso há, vai tributada (menor risco)."""
+        itens = self.X.get(h[9])
+        if not itens and declaradas:
+            ap.sem_item += f(h[12])
+            for z in declaradas:
+                if z[1] == "C175":
+                    ap.venda(z[5], f(z[3]) - f(z[4]) if z[5] not in ("01", "02") else f(z[6]), f(z[6]), z[17] or self.ct_venda)
+            return declaradas, f(h[26]), f(h[27])
+        itens = itens or []
+        ls, tp, tc = self._c175(per, itens, ap)
+        tot = sum((_d(i["vl_item"]) - _d(i["vl_desc"]) + _d(i["vl_outro"]) for i in itens), Z)
+        dif = f(h[12]) - tot
+        if dif <= D("0.02"):
+            return ls, tp, tc
+        icms = sum((_d(i["vl_icms"]) for i in itens), Z)
+        if faltantes and itens and any(abs(dif - x) <= D("0.05") for x in faltantes):
+            # o total desta nota somou outras NFC-e que ficaram fora da EFD e agora entram uma a uma
+            h[12] = h[16] = n(tot)
+            h[21], h[22] = n(sum((_d(i["vl_bc_icms"]) for i in itens), Z)), n(icms)
+            ap.avisos.append(f"NFC-e {h[8]}: o total trazia outras notas somadas ({n(dif)}); corrigido.")
+            return ls, tp, tc
+        ic = min(max(f(h[22]) - icms, Z), dif)
+        b = r2(dif - ic)
+        p, c = r2(b * AP), r2(b * AC)
+        ls.append(["", "C175", "5102", n(dif), n(dif - b), "01", n(b), "1,65", "", "", n(p), "01", n(b), "7,6", "", "",
+                   n(c), self.ct_venda, "", ""])
+        ap.venda("01", dif, b, self.ct_venda)
+        ap.sem_item += dif
+        return ls, tp + p, tc + c
+
+    def _c170(self, per, p, desc, ncm, entrada, ap, pf=False):
+        """Reclassifica a linha do produto (C170) e soma no mês. pf: fornecedor pessoa física ou nota própria de entrada."""
+        cf, cst, icst = p[11], p[25], p[10][-2:]
+        v, d, ic = f(p[7]), f(p[8]), f(p[15])
+        t = self.tipo(per, ncm, desc, cst)
+        base = max(v - d - ic, Z)
+        conta = p[37] or (self.ct_devol if cf in DEVOL_VENDA else self.ct_compra if entrada else self.ct_venda_st if cf in ("5405", "5403") else self.ct_venda)
+        antes = f(p[30]) + f(p[36])
+
+        def poe(cst, b=Z, taxa=False):
+            pi, co = (r2(b * AP), r2(b * AC)) if taxa else (Z, Z)
+            p[25] = p[31] = cst
+            p[26] = p[32] = n(b)
+            p[27], p[33] = ("1,65", "7,6") if taxa else ("0", "0")
+            p[28] = p[29] = p[34] = p[35] = ""
+            p[30], p[36], p[37] = n(pi), n(co), conta
+
+        porque = None
+        if entrada:
+            if cf in self.compras or cf in DEVOL_VENDA:
+                if t:
+                    poe("70" if t == "MONOFASICO" else "73", base)
+                    porque = "Crédito de compra que a lei não permite (monofásico ou alíquota zero)"
+                elif cf in self.compras and (pf or icst in ("10", "30", "70")):
+                    poe("98")
+                    porque = ("Crédito de compra de pessoa física" if pf else "Crédito de compra com a ST cobrada na nota")
+                else:
+                    bc = f(p[13])
+                    if cf in self.compras and icst == "00" and Z < bc < v - d:   # IPI dentro do valor do item
+                        ap.motivos["IPI tirado do crédito"] += (v - d - bc) * TOTAL
+                        base = max(bc - ic, Z)
+                    if cf in self.compras and ic == 0 and icst in ("00", "20"):  # ICMS não escriturado: pela alíquota (ou 12%)
+                        al = f(p[14]) or D(12)
+                        ap.motivos["ICMS que faltava tirar do crédito"] += base * al / 100 * TOTAL
+                        base = base * (100 - al) / 100
+                    poe("50", base, True)
+                    ap.cred["12" if cf in DEVOL_VENDA else "02" if cf[1:] in ("101", "401") else "01"] += r2(base)
+            elif cst in ("50", "51", "52", "53", "54", "55", "56"):
+                raise NaoRefeito(f"crédito em CFOP {cf}, que esta conta não refaz")
+            elif cst != "98":
+                poe("98")
+        elif cf in self.vendas:
+            if t:
+                poe(CST_T[t], base)
+                if antes:
+                    ap.motivos["Venda isenta que foi tributada"] -= antes
+            else:
+                poe("01", base, True)
+                if not antes and base:
+                    ap.motivos["Venda sem imposto de produto que a lei tributa"] += base * TOTAL
+        elif t:
+            poe("49")
+        elif cf in BAIXA:
+            if cst != "01":
+                ap.motivos["Devolução, perda ou brinde: crédito a devolver"] += base * TOTAL
+            poe("01", base, True)
+        elif cst != "01":
+            poe("49")
+        c = p[25]
+        if not entrada:
+            if c == "01":
+                ap.venda("01", v - d, f(p[26]), conta, receita=cf in self.vendas)
+            elif c in ("04", "06", "08"):
+                ap.venda(c, v - d, Z, conta, self.nat(per, ncm, desc, t) if t else "999", receita=cf in self.vendas)
+        elif porque and antes:
+            ap.motivos[porque] += antes
+        return p
+
+    # ------------------------------------------------------------------ o mês
+    def mes(self, per: str, linhas: bool = False) -> dict:
+        if per > FIM:
+            raise NaoRefeito("mês com a redução linear da LC 224/2025")
+        if per not in self.arq["fiscal"]:
+            raise NaoRefeito("falta o SPED Fiscal do mês")
+        ap = _Mes()
+        S = ler(self.arq["fiscal"][per][0])
+        E, proprio = self._contrib(per), True
+        if E is None:
+            perto = sorted(self.arq["contrib"], key=lambda m: abs((int(m[:4]) - int(per[:4])) * 12 + int(m[5:]) - int(per[5:])))
+            if not perto:
+                raise NaoRefeito("falta a EFD-Contribuições")
+            E = [p for p in self._contrib(perto[0]) if p[1] in ("0000", "0001", "0100", "0110", "0140", "0500")]
+            proprio = False
+        nome = self.arq["contrib"][per][1] if proprio else ""
+        self._conferir_registros(E)
+        prod_s = {p[2]: p for p in S if p[1] == "0200"}
+        prod_e = {p[2]: p for p in E if p[1] == "0200"}
+        pf = {p[2] for p in S + E if p[1] == "0150" and not p[5]}
+        tem_venda = any((p[1] == "C100" and p[2] == "1" and p[6] == "00") or p[1] == "C405" for p in E)
+        ctx = dict(per=per, ap=ap, S=S, prod=prod_s, pf=pf, visto=set(), docs=[], novos={}, faltantes=[],
+                   usados=dict(part=set(), un=set(), item=set(), nat=set()))
+        ecf, outros_c, bloco_d = [], [], []
+        if not any(p[1] in ("C100", "C405") for p in E):
+            self._do_fiscal(ctx, lambda p: True)
+            ecf = self._cupons_do_fiscal(ctx)
+            ap.avisos.append("A EFD-Contribuições veio sem movimento ou não foi entregue: o mês foi montado pelo SPED "
+                             "Fiscal e pelas notas da SEFAZ." if proprio else
+                             "Não há EFD-Contribuições deste mês: ele foi montado pelo SPED Fiscal e pelas notas da SEFAZ.")
+        else:
+            ecf, outros_c, bloco_d = self._da_contrib(ctx, E, prod_e, tem_venda)
+        F, extras = self._bloco_f(ctx, E)
+        ajustes = self._ajustes(per, E, ap)
+        M, res, blocos1 = self._bloco_m(ap, ajustes, per)
+        pago, fonte = {}, {}
+        for trib, reg in (("PIS", "M200"), ("COFINS", "M600")):
+            if (per, trib) in self.pagos:
+                pago[trib], fonte[trib] = D(str(self.pagos[(per, trib)])), "DARF"
+            else:
+                decl = next((f(p[13]) for p in E if p[1] == reg), Z) if proprio else Z
+                pela_ecd = self.pago_ecd.get((per, trib))
+                if decl or not pela_ecd:
+                    pago[trib], fonte[trib] = decl, "EFD"
+                else:
+                    pago[trib], fonte[trib] = r2(D(str(pela_ecd))), "ECD"
+        out = dict(periodo=per, pago={t: pago[t] for t in pago}, fonte_pago=fonte, devido={t: res[t]["devido"] for t in res},
+                   debito={t: res[t]["debito"] for t in res}, credito={t: res[t]["credito"] for t in res},
+                   sobra={t: res[t]["sobra"] for t in res}, recuperar={t: pago[t] - res[t]["devido"] for t in res},
+                   vendas=ap.trib + ap.ntot - extras, refeita=not proprio or not tem_venda,
+                   motivos={k: r2(v) for k, v in ap.motivos.items() if abs(v) >= D("0.01")}, avisos=ap.avisos)
+        self._situacao(out, ap, S, E)
+        if linhas:
+            out["linhas"] = self._arquivo(ctx, E, proprio, nome, ecf, outros_c, bloco_d, F, M, blocos1)
+        return out
+
+    def _conferir_registros(self, E):
+        ruim = {p[1] for p in E} & set(NAO_FAZ)
+        if ruim:
+            raise NaoRefeito("a EFD tem " + ", ".join(NAO_FAZ[r] for r in sorted(ruim)))
+        for p in E:
+            if p[1] in ("M200", "M600") and f(p[4]) > 0:
+                raise NaoRefeito("a EFD usa crédito guardado de meses anteriores")
+            if p[1] in ("M200", "M600") and (f(p[9]) > 0 or f(p[6]) > 0 or f(p[7]) > 0 or f(p[10]) > 0 or f(p[11]) > 0):
+                raise NaoRefeito("a EFD tem retenção na fonte, dedução ou parte cumulativa")
+        if len({p[2] for p in E if p[1] in ("A010", "C010", "D010", "F010")}) > 1:
+            raise NaoRefeito("a EFD tem mais de um estabelecimento")
+
+    def _do_fiscal(self, ctx, quer):
+        """Documentos do SPED Fiscal (C100 + C170/C190) que faltam na EFD-Contribuições."""
+        per, ap, S, prod, usados = ctx["per"], ctx["ap"], ctx["S"], ctx["prod"], ctx["usados"]
+        i = 0
+        while i < len(S):
+            p = S[i]
+            if p[1] != "C100":
+                i += 1
+                continue
+            j, c7, c19 = i + 1, [], []
+            while j < len(S) and S[j][1][:2] == "C1" and S[j][1] != "C100":
+                if S[j][1] == "C170":
+                    c7.append(S[j])
+                elif S[j][1] == "C190":
+                    c19.append(S[j])
+                j += 1
+            i = j
+            if not quer(p):
+                continue
+            ch, ent = p[9], p[2] == "0"
+            if ch and ent:
+                if ch in ctx["visto"]:
+                    ap.avisos.append(f"Nota {p[8]} estava lançada duas vezes: entrou uma só.")
+                    continue
+                ctx["visto"].add(ch)
+            if p[6] in ("02", "03", "04", "05") or ch in self.canc:
+                sit = p[6] if p[6] in ("02", "03", "04", "05") else "02"
+                ctx["docs"].append([["", "C100", p[2], p[3], "", p[5], sit, p[7], p[8], ch] + [""] * 21, []])
+                continue
+            h, ls = (p + [""] * 31)[:30] + [""], []
+            for k in range(22, 30):
+                h[k] = h[k] or "0"
+            if p[5] == "65":
+                ls, tp, tc = self._nfce(per, h, [], ap)
+                h[4] = self.part_consumidor[2] if self.part_consumidor else ""
+                h[26], h[27] = n(tp), n(tc)
+                if h[4]:
+                    usados["part"].add(h[4])
+                ctx["docs"].append([h, ls])
+                continue
+            if c7:
+                for q in c7:
+                    it = prod.get(q[3], [""] * 13)
+                    q = self._c170(per, (q + [""] * 39)[:38] + [""], it[3] or q[4], it[8], ent, ap, p[4] in ctx["pf"] or (ent and p[3] == "0"))
+                    ls.append(q)
+                    usados["item"].add(q[3])
+                    usados["un"].add(q[6])
+                    usados["nat"].add(q[12])
+            elif self.X.get(ch):
+                ls = self._linhas_da_sefaz(ctx, ch, ent)
+            elif p[6] != "08" or c19:
+                ls = self._linhas_do_resumo(ctx, p, c19, ent)
+            if not ls:
+                continue
+            h[26] = n(sum((f(q[30]) for q in ls), Z))
+            h[27] = n(sum((f(q[36]) for q in ls), Z))
+            usados["part"].add(h[4])
+            ctx["docs"].append([h, ls])
+
+    def _linhas_da_sefaz(self, ctx, ch, ent):
+        ls = []
+        for k, x in enumerate(self.X[ch], 1):
+            un = x["unidade"] or "UN"
+            z = lambda c: n(_d(x[c]))  # noqa: E731,B023
+            cf = x["cfop"] or ""
+            if ent and cf[:1] in ("5", "6"):
+                cf = {"5": "1", "6": "2"}[cf[0]] + cf[1:]
+            q = ["", "C170", str(k), x["cod_item"], "", n(_d(x["qtd"] or 1)), un, z("vl_item"), z("vl_desc"), "0",
+                 x["cst_icms"] or "", cf, "", z("vl_bc_icms"), z("aliq_icms"), z("vl_icms"), "0", "0", "0", "", "", "", "0",
+                 "0", z("vl_ipi"), x["cst_pis"] or "", "0", "0", "", "", "0", x["cst_cofins"] or "", "0", "0", "", "", "0", "", ""]
+            q = self._c170(ctx["per"], q, x["descricao"], x["ncm"], ent, ctx["ap"])
+            ls.append(q)
+            if q[3] not in ctx["prod"]:
+                ctx["novos"][q[3]] = ["", "0200", q[3], x["descricao"], "", "", un, "00", x["ncm"] or "", "", (x["ncm"] or "")[:2], "", "0", ""]
+            ctx["usados"]["item"].add(q[3])
+            ctx["usados"]["un"].add(un)
+        return ls
+
+    def _linhas_do_resumo(self, ctx, p, c19, ent):
+        """Nota própria sem os produtos: uma linha por CFOP e alíquota do C190, tributada quando é venda."""
+        ls, ap = [], ctx["ap"]
+        for k, z in enumerate(c19, 1):
+            if f(z[5]) == 0:
+                continue
+            cf = z[3]
+            taxa = not ent and (cf in self.vendas or (cf in BAIXA and f(z[7]) > 0))
+            cst = "01" if taxa else "98" if ent else "49"
+            b = max(f(z[5]) - f(z[7]) - f(z[9]), Z)
+            ct = self.ct_devol if cf in DEVOL_VENDA else self.ct_compra if ent or cf in BAIXA else self.ct_venda
+            ls.append(["", "C170", str(k), "NFESEMITEM", "", "1", "UN", z[5], "0", "1", z[2], cf, "", z[6], z[4], z[7], z[8],
+                       "0", z[9], "", "", "", "0", "0", z[11] or "0", cst, n(b) if taxa else "0", "1,65" if taxa else "0", "", "",
+                       n(b * AP) if taxa else "0", cst, n(b) if taxa else "0", "7,6" if taxa else "0", "", "",
+                       n(b * AC) if taxa else "0", ct, ""])
+            if taxa:
+                ap.venda("01", f(z[5]), r2(b), ct, receita=cf in self.vendas)
+                if cf in self.vendas:
+                    ap.sem_item += f(z[5])
+            ctx["novos"]["NFESEMITEM"] = ["", "0200", "NFESEMITEM", "MERCADORIAS DE NF-E SEM DETALHE DE ITEM", "", "", "UN", "00", "", "", "", "", "0", ""]
+            ctx["usados"]["item"].add("NFESEMITEM")
+            ctx["usados"]["un"].add("UN")
+        return ls
+
+    def _cupons_do_fiscal(self, ctx):
+        """Cupons do ECF (C425 do SPED Fiscal) viram C481/C485 da EFD-Contribuições."""
+        per, ap = ctx["per"], ctx["ap"]
+        blocos, agg, tot = [], None, ""
+        for p in ctx["S"]:
+            if p[1] == "C400":
+                blocos.append([p[:], None])
+            elif p[1] == "C405":
+                agg = OrderedDict()
+                blocos.append([p[:], agg])
+            elif p[1] == "C420":
+                tot = p[2]
+            elif p[1] == "C425" and agg is not None:
+                if tot[:3].upper() == "CAN" or tot[:2] in ("DT", "AT"):
+                    continue
+                it = ctx["prod"].get(p[2], [""] * 13)
+                t, v = self.tipo(per, it[8], it[3]), f(p[5])
+                al = D(tot[-4:]) / 10000 if "T" in tot and tot[-4:].isdigit() else Z
+                a = agg.setdefault((CST_T[t], p[2]), [Z, Z, self.nat(per, it[8], it[3], t) if t else None])
+                a[0] += v
+                a[1] += v - r2(v * al)
+                ctx["usados"]["item"].add(p[2])
+                ctx["usados"]["un"].add(it[6])
+        out = []
+        for h, agg in blocos:
+            out.append(h)
+            for reg, al, at in (("C481", AP, "1,65"), ("C485", AC, "7,6")):
+                for (cst, cod), (v, b, na) in (agg or {}).items():
+                    b, taxa = r2(b), cst == "01"
+                    out.append(["", reg, cst, n(v), n(b), at if taxa else "0", "", "", n(b * al) if taxa else "0", cod, self.ct_venda, ""])
+                    if reg == "C481":
+                        ap.venda(cst, v, b, self.ct_venda, na)
+        return out
+
+    def _da_contrib(self, ctx, E, prod, tem_venda):
+        """Documentos que a própria EFD-Contribuições traz, reclassificados, mais as vendas do SPED Fiscal que faltam nela."""
+        per, ap, docs = ctx["per"], ctx["ap"], ctx["docs"]
+        tem = {p[9] for p in E if p[1] == "C100"}
+        canc = sum((f(p[12]) for p in E if p[1] == "C100" and p[5] == "65" and p[9] in self.canc), Z)
+        fora = [f(p[12]) for p in ctx["S"] if p[1] == "C100" and p[5] == "65" and p[6] == "00" and p[9] not in tem]
+        ctx["faltantes"] = [sum(fora, Z), sum(fora, Z) - canc] if fora else []
+        aliq, tot = {}, ""
+        for p in ctx["S"]:
+            if p[1] == "C420":
+                tot = p[2]
+            elif p[1] == "C425" and "T" in tot and tot[-4:].isdigit():
+                aliq[p[2]] = D(tot[-4:]) / 10000
+        ecf, outros, bloco_d, i = [], [], [], 0
+        filhos = ("C110", "C111", "C120", "C130", "C131", "C170", "C175")
+        while i < len(E):
+            p = E[i]
+            if p[1] == "C100":
+                j, fil = i + 1, []
+                while j < len(E) and E[j][1] in filhos:
+                    fil.append(E[j])
+                    j += 1
+                i, ch, h = j, p[9], p[:]
+                if ch and p[2] == "0":
+                    if ch in ctx["visto"]:
+                        ap.avisos.append(f"Nota {p[8]} estava lançada duas vezes: entrou uma só.")
+                        continue
+                    ctx["visto"].add(ch)
+                if ch in self.canc and p[2] == "1" and p[6] not in ("02", "03", "04", "05"):
+                    docs.append([["", "C100", "1", "0", "", p[5], "02", p[7], p[8], ch] + [""] * 21, []])
+                    ap.avisos.append(f"Nota {p[8]} está cancelada na SEFAZ e foi tirada da venda.")
+                    continue
+                if p[5] == "65" and p[6] not in ("02", "03", "04", "05"):
+                    ls, tp, tc = self._nfce(per, h, fil, ap, ctx["faltantes"])
+                    h[26], h[27] = n(tp), n(tc)
+                    docs.append([h, ls])
+                    continue
+                ls = []
+                for q in fil:
+                    if q[1] == "C170":
+                        it = prod.get(q[3], [""] * 13)
+                        q = self._c170(per, (q + [""] * 39)[:38] + [""], it[3] or q[4], it[8], p[2] == "0", ap, p[4] in ctx["pf"] or (p[2] == "0" and p[3] == "0"))
+                    elif q[1] == "C175":
+                        ap.venda(q[5], f(q[3]) - f(q[4]), f(q[6]), q[17] or self.ct_venda)
+                    ls.append(q)
+                if any(q[1] == "C170" for q in ls):
+                    h[26] = n(sum((f(q[30]) for q in ls if q[1] == "C170"), Z))
+                    h[27] = n(sum((f(q[36]) for q in ls if q[1] == "C170"), Z))
+                docs.append([h, ls])
+                continue
+            if p[1] in ("C400", "C405"):
+                ecf.append(p)
+            elif p[1] in ("C481", "C485"):
+                it = prod.get(p[9], [""] * 13)
+                t, v, b = self.tipo(per, it[8], it[3], p[2]), f(p[3]), f(p[4])
+                cst, al = CST_T[t], AP if p[1] == "C481" else AC
+                taxa = cst == "01"
+                if taxa and p[2] != "01":
+                    b = r2(v * (1 - aliq.get(p[9], Z)))
+                    ap.motivos["Venda sem imposto de produto que a lei tributa"] += b * al
+                elif not taxa and p[2] == "01":
+                    ap.motivos["Venda isenta que foi tributada"] -= f(p[8])
+                ecf.append(["", p[1], cst, p[3], n(b), ("1,65" if p[1] == "C481" else "7,6") if taxa else "0", "", "",
+                            n(b * al) if taxa else "0", p[9], p[10] or self.ct_venda, ""])
+                if p[1] == "C481":
+                    ap.venda(cst, v, b, p[10] or self.ct_venda, self.nat(per, it[8], it[3], t) if t else None)
+            elif p[1][:2] == "C5":   # energia elétrica: crédito já declarado fica como está
+                outros.append(p)
+                if p[1] == "C501" and p[2][:1] == "5":
+                    ap.cred[p[4] or "04"] += f(p[5])
+            elif p[1][0] == "D" and p[1] not in ("D001", "D010", "D990"):   # frete e telecomunicação tomados: idem
+                bloco_d.append(p)
+                if p[1] == "D101" and p[4][:1] == "5":
+                    ap.cred[p[5] or "07"] += f(p[6])
+                elif p[1] == "D501" and p[2][:1] == "5":
+                    ap.cred[p[4] or "13"] += f(p[5])
+            i += 1
+        k = len(docs)
+        saida55 = any(p[1] == "C100" and p[2] == "1" and p[5] == "55" for p in E)
+        self._do_fiscal(ctx, lambda p: p[2] == "1" and p[9] not in tem and p[6] == "00" and (p[5] == "65" or not saida55 and not tem_venda))
+        if len(docs) > k:
+            v = sum((f(x[0][12]) for x in docs[k:]), Z)
+            ap.avisos.append(f"{len(docs) - k} notas de venda ({n(v)}) estavam no SPED Fiscal e fora da EFD-Contribuições: incluídas.")
+        if not any(p[1] == "C405" for p in ecf) and any(p[1] == "C405" for p in ctx["S"]):
+            ecf = self._cupons_do_fiscal(ctx)
+            ap.avisos.append("Os cupons do ECF estavam no SPED Fiscal e fora da EFD-Contribuições: incluídos.")
+        return ecf, outros, bloco_d
+
+    def _aluguel_da_empresa(self, per):
+        """Aluguel do mês que dá crédito: imóvel ou máquina, de quem é empresa (pela ECD ou pela resposta da contadora)."""
+        return sum((_d(a["valor"]) for a in self.aluguel.get(per, []) if a["tipo"] != "VEICULO"
+                    and (a["recebe"] == "EMPRESA" or not a["recebe"] and self.aluguel_empresa)), Z)
+
+    def _bloco_f(self, ctx, E):
+        per, ap = ctx["per"], ctx["ap"]
+        F, extras = [], Z
+        fim = f"{calendar.monthrange(int(per[:4]), int(per[5:]))[1]:02d}{per[5:]}{per[:4]}"
+        ctx["aluguel_f"] = Z
+        for p in E:
+            if p[1] == "F120":
+                F.append(p)
+                ap.cred[p[2] or "09"] += f(p[10])
+            elif p[1] == "F100":
+                if p[2] == "0":
+                    if p[15] in ("05", "06"):
+                        ctx["aluguel_f"] += f(p[8])
+                        ap.motivos["Crédito de aluguel"] += f(p[10]) + f(p[14])
+                        continue
+                    ap.cred[p[15] or "13"] += f(p[8])
+                elif p[7] in ("01", "02"):
+                    ap.venda(p[7], f(p[6]), f(p[8]), p[17] or self.ct_venda)
+                    extras += f(p[6])
+                else:
+                    ap.venda(p[7], f(p[6]), Z, p[17] or self.ct_venda, "999")
+                    extras += f(p[6])
+                F.append(p)
+            elif p[1] in ("F111", "F129"):
+                F.append(p)
+
+        def receita(v, cst, conta, nome):
+            nonlocal extras
+            a, b, tp, tc = (AP, AC, "1,65", "7,6") if cst == "01" else (FIN_P, FIN_C, "0,65", "4")
+            F.append(["", "F100", "1", "", "", fim, n(v), cst, n(v), tp, n(v * a), cst, n(v), tc, n(v * b), "", "", conta, "", nome, ""])
+            ap.venda(cst, v, v, conta)
+            extras += v
+            return v * (a + b)
+
+        # receita financeira da ECD, só a parte que a EFD não trouxe
+        for v, conta, nome in self.fin_falta.get(per, []):
+            ap.motivos["Receita financeira que faltava (ECD)"] += receita(v, "02", conta, nome[:60])
+        outras_decl = sum((f(p[8]) for p in F if p[1] == "F100" and p[2] == "1" and p[7] == "01"
+                           and re.search("RECEITA", norm(p[19]))), Z)
+        for v, conta, nome in self.fatos["outras"].get(per, []):
+            v = r2(D(str(v)) - outras_decl)
+            if v > 0:
+                ap.motivos["Outras receitas que faltavam (ECD)"] += receita(v, "01", conta, nome[:60])
+        # bonificação em nota separada
+        bon, doc = Z, None
+        grupos = []
+        for p in ctx["S"]:
+            if p[1] == "C100":
+                doc = [p, {}]
+                grupos.append(doc)
+            elif p[1] == "C190" and doc:
+                doc[1][p[3]] = doc[1].get(p[3], Z) + f(p[5])
+        for p, c in grupos:
+            if p[2] == "0" and p[6] in ("00", "01", "08") and c and all(k[1:] == "910" for k in c):
+                bon += sum(c.values(), Z)
+        if bon > 0:
+            ap.motivos["Bonificação recebida em nota separada"] += receita(bon, "01", self.ct_outras, "BONIFICACOES EM MERCADORIA RECEBIDAS")
+        return F, extras
+
+    def _ajustes(self, per, E, ap):
+        """Ajustes que a contadora lançou no bloco M: ficam, menos o crédito de aluguel sem direito."""
+        aj, cst, tirado = defaultdict(list), "", Z
+        for p in E:
+            if p[1] in ("M210", "M610"):
+                cst = p[2]
+            if p[1] in ("M110", "M510"):
+                mesmo = ((p[1], f(p[3])) in self.ajuste_aluguel and per in self.aluguel)
+                if "ALUGUE" in norm(p[6]) or mesmo and p[2] == "1":
+                    tirado += f(p[3])
+                    continue
+                aj[p[1]].append(p)
+            elif p[1] in ("M220", "M620"):
+                if cst not in ("01", "02", "51", "52"):
+                    cst = "01"
+                aj[p[1]].append(p[:9] + [cst])
+        # o crédito volta só pelo que a ECD (ou a resposta) mostra que é de imóvel ou máquina pago a empresa
+        direito = self._aluguel_da_empresa(per)
+        ap.motivos["Crédito de aluguel"] += tirado
+        if direito and ap.motivos["Crédito de aluguel"]:
+            ap.cred["05"] += direito
+            ap.motivos["Crédito de aluguel"] -= direito * TOTAL
+        ap.aluguel_declarado = tirado
+        return aj
+
+    def _bloco_m(self, ap, aj, per):
+        M, res, um = [["", "M001", "0", ""]], {}, []
+        for T, al, at, cr, nat_, crj, tt, rec, apu, apj, m4, m41, cod, r1 in (
+                ("PIS", AP, "1,65", "M100", "M105", "M110", "M200", "M205", "M210", "M220", "M400", "M410", "691201", "1100"),
+                ("COFINS", AC, "7,6", "M500", "M505", "M510", "M600", "M605", "M610", "M620", "M800", "M810", "585601", "1500")):
+            soma = lambda js, i: sum((f(q[3]) for q in js if q[2] == i), Z)  # noqa: E731
+            bc = sum(ap.cred.values(), Z)
+            vc = r2(bc * al)
+            mais, menos = soma(aj.get(crj, []), "1"), soma(aj.get(crj, []), "0")
+            disp = max(vc + mais - menos, Z)
+            blocos, deb = [], Z
+            for c in ("01", "02"):
+                js = [q for q in aj.get(apj, []) if q[9][-1] == c[-1]]
+                if not ap.deb[c][1] and not js:
+                    continue
+                g, b = ap.deb[c]
+                v = r2(b * (al if c == "01" else FIN_P if T == "PIS" else FIN_C))
+                mj, nj = soma(js, "1"), soma(js, "0")
+                w = v + mj - nj
+                deb += w
+                blocos.append(["", apu, c, n(g), n(b), "0", "0", n(b), at if c == "01" else "0,65" if T == "PIS" else "4",
+                               "", "", n(v), n(mj), n(nj), "0", "0", n(w), ""])
+                blocos += [q[:9] for q in js]
+            deb = max(deb, Z)
+            usa = min(disp, deb)
+            sobra, dev = disp - usa, deb - usa
+            res[T] = dict(debito=deb, credito=disp, devido=dev, sobra=sobra)
+            if disp or bc:
+                M.append(["", cr, "101", "0", n(bc), at, "", "", n(vc), n(mais), n(menos), "0", n(disp), "1" if sobra else "0", n(usa), n(sobra), ""])
+                M += [["", nat_, k, "50", n(v), "0", n(v), n(v), "", "", "", ""] for k, v in sorted(ap.cred.items()) if v]
+                M += aj.get(crj, [])
+            M.append(["", tt, n(deb), n(usa), "0", n(dev), "0", "0", n(dev), "0", "0", "0", "0", n(dev), ""])
+            if dev:
+                M.append(["", rec, "08", cod, n(dev), ""])
+            M += blocos
+            gr = defaultdict(list)
+            for (c, na, ct), v in sorted(ap.nt.items()):
+                gr[(c, ct)].append((na, v))
+            for (c, ct), x in sorted(gr.items()):
+                M.append(["", m4, c, n(sum((v for _, v in x), Z)), ct, "", ""])
+                M += [["", m41, na, n(v), ct, "", ""] for na, v in x]
+            if sobra:
+                um.append(["", r1, per[5:] + per[:4], "01", "", "101", n(disp), "0", n(disp), "0", "0", "0", n(disp),
+                           n(usa), "0", "0", "0", "0", n(sobra), ""])
+        return M, res, um
+
+    def _situacao(self, out, ap, S, E):
+        """PEDIR, SEM_VALOR ou CONFERIR, com o motivo em uma frase."""
+        per, vendas = out["periodo"], out["vendas"]
+        ecd = self.fatos["receita"].get(per)
+        out["receita_ecd"] = ecd
+        conferir = []
+        falta = self.cupom_falta.get(per, Z)
+        if falta > max(vendas * D("0.01"), D(1000)):
+            conferir.append(f"faltam reduções Z do ECF: o contador do equipamento andou {n(falta)} sem cupom no "
+                            "SPED Fiscal. Peça ao técnico a leitura da memória fiscal")
+        elif falta:
+            out["avisos"].append(f"O contador do ECF andou {n(falta)} sem redução Z no SPED Fiscal (menos de 1% da venda).")
+        if ecd and D(str(ecd)) - vendas > max(D(str(ecd)) * D("0.01"), D(1000)):
+            conferir.append(f"a contabilidade mostra {n(D(str(ecd)) - vendas)} de venda a mais que as notas")
+        if vendas and ap.sem_item > vendas * D("0.05"):
+            conferir.append(f"{n(ap.sem_item)} de venda estão sem os produtos: importe a planilha de itens ou os XMLs")
+        total = sum(out["recuperar"].values(), Z)
+        out["conferir"] = conferir
+        out["situacao"] = "CONFERIR" if conferir else "PEDIR" if total > 0 else "SEM_VALOR"
+        if per not in self.meses_ecd:
+            out["avisos"].append("Sem a ECD do ano, a receita financeira, o aluguel e a luz não foram conferidos.")
+        for t, fonte in out["fonte_pago"].items():
+            if fonte != "DARF" and t == "PIS":
+                out["avisos"].append("Pagamento lido " + ("da EFD" if fonte == "EFD" else "da contabilidade (ECD)")
+                                     + ": informe o DARF em Provas PER/DCOMP.")
+        en = self.fatos["energia"].get(per, 0)
+        tem_luz = ap.cred["04"] > 0
+        out["energia"] = r2(D(str(en)) * TOTAL) if en and en > 0 and not tem_luz else Z
+        out["aluguel_sem_nome"] = r2(sum((_d(a["valor"]) for a in self.aluguel.get(per, []) if a["tipo"] != "VEICULO" and not a["recebe"]), Z)
+                                     * TOTAL) if ap.aluguel_declarado or ap.motivos["Crédito de aluguel"] else Z
+
+    # ------------------------------------------------------------------ o arquivo
+    def _arquivo(self, ctx, E, proprio, nome, ecf, outros_c, bloco_d, F, M, um):
+        per, ap, S, docs, usados, novos = ctx["per"], ctx["ap"], ctx["S"], ctx["docs"], ctx["usados"], ctx["novos"]
+        z = [p for p in E if p[1][0] == "0" and p[1] not in ("0990", "0120")]
+        h = z[0][:]
+        rec = re.search(r"([0-9A-Fa-f]{40})", nome or "")
+        h[3], h[5] = ("1", digito_recibo(rec[1].upper()) if rec else "") if proprio else ("0", "")
+        h[4], h[6] = "", "01" + per[5:] + per[:4]
+        h[7] = f"{calendar.monthrange(int(per[:4]), int(per[5:]))[1]:02d}{per[5:]}{per[:4]}"
+        z[0] = h
+        z = [p for p in z if p[1] != "0111"]
+        k = next(i for i, p in enumerate(z) if p[1] == "0110")
+        z[k] = ["", "0110", "1", z[k][3] or "2", "2", "", ""]
+        if z[k][3] == "2":   # rateio proporcional pela receita bruta
+            z.insert(k + 1, ["", "0111", n(ap.trib), n(ap.ntot), "0", "0", n(ap.trib + ap.ntot), ""])
+        tem = {r: {p[2] for p in z if p[1] == r} for r in ("0150", "0190", "0200", "0400")}
+        for reg, uso in (("0150", "part"), ("0190", "un"), ("0200", "item"), ("0400", "nat")):
+            for p in S:
+                if p[1] == reg and p[2] in usados[uso] and p[2] not in tem[reg] and p[2] not in novos:
+                    tem[reg].add(p[2])
+                    z.append(p[:13] + [""] if reg == "0200" else p)
+        for cod, p in novos.items():
+            if cod not in tem["0200"]:
+                z.append(p)
+                usados["un"].add(p[6])
+        z += [["", "0190", u, "UNIDADE " + u, ""] for u in sorted(usados["un"] - tem["0190"] - {""})]
+        pc = self.part_consumidor
+        if pc and pc[2] in usados["part"] and pc[2] not in tem["0150"]:
+            z.append(pc)
+        contas = {q[37] for _, ls in docs for q in ls if q[1] == "C170"} | {q[17] for _, ls in docs for q in ls if q[1] == "C175"}
+        contas |= {p[10] for p in ecf if p[1] == "C481"} | {p[17] for p in F if p[1] == "F100"} | {k[2] for k in ap.nt}
+        for a in sorted(contas - {p[6] for p in z if p[1] == "0500"} - {""}):
+            if a in self.contas500:
+                z.append(self.contas500[a])
+            elif a in self.plano:
+                p = self.plano[a]
+                z.append(["", "0500", p[2], p[3], p[4], p[5], a, p[8], "", "", ""])
+        ordem = ["0000", "0001", "0035", "0100", "0110", "0111", "0140", "0145", "0150", "0190", "0200", "0205", "0206",
+                 "0208", "0400", "0450", "0500", "0600"]
+        grupos = []
+        for p in z:   # filhos do produto (0205...) acompanham o pai
+            if p[1] in ("0205", "0206", "0208") and grupos:
+                grupos[-1].append(p)
+            else:
+                grupos.append([p])
+        grupos.sort(key=lambda g: ordem.index(g[0][1]) if g[0][1] in ordem else 99)
+        out = [p for g in grupos for p in g]
+        out.append(["", "0990", str(len(out) + 1), ""])
+        cnpj = h[9]
+        c = [x for d in docs for x in [d[0]] + d[1]] + ecf + outros_c
+        for letra, regs in (("A", []), ("C", c), ("D", bloco_d), ("F", F), ("I", [])):
+            b = [["", letra + "001", "0", ""], ["", letra + "010", cnpj] + (["2", ""] if letra == "C" else [""])] + regs if regs \
+                else [["", letra + "001", "1", ""]]
+            out += b + [["", letra + "990", str(len(b) + 1), ""]]
+        out += M + [["", "M990", str(len(M) + 1), ""], ["", "P001", "1", ""], ["", "P990", "2", ""]]
+        b = [["", "1001", "0" if um else "1", ""]] + um
+        out += b + [["", "1990", str(len(b) + 1), ""]]
+        cnt = Counter(p[1] for p in out)
+        cnt["9001"] = cnt["9990"] = cnt["9999"] = 1
+        cnt["9900"] = len(cnt) + 1
+        q = [["", "9001", "0", ""]] + [["", "9900", k, str(v), ""] for k, v in sorted(cnt.items())]
+        out += q + [["", "9990", str(len(q) + 2), ""]]
+        out.append(["", "9999", str(len(out) + 1), ""])
+        return out
+
+
+# ---------------------------------------------------------------------- do banco para a conta
+def montar(con, empresa_id: int, base, revisoes: dict | None = None) -> Apurador | None:
+    """Junta as cópias guardadas dos arquivos e os itens das notas. None: a empresa não tem como ser refeita."""
+    arq = {"contrib": {}, "fiscal": {}, "ecd": []}
+    chave = {"EFD_CONTRIB": "contrib", "EFD_ICMS_IPI": "fiscal"}
+    cnpjs = {"contrib": set(), "fiscal": set()}
+    for a in db.rows(con, "SELECT tipo, nome, caminho, cnpj, substr(periodo_ini,1,7) per FROM arquivos_sped "
+                          "WHERE empresa_id=? AND tipo IN ('EFD_CONTRIB','EFD_ICMS_IPI','ECD') ORDER BY periodo_ini", (empresa_id,)):
+        if not a["caminho"] or not Path(a["caminho"]).is_file():
+            continue
+        if a["tipo"] == "ECD":
+            arq["ecd"].append(a["caminho"])
+            continue
+        t = chave[a["tipo"]]
+        arq[t][a["per"]] = (a["caminho"], a["nome"])
+        cnpjs[t].add(a["cnpj"])
+    if not arq["contrib"] or not arq["fiscal"] or len((cnpjs["contrib"] | cnpjs["fiscal"]) - {None}) > 1:
+        return None   # com filial, o SPED Fiscal vem um por estabelecimento
+    itens, canceladas, dono = defaultdict(list), set(), {}
+    for r in con.execute("SELECT n.id nid, n.chave ch, n.cancelada ca, i.* FROM notas_fiscais n LEFT JOIN itens_nota i "
+                         "ON i.nota_id=n.id WHERE n.empresa_id=? AND n.origem='XML' AND n.chave IS NOT NULL ORDER BY n.id, i.id",
+                         (empresa_id,)):
+        if r["ca"]:
+            canceladas.add(r["ch"])
+        elif r["descricao"] is not None and dono.setdefault(r["ch"], r["nid"]) == r["nid"]:
+            itens[r["ch"]].append(dict(r))
+    pagos: dict = defaultdict(float)
+    for r in con.execute("SELECT periodo, tributo, principal FROM perdcomp_darf WHERE empresa_id=? AND principal>0", (empresa_id,)):
+        pagos[(r["periodo"], r["tributo"])] += r["principal"]
+    ecd = {(r["periodo"], r["tributo"]): max((r["debito"] or 0) - (r["credito"] or 0), 0) for r in con.execute(
+        "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
+    resp = con.execute("SELECT valor FROM apuracao_respostas WHERE empresa_id=? AND pergunta='aluguel'", (empresa_id,)).fetchone()
+    return Apurador(base, arq, itens, canceladas, dict(pagos), ecd, bool(resp and resp["valor"] == "EMPRESA"), revisoes)

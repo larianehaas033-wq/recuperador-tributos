@@ -429,3 +429,13 @@ CREATE TABLE IF NOT EXISTS ecd_pis_cofins (
     receita       REAL,                      -- receita bruta de vendas do mês (conferência com as notas)
     PRIMARY KEY (empresa_id, periodo, tributo)
 );
+
+-- Respostas da contadora para o que nenhum arquivo do cliente diz (ex.: quem recebe o aluguel); sem resposta vale o menor risco
+CREATE TABLE IF NOT EXISTS apuracao_respostas (
+    empresa_id    INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    pergunta      TEXT NOT NULL,             -- aluguel
+    valor         TEXT NOT NULL,             -- EMPRESA, PESSOA
+    usuario       TEXT,
+    em            TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (empresa_id, pergunta)
+);
