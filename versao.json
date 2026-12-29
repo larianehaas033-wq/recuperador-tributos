@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.55",
+  "versao": "2.1.56",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.55.zip",
-  "sha256": "e7105fe34fa270fd94cdca5e5f42474556e10e6d422701a478af58f4e4ccc9e7",
+  "pacote": "atualizacoes/sistema-2.1.56.zip",
+  "sha256": "873c7a034ca0fc0a7d8f33b6780f9757bec6fd28247ccdb2ea58f28a3c8e5c77",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "Cigarro como substituição tributária do PIS/COFINS (venda sem imposto, compra sem crédito); EFD de um mês sai em poucos segundos"
+    "PVA: revenda com CST 05 (cigarro) com base zero; EFD de um mês sai em segundos"
   ]
 }
