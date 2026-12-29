@@ -6,7 +6,8 @@ risco para o cliente). O valor do mês é o que foi pago menos o que era devido.
 
 Regras além da classificação do produto (monofásico, alíquota zero, tributado):
 - ICMS fora do débito (STF, Tema 69) e do crédito (Lei 14.592/2023); IPI fora do crédito (IN RFB 2.121/2022, art. 170;
-  STJ, Tema 1.373); compra com a ST cobrada na nota não dá crédito, porque a ST vem embutida (STJ, Tema 1.231);
+  STJ, Tema 1.373); compra com ICMS-ST dá crédito sobre o valor da mercadoria: só a parcela da ST fica fora (STJ, Tema 1.231),
+  e ela já não está no valor do item;
 - compra de pessoa física não dá crédito (Lei 10.833/2003, art. 3º, § 3º);
 - devolução, perda e brinde de produto tributado devolvem o crédito da compra (Lei 10.833/2003, art. 3º, § 13);
 - bonificação recebida em nota separada é receita tributada (Solução de Consulta Cosit 202/2021);
@@ -401,16 +402,16 @@ class Apurador:
                 if t:
                     poe("70" if t == "MONOFASICO" else "73", base)
                     porque = "Crédito de compra que a lei não permite (monofásico ou alíquota zero)"
-                elif cf in self.compras and (pf or icst in ("10", "30", "70")):
+                elif cf in self.compras and pf:
                     poe("98")
-                    porque = ("Crédito de compra de pessoa física" if pf else "Crédito de compra com a ST cobrada na nota")
+                    porque = "Crédito de compra de pessoa física"
                 else:
                     bc, ja = f(p[13]), Z
                     if cf in self.compras and icst == "00" and Z < bc < v - d:   # IPI dentro do valor do item
                         ja += (v - d - bc) * TOTAL
                         ap.motivos["IPI tirado do crédito"] += (v - d - bc) * TOTAL
                         base = max(bc - ic, Z)
-                    if cf in self.compras and ic == 0 and icst in ("00", "20"):  # ICMS não escriturado: pela alíquota (ou 12%)
+                    if cf in self.compras and ic == 0 and icst in ("00", "20", "10", "30", "70"):  # ICMS não escriturado: pela alíquota (ou 12%)
                         al = f(p[14]) or D(12)
                         ja += base * al / 100 * TOTAL
                         ap.motivos["ICMS que faltava tirar do crédito"] += base * al / 100 * TOTAL
@@ -1134,28 +1135,29 @@ def explicar(r: dict, decl: dict, notas_efd=None, novas=None) -> list[dict]:
     comp = {k: v for k, v in mv.items() if k not in vend}
     for k, v in sorted(vend.items(), key=lambda x: -abs(x[1])):
         add(k, v)
+    arred = Z
     if notas_efd:
-        # o bloco M da EFD original não é a soma das notas dela (arredondamento pelo total, ajustes): fica à parte
-        add("EFD original: total do mês acima da soma das notas (arredondamento)" if deb_d >= notas_efd[0]
-            else "EFD original: total do mês abaixo da soma das notas (arredondamento)", deb_d - notas_efd[0])
-        vend["_arred"] = deb_d - notas_efd[0]
-    if notas_efd and novas:
-        add("Refeita: total do mês x soma das notas (arredondamento)", novas[0] - deb_c)
-        vend["_arred2"] = novas[0] - deb_c
+        # o imposto do mês sai do total (base do mês x alíquota), e não da soma nota a nota: a diferença,
+        # na EFD original e na refeita, é arredondamento
+        arred = (deb_d - notas_efd[0]) + ((novas[0] - deb_c) if novas else Z)
+        vend["_arred"] = arred
     resto = (deb_d - deb_c) - sum(vend.values(), Z)
-    add("Centavos de arredondamento nas vendas" if abs(resto) < 1 else "Vendas: diferença ainda sem motivo identificado (a conferir)", resto)
+    if abs(resto) < 1:
+        arred, resto = arred + resto, Z
+    add("Arredondamento nas vendas: o imposto do mês é a base total x alíquota, não a soma nota a nota", arred)
+    add("Vendas: diferença ainda sem motivo identificado (a conferir)", resto)
     add("Crédito que sobrou na EFD e não foi usado", disp_d - usado_d)
     for k, v in sorted(comp.items(), key=lambda x: -abs(x[1])):
         add(k, v)
+    arred = Z
     if notas_efd:
-        add("EFD original: crédito do mês abaixo da soma das notas (arredondamento)" if disp_d <= notas_efd[1]
-            else "EFD original: crédito do mês acima da soma das notas (arredondamento)", notas_efd[1] - disp_d)
-        comp["_arred"] = notas_efd[1] - disp_d
-    if notas_efd and novas:
-        add("Refeita: crédito do mês x soma das notas (arredondamento)", cred_c - novas[1])
-        comp["_arred2"] = cred_c - novas[1]
+        arred = (notas_efd[1] - disp_d) + ((cred_c - novas[1]) if novas else Z)
+        comp["_arred"] = arred
     resto = (cred_c - disp_d) - sum(comp.values(), Z)
-    add("Centavos de arredondamento no crédito" if abs(resto) < 1 else "Crédito das compras: diferença ainda sem motivo identificado (a conferir)", resto)
+    if abs(resto) < 1:
+        arred, resto = arred + resto, Z
+    add("Arredondamento no crédito: o crédito do mês é a base total x alíquota, não a soma nota a nota", arred)
+    add("Crédito das compras: diferença ainda sem motivo identificado (a conferir)", resto)
     add("Crédito certo que sobra para o mês seguinte (não entra na conta)", -sobra_c)
     resto = r["total"] - sum((l["valor"] for l in linhas), Z)
     add("Centavos de arredondamento" if abs(resto) < 1 else "Outros ajustes da apuração (a conferir)", resto)

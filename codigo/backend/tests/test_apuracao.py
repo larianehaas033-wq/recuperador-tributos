@@ -182,12 +182,12 @@ def test_credito_so_com_direito(tmp_path):
     docs = [*VENDA,
             c100("0", 2, "100"), c170("B1", "100", "1102", "17", "100"),                 # com direito: 83
             c100("0", 3, "100"), c170("R1", "100", "1102", "17", "100"),                 # monofásico: sem crédito
-            c100("0", 4, "100"), c170("B1", "100", "1403", "10", "100", cst_icms="010"), # ST cobrada na nota: sem crédito
+            c100("0", 4, "100"), c170("B1", "100", "1403", "10", "100", cst_icms="010"), # ICMS-ST: crédito sobre a mercadoria (90)
             c100("0", 5, "100", part=PES), c170("B1", "100", "1102"),                    # pessoa física: sem crédito
             c100("0", 6, "110"), c170("B1", "110", "1102", "17", "100"),                 # IPI de 10 dentro do item: base 83
             c100("0", 7, "100"), c170("B1", "100", "1102")]                              # ICMS não escriturado: 17% fora, base 83
     r = apurador(tmp_path, docs, m200("10", "50"), VENDA_SF).mes("2024-01")
-    assert total(r, "credito") == D("4.11") + D("18.92")   # 249 x 1,65% e 7,6%
+    assert total(r, "credito") == D("5.59") + D("25.76")   # 339 x 1,65% e 7,6% (ST: crédito sobre 100 - 10 de ICMS)
     assert total(r, "debito") == D("13.70") + D("63.08")   # 830
     assert total(r, "recuperar") == 60 - total(r, "devido") and r["fonte_pago"]["PIS"] == "EFD"
     assert {"Crédito de compra com a ST cobrada na nota", "Crédito de compra de pessoa física", "IPI tirado do crédito",
