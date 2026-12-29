@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.58",
+  "versao": "2.1.59",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.58.zip",
-  "sha256": "bc1a5baf1461b4dacbb5bbe400dda6ce89e00de228475dda058d469b65b700af",
+  "pacote": "atualizacoes/sistema-2.1.59.zip",
+  "sha256": "fe8c17d4820bb021b17d98f65500e43b3e0451125e65cc60b9c5d214e248f832",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "EFD de um mês não espera mais a análise na fila e sai em segundos mesmo depois de reiniciar o programa"
+    "PVA: M210/M610 código 31 na revenda com ST (cigarro); 0190 para toda unidade usada; conta contábil sem 0500 vai para a conta padrão. Testado no PVA"
   ]
 }
