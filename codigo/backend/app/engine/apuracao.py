@@ -1071,6 +1071,13 @@ class Apurador:
             if cod not in tem["0200"]:
                 z.append(p)
                 usados["un"].add(p[6])
+        # NCM do cadastro que não combina com o produto (sabão com NCM de manicure, sorvete de açaí com NCM de fruta): o
+        # programa já trata pelo produto real; o 0200 vai com o NCM certo, senão o PVA avisa CST de crédito em produto
+        # de alíquota zero ou monofásico
+        for p in z:
+            if p[1] == "0200" and suspeito(p[8], p[3]):
+                p[8] = "34011900" if p[8][:2] == "33" else "21050010"
+                p[10] = p[8][:2]
         # toda unidade usada num 0200 ou num C170 precisa do seu 0190 (o PVA recusa: "Informar unidade no 0190")
         un_item = {p[2]: p[6] for p in z if p[1] == "0200"}
         for _, ls in docs:
