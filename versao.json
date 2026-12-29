@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.59",
+  "versao": "2.1.60",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.59.zip",
-  "sha256": "fe8c17d4820bb021b17d98f65500e43b3e0451125e65cc60b9c5d214e248f832",
+  "pacote": "atualizacoes/sistema-2.1.60.zip",
+  "sha256": "9b38dfaaf1f950b0b476e2b5293df6d6c2365bc78bc496ae70489fe16ce91124",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "PVA: M210/M610 código 31 na revenda com ST (cigarro); 0190 para toda unidade usada; conta contábil sem 0500 vai para a conta padrão. Testado no PVA"
+    "Aba Dossiê e contrato: cadastro da empresa e da contabilidade, contrato editável com PDF e Word, dossiê em PDF; NCM certo no 0200 quando o cadastro não combina com o produto (zera o aviso de CST no PVA)"
   ]
 }
