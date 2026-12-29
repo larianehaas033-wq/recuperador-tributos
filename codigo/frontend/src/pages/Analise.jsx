@@ -441,7 +441,38 @@ function Origem({ o, total, ncms }) {
 }
 
 // Cada mês refeito com todos os arquivos do cliente: pago x devido, o porquê e a EFD retificada
+// O porquê do mês, em duas listas que somam exatamente o "a recuperar": verde é direito do cliente, vermelho é o que
+// ele usou e não devia (ou deixou de pagar)
+function PorqueMes({ m }) {
+  const linhas = m.explicacao || []
+  const verde = linhas.filter((l) => l.valor > 0)
+  const vermelho = linhas.filter((l) => l.valor < 0)
+  const soma = (ls) => ls.reduce((a, l) => a + l.valor, 0)
+  const Grupo = ({ titulo, ls, cor }) => (
+    <div className={`rounded-lg border p-3 ${cor === 'ok' ? 'border-green-200 bg-green-50/60' : 'border-red-200 bg-red-50/60'}`}>
+      <div className={`mb-2 flex justify-between text-sm font-semibold ${cor === 'ok' ? 'text-ok' : 'text-bad'}`}><span>{titulo}</span><span className="num">{brl(Math.abs(soma(ls)))}</span></div>
+      {ls.length === 0 && <div className="text-xs text-muted">Nada neste mês.</div>}
+      {ls.map((l) => (
+        <div key={l.texto} className="flex justify-between gap-4 border-t border-black/5 py-1 text-xs">
+          <span className={/a conferir/.test(l.texto) ? 'font-semibold text-warn' : ''}>{l.texto}</span>
+          <span className="num whitespace-nowrap">{brl(Math.abs(l.valor))}</span>
+        </div>
+      ))}
+    </div>
+  )
+  return (
+    <div className="grid gap-3 bg-paper p-3 md:grid-cols-2">
+      <Grupo titulo="Direito do cliente" ls={verde} cor="ok" />
+      <Grupo titulo="Usou e não devia (diminui o valor)" ls={vermelho} cor="bad" />
+      <div className="text-xs text-muted md:col-span-2">
+        Direito do cliente {brl(soma(verde))} − usou e não devia {brl(Math.abs(soma(vermelho)))} = <b className="text-navy">{brl(m.total)}</b>, o "a recuperar" do mês.
+      </div>
+    </div>
+  )
+}
+
 function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
+  const [aberto, setAberto] = useState(null)
   const [job, setJob] = useState(null)
   const [erro, setErro] = useState(null)
   const [pronto, setPronto] = useState(null)
@@ -488,14 +519,17 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
               <tr key={m.periodo}><td className="td num font-semibold">{competencia(m.periodo)}</td><td className="td" /><td className="td" /><td className="td num text-right">—</td>
                 <td className="td text-xs"><b className="text-warn">Fora do pedido:</b> {curto(m.fora)}</td></tr>
             ) : (
-              <tr key={m.periodo}>
-                <td className="td num font-semibold">{competencia(m.periodo)}</td>
+              <React.Fragment key={m.periodo}>
+              <tr className="cursor-pointer hover:bg-navy-50/50" onClick={() => setAberto(aberto === m.periodo ? null : m.periodo)} title="Clique para ver de onde vem o valor">
+                <td className="td num font-semibold"><span className="mr-1 text-muted">{aberto === m.periodo ? '▾' : '▸'}</span>{competencia(m.periodo)}</td>
                 <td className="td num text-right">{brl(soma(m.pago))}</td>
                 <td className="td num text-right">{m.situacao === 'CONFERIR' ? '—' : brl(soma(m.devido))}</td>
                 <td className="td num text-right font-semibold text-navy">{m.situacao === 'PEDIR' ? brl(m.total) : '—'}</td>
                 <td className="td text-xs">{m.situacao === 'CONFERIR' ? <><b className="text-warn">Fora do pedido:</b> {m.conferir.map(curto).join('; ')}</>
                   : <span className={`font-semibold ${m.situacao === 'PEDIR' ? 'text-ok' : 'text-muted'}`}>{m.situacao === 'PEDIR' ? 'A pedir' : 'Nada a pedir'}</span>}</td>
               </tr>
+              {aberto === m.periodo && <tr><td colSpan={5} className="p-0"><PorqueMes m={m} /></td></tr>}
+              </React.Fragment>
             ))}
           </tbody>
         </table>

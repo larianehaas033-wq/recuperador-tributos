@@ -74,9 +74,8 @@ export default function Empresa({ id, ir }) {
     ['EFD_CONTRIB', 'EFD-Contribuições'], ['EFD_ICMS_IPI', 'EFD ICMS/IPI'],
     ['NFE_ENTRADA', 'NF-e de entrada (com itens: XML, planilha ou C170)'], ['NFE_SAIDA', 'NF-e de saída (com itens: XML, planilha ou C170)'],
     ['NFCE', 'NFC-e (com itens)'], ['ECF', 'Cupom ECF (itens na EFD)'],
-    ['NFCE_RESUMO', 'NFC-e sem itens (só o resumo)'],
   ]
-  // célula: importado (azul), faltando (cinza); NFC-e só no resumo sem os itens do mês fica amarela (falta a planilha)
+  // célula: importado (azul), faltando (cinza)
   const celula = (k, m) => {
     const tem = cobertura[m]?.has(k)
     if (k === 'NFCE_RESUMO') {
@@ -116,7 +115,7 @@ export default function Empresa({ id, ir }) {
       <div className="card mb-6 p-5">
         <div className="mb-3 flex items-baseline justify-between">
           <div className="font-semibold text-navy">Cobertura dos últimos 60 meses</div>
-          <div className="text-xs text-muted">Azul: importado · cinza: faltando · amarelo: NFC-e só no resumo, faltam os itens. Meses sem arquivo não entram na análise.</div>
+          <div className="text-xs text-muted">Azul: importado · cinza: faltando. Meses sem arquivo não entram na análise.</div>
         </div>
         <div className="overflow-x-auto" ref={grade}>
           <table className="text-[10px]">
@@ -152,7 +151,7 @@ export default function Empresa({ id, ir }) {
               className="flex w-full items-center justify-between border-t border-line px-5 py-3 text-left hover:bg-navy-50/60">
               <div>
                 <div className="text-sm font-semibold">Análise #{a.id}{a.desatualizada ? <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">desatualizada</span> : ''}</div>
-                <div className="text-xs">{a.periodo_ini ? `${competencia(a.periodo_ini)} a ${competencia(a.periodo_fim)}` : ''}{a.completo === false ? <span className="ml-2 font-semibold text-amber-700">dados incompletos</span> : ''}</div>
+                <div className="text-xs">{a.periodo_ini ? `${competencia(a.periodo_ini)} a ${competencia(a.periodo_fim)}` : ''}</div>
                 <div className="text-xs text-muted">{dataHora(a.criado_em)} · regras {a.versao_regras?.split(' ')[0]}</div>
               </div>
               <div className="num text-right text-sm font-semibold text-navy">

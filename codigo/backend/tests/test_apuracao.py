@@ -336,3 +336,17 @@ def test_ordem_dos_registros_que_o_pva_exige(tmp_path):
     assert [r for r in regs if r in ("F100", "F111", "F120", "F129")] == ["F100", "F111", "F100", "F100", "F100", "F120", "F129"]
     assert fora_de_ordem(regs) == []
     assert fora_de_ordem(["0000", "F001", "F010", "F120", "F100"]) == [(5, "F100")]
+
+
+def test_explicacao_do_mes_fecha_no_centavo():
+    from decimal import Decimal as D
+    from app.engine.apuracao import explicar
+    r = dict(pago={"PIS": D("100"), "COFINS": D("460")}, debito={"PIS": D("80"), "COFINS": D("370")},
+             credito={"PIS": D("30"), "COFINS": D("140")}, sobra={"PIS": D("0"), "COFINS": D("0")},
+             motivos={"Venda isenta que foi tributada": D("-50"), "Crédito de compra que a lei não permite (monofásico ou alíquota zero)": D("20")})
+    r["total"] = sum(r["pago"].values()) - (sum(r["debito"].values()) - sum(r["credito"].values()))
+    decl = {"PIS": (D("90"), D("35"), D("40"), D("55")), "COFINS": (D("420"), D("160"), D("170"), D("260"))}
+    linhas = explicar(r, decl)
+    assert sum(l["valor"] for l in linhas) == r["total"]
+    assert {"texto": "Venda isenta que foi tributada", "valor": D("50.00")} in linhas
+    assert {"texto": "Crédito que sobrou na EFD e não foi usado", "valor": D("15.00")} in linhas
