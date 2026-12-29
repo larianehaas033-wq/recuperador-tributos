@@ -966,6 +966,36 @@ def perdcomp_pacote(aid: int):
     return {"job": _job(lambda progress: gerar_pacote(aid, progress=progress))}
 
 
+@app.post("/api/analises/{aid}/efd-retificadas")
+def efd_retificadas(aid: int):
+    """Gera o ZIP com a EFD-Contribuições corrigida de cada mês refeito; a tela baixa quando termina."""
+    from .reports.efd_retificada import gerar
+    _exigir_liquido(aid)
+    return {"job": _job(lambda progress: gerar(aid, progress=progress))}
+
+
+class RespostaApuracao(BaseModel):
+    pergunta: str
+    valor: str   # vazio apaga a resposta
+
+
+@app.post("/api/empresas/{eid}/apuracao/resposta")
+def responder_apuracao(eid: int, body: RespostaApuracao, request: Request):
+    """Guarda o que nenhum arquivo do cliente diz (quem recebe o aluguel). Vale na próxima análise."""
+    if body.pergunta != "aluguel" or body.valor not in ("EMPRESA", "PESSOA", ""):
+        raise HTTPException(400, "Resposta inválida.")
+    with db.tx() as con:
+        if not con.execute("SELECT 1 FROM empresas WHERE id=?", (eid,)).fetchone():
+            raise HTTPException(404, "Empresa não encontrada")
+        usuario = getattr(request.state, "usuario", None)
+        con.execute("DELETE FROM apuracao_respostas WHERE empresa_id=? AND pergunta=?", (eid, body.pergunta))
+        if body.valor:
+            con.execute("INSERT INTO apuracao_respostas (empresa_id, pergunta, valor, usuario) VALUES (?,?,?,?)",
+                        (eid, body.pergunta, body.valor, usuario.get("nome") if isinstance(usuario, dict) else None))
+        con.execute("UPDATE analises SET desatualizada=1 WHERE empresa_id=?", (eid,))
+    return {"ok": True}
+
+
 @app.post("/api/empresas/{eid}/cadastro/abrir")
 def abrir_cadastro(eid: int, request: Request):
     return _abrir(gerar_excel_cadastro(eid), request)

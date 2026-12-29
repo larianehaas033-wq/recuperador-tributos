@@ -134,10 +134,10 @@ class _Mes:
 class Apurador:
     """Uma empresa, todos os meses. `arquivos`: {"contrib"|"fiscal": {AAAA-MM: (caminho, nome)}, "ecd": [caminho]}."""
 
-    def __init__(self, base, arquivos, itens, canceladas, pagos, pago_ecd=None, aluguel_empresa=False, revisoes=None):
+    def __init__(self, base, arquivos, itens, canceladas, pagos, pago_ecd=None, aluguel=None, revisoes=None):
         from ..parsers.ecd_fatos import ler_fatos
         self.base, self.arq, self.X, self.canc, self.pagos = base, arquivos, itens, canceladas, pagos
-        self.pago_ecd, self.aluguel_empresa, self.revisoes = pago_ecd or {}, aluguel_empresa, revisoes or {}
+        self.pago_ecd, self.aluguel_resposta, self.revisoes = pago_ecd or {}, aluguel, revisoes or {}
         self.vendas = (base.cfops("saida_revenda") | base.cfops("saida_producao")) - {"5929", "6929"}
         cc = base.cfops("entrada_revenda") | base.cfops("entrada_credito")
         self.compras = cc | {"2" + k[1:] for k in cc}
@@ -716,7 +716,7 @@ class Apurador:
     def _aluguel_da_empresa(self, per):
         """Aluguel do mês que dá crédito: imóvel ou máquina, de quem é empresa (pela ECD ou pela resposta da contadora)."""
         return sum((_d(a["valor"]) for a in self.aluguel.get(per, []) if a["tipo"] != "VEICULO"
-                    and (a["recebe"] == "EMPRESA" or not a["recebe"] and self.aluguel_empresa)), Z)
+                    and (a["recebe"] == "EMPRESA" or not a["recebe"] and self.aluguel_resposta == "EMPRESA")), Z)
 
     def _bloco_f(self, ctx, E):
         per, ap = ctx["per"], ctx["ap"]
@@ -775,6 +775,14 @@ class Apurador:
                 bon += sum(c.values(), Z)
         if bon > 0:
             ap.motivos["Bonificação recebida em nota separada"] += receita(bon, "01", self.ct_outras, "BONIFICACOES EM MERCADORIA RECEBIDAS")
+        # o PVA recusa o arquivo se um F100 vier depois do F120; os filhos (F111, F129) acompanham o pai
+        grupos_f: list[list] = []
+        for p in F:
+            if p[1] in ("F111", "F129") and grupos_f:
+                grupos_f[-1].append(p)
+            else:
+                grupos_f.append([p])
+        F = [p for g in sorted(grupos_f, key=lambda g: g[0][1]) for p in g]
         return F, extras
 
     def _ajustes(self, per, E, ap):
@@ -875,7 +883,8 @@ class Apurador:
                                      + ": informe o DARF em Provas PER/DCOMP.")
         en = self.fatos["energia"].get(per, 0)
         tem_luz = ap.cred["04"] > 0
-        out["energia"] = r2(D(str(en)) * TOTAL) if en and en > 0 and not tem_luz else Z
+        # sem o ICMS da conta (17%): Lei 14.592/2023
+        out["energia"] = r2(D(str(en)) * D("0.83") * TOTAL) if en and en > 0 and not tem_luz else Z
         out["aluguel_sem_nome"] = r2(sum((_d(a["valor"]) for a in self.aluguel.get(per, []) if a["tipo"] != "VEICULO" and not a["recebe"]), Z)
                                      * TOTAL) if ap.aluguel_declarado or ap.motivos["Crédito de aluguel"] else Z
 
@@ -946,6 +955,11 @@ class Apurador:
 
 
 # ---------------------------------------------------------------------- do banco para a conta
+def resposta(con, empresa_id: int, pergunta: str) -> str | None:
+    r = con.execute("SELECT valor FROM apuracao_respostas WHERE empresa_id=? AND pergunta=?", (empresa_id, pergunta)).fetchone()
+    return r["valor"] if r else None
+
+
 def montar(con, empresa_id: int, base, revisoes: dict | None = None) -> Apurador | None:
     """Junta as cópias guardadas dos arquivos e os itens das notas. None: a empresa não tem como ser refeita."""
     arq = {"contrib": {}, "fiscal": {}, "ecd": []}
@@ -976,5 +990,85 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None) -> Apurador
         pagos[(r["periodo"], r["tributo"])] += r["principal"]
     ecd = {(r["periodo"], r["tributo"]): max((r["debito"] or 0) - (r["credito"] or 0), 0) for r in con.execute(
         "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
-    resp = con.execute("SELECT valor FROM apuracao_respostas WHERE empresa_id=? AND pergunta='aluguel'", (empresa_id,)).fetchone()
-    return Apurador(base, arq, itens, canceladas, dict(pagos), ecd, bool(resp and resp["valor"] == "EMPRESA"), revisoes)
+    return Apurador(base, arq, itens, canceladas, dict(pagos), ecd, resposta(con, empresa_id, "aluguel"), revisoes)
+
+
+TESE = "APURACAO_REFEITA"
+TRIBUTOS = ("PIS", "COFINS")
+
+
+def refazer(ap: Apurador, dentro, selic: dict, hoje, progress=None) -> dict | None:
+    """Todos os meses da análise. Só entra no total o mês com situação PEDIR; o resto aparece com o motivo."""
+    from .comum import data_pagamento, fator_selic, prescrito_restituicao
+    meses, fora = [], []
+    lista = [m for m in ap.meses if dentro(m)]
+    for i, m in enumerate(lista):
+        if progress:
+            progress(f"Refazendo a apuração de {m[5:]}/{m[:4]}", 0.62 + 0.2 * i / len(lista))
+        try:
+            r = ap.mes(m)
+        except NaoRefeito as e:
+            fora.append({"periodo": m, "motivo": str(e)})
+            continue
+        if prescrito_restituicao(m, hoje):
+            r["situacao"], r["conferir"] = "SEM_VALOR", ["passou o prazo de 5 anos"]
+        fator = 1 + (fator_selic(data_pagamento(m), hoje, selic) or Z) / 100
+        r["corrigido"] = {t: r2(v * fator) if v > 0 else r2(v) for t, v in r["recuperar"].items()}
+        r["total"], r["total_corrigido"] = sum(r["recuperar"].values(), Z), sum(r["corrigido"].values(), Z)
+        if any(r["sobra"].values()):
+            r["avisos"].append(f"Sobra crédito de {n(sum(r['sobra'].values()))} para os meses seguintes: não foi usado na conta.")
+        r["motivos"] = sorted(({"motivo": k, "valor": v} for k, v in r["motivos"].items()), key=lambda x: -abs(x["valor"]))
+        meses.append(r)
+    if not meses:
+        return None
+    soma = lambda s, c="total": r2(sum((m[c] for m in meses if m["situacao"] == s), Z))  # noqa: E731
+    sem_nome = [m["periodo"] for m in meses if m["aluguel_sem_nome"] > 0]
+    return {
+        "meses": meses, "nao_refeitos": fora, "pedir": soma("PEDIR"), "pedir_corrigido": soma("PEDIR", "total_corrigido"),
+        "qtd_pedir": sum(m["situacao"] == "PEDIR" for m in meses), "conferir": soma("CONFERIR"),
+        "pago_a_menos": -soma("SEM_VALOR") if soma("SEM_VALOR") < 0 else Z,
+        "energia": r2(sum((m["energia"] for m in meses), Z)),
+        "aluguel": {"meses": sem_nome, "valor": r2(sum((m["aluguel_sem_nome"] for m in meses), Z)),
+                    "resposta": ap.aluguel_resposta} if sem_nome else None,
+    }
+
+
+def juntar(todos: dict, resto: dict, refeita: dict) -> dict:
+    """Líquido da análise com os meses refeitos no lugar da conta por tese.
+
+    todos: líquido com todos os créditos encontrados; resto: só o que não é PIS/COFINS dos meses refeitos."""
+    liq = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in resto.items()}
+    trib = {t: dict(v) for t, v in resto["por_tributo"].items()}
+    comp, original = list(resto["por_competencia"]), Z
+    cobertos = {m["periodo"] for m in refeita["meses"]}
+    for m in refeita["meses"]:
+        pedir = m["situacao"] == "PEDIR"
+        for t in TRIBUTOS:
+            v, corr = m["recuperar"][t], m["corrigido"][t]
+            rest, menos = (max(v, Z), max(-v, Z)) if pedir else (Z, max(-v, Z) if m["situacao"] == "SEM_VALOR" else Z)
+            comp.append({"periodo": m["periodo"], "tributo": t, "recolhido": r2(m["pago"][t]), "bruto": r2(rest), "desconto": Z,
+                         "liquido": r2(rest - (menos if pedir else Z)), "restituivel": r2(rest), "saldo_credor": Z,
+                         "a_pagar": r2(menos), "restituivel_corrigido": r2(max(corr, Z)) if pedir else Z, "refeita": True})
+            if not pedir:
+                continue
+            original += v
+            liq["restituivel"] += max(corr, Z)
+            liq["liquido"] += corr
+            trib[t]["liquido"] += corr
+            if menos:
+                liq["a_pagar"] += menos
+                liq["meses_a_pagar"] = sorted({*liq["meses_a_pagar"], m["periodo"]})
+    antes = sum((x["bruto"] for x in todos["por_competencia"] if x["periodo"] in cobertos), Z)
+    liq["bruto"] = todos["bruto"]
+    for t, x in trib.items():
+        x["bruto"] = todos["por_tributo"][t]["bruto"]
+        x["desconto"] = x["bruto"] - x["liquido"]
+    outros = sum((d["corrigido"] for d in liq["descontos"]), Z)
+    liq["descontos"] = liq["descontos"] + [{"tese": TESE, "original": r2(antes - original),
+                                            "nome": "Diferença ao refazer a apuração de cada mês (crédito indevido, receita que faltava)",
+                                            "corrigido": r2(liq["bruto"] - outros - liq["liquido"])}]
+    liq["desconto"] = liq["bruto"] - liq["liquido"]
+    liq["por_tributo"] = trib
+    liq["por_competencia"] = sorted(comp, key=lambda x: (x["periodo"] or "", x["tributo"]))
+    liq["refeitos"] = sorted(cobertos)
+    return liq

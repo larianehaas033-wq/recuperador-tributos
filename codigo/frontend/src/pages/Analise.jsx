@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { Fragment, useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { aguardar, api, brl, cnpj, competencia, dataHora, NATUREZA, VIA } from '../api'
 import { Aviso, Confianca, Icon, Kpi, Progresso, Titulo } from '../ui'
@@ -347,8 +347,8 @@ function Liquido({ l, verItens }) {
       <div className="mb-2 font-semibold text-navy">Do valor encontrado ao valor líquido</div>
       <div className={linha}><span>Encontrado (bruto, com Selic)</span><span className="num font-semibold">{brl(l.bruto)}</span></div>
       {l.descontos.map((d) => (
-        <button key={d.tese} className={`${linha} w-full text-left hover:bg-navy-50/60`} onClick={() => verItens(d.tese)}>
-          <span>(−) {d.nome} <span className="text-xs text-muted">sem Selic: {brl(d.original)} · ver itens ›</span></span>
+        <button key={d.tese} className={`${linha} w-full text-left hover:bg-navy-50/60`} onClick={() => d.tese === 'APURACAO_REFEITA' ? document.getElementById('apuracao')?.scrollIntoView({ behavior: 'smooth' }) : verItens(d.tese)}>
+          <span>(−) {d.nome} <span className="text-xs text-muted">sem Selic: {brl(d.original)} · {d.tese === 'APURACAO_REFEITA' ? 'ver os meses' : 'ver itens'} ›</span></span>
           <span className="num text-bad">{brl(0 - d.corrigido)}</span>
         </button>
       ))}
@@ -358,6 +358,94 @@ function Liquido({ l, verItens }) {
         <div>Restituível (dinheiro ou compensação): {brl(l.restituivel)} · Crédito a aproveitar: {brl(l.saldo_credor)}</div>
         {l.a_pagar > 0 && <div className="text-bad">Em {l.meses_a_pagar.map(competencia).join(', ')}, o crédito errado passa do que há a recuperar: {brl(l.a_pagar)} a pagar, já abatido do líquido. A multa não está calculada.</div>}
         {l.a_conferir > 0 && <div className="text-warn">Há mais {brl(l.a_conferir)} de crédito das compras a conferir. Se confirmado, reduz o líquido.</div>}
+      </div>
+    </div>
+  )
+}
+
+const SIT = { PEDIR: ['A pedir', 'text-ok'], SEM_VALOR: ['Sem valor a pedir', 'text-muted'], CONFERIR: ['Conferir antes', 'text-warn'] }
+
+// Cada mês refeito com todos os arquivos do cliente: pago x devido, o porquê e a EFD retificada
+function Apuracao({ r, id, empresaId, onResponder }) {
+  const [aberto, setAberto] = useState(null)
+  const [job, setJob] = useState(null)
+  const [erro, setErro] = useState(null)
+  const [pronto, setPronto] = useState(null)
+  const soma = (o) => o.PIS + o.COFINS
+  const gerar = async () => {
+    setErro(null); setPronto(null); setJob({ etapa: 'Começando', progresso: 0 })
+    try {
+      const { job: j } = await api.post(`/api/analises/${id}/efd-retificadas`)
+      const z = await aguardar(j, setJob)
+      baixar(z); setPronto(z)
+    } catch (e) { setErro(e.message) } finally { setJob(null) }
+  }
+  const responder = async (valor) => {
+    setErro(null)
+    try {
+      await api.post(`/api/empresas/${empresaId}/apuracao/resposta`, { pergunta: 'aluguel', valor })
+      onResponder()
+    } catch (e) { setErro(e.message) }
+  }
+  const outros = r.meses.filter((m) => m.situacao !== 'PEDIR')
+  return (
+    <div className="card mb-6 p-5" id="apuracao">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-3xl">
+          <div className="font-semibold text-navy">PIS/COFINS refeito mês a mês: {brl(r.pedir)} a pedir em {r.qtd_pedir} {r.qtd_pedir === 1 ? 'mês' : 'meses'}{r.pedir_corrigido > r.pedir ? ` (${brl(r.pedir_corrigido)} com Selic)` : ''}</div>
+          <p className="mt-1 text-xs text-muted">O programa refez a conta de cada mês com todas as notas, os cupons e a contabilidade (ECD) e comparou com o que foi pago. Na dúvida, usa o entendimento da Receita. Clique no mês para ver o que estava diferente.</p>
+        </div>
+        <button className="btn-primary" disabled={!!job} onClick={gerar}><Icon name="excel" />{job ? 'Gerando...' : 'Baixar EFD retificadas'}</button>
+      </div>
+      {job && <div className="mb-3"><Progresso job={job} /></div>}
+      {erro && <div className="mb-3"><Aviso tipo="erro">{erro}</Aviso></div>}
+      {pronto && <div className="mb-3"><Aviso tipo="ok"><b>{pronto.nome}</b> foi para a sua pasta <b>Downloads</b>: {pronto.arquivos} arquivos, {pronto.pedir} para validar no PVA. Comece pelo LEIA-ME.</Aviso></div>}
+      {r.aluguel && (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+          <b>Quem recebe o aluguel da loja?</b> A contabilidade não diz em {r.aluguel.meses.map(competencia).join(', ')}. Se for uma empresa, há mais {brl(r.aluguel.valor)} de crédito, com o contrato como prova. {r.aluguel.resposta ? '' : 'Sem resposta, o crédito fica fora.'}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button className={r.aluguel.resposta === 'PESSOA' ? 'btn-primary' : 'btn-ghost'} disabled={!!job} onClick={() => responder('PESSOA')}>Pessoa física</button>
+            <button className={r.aluguel.resposta === 'EMPRESA' ? 'btn-primary' : 'btn-ghost'} disabled={!!job} onClick={() => responder('EMPRESA')}>Empresa (CNPJ)</button>
+          </div>
+        </div>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-navy-50"><tr>
+            <th className="th">Mês</th><th className="th">Situação</th><th className="th text-right">Pago</th><th className="th text-right">Débito certo</th>
+            <th className="th text-right">Crédito certo</th><th className="th text-right">Devido</th><th className="th text-right">Diferença</th>
+          </tr></thead>
+          <tbody>
+            {r.meses.map((m) => (
+              <Fragment key={m.periodo}>
+                <tr className="cursor-pointer hover:bg-navy-50/60" onClick={() => setAberto(aberto === m.periodo ? null : m.periodo)}>
+                  <td className="td num font-semibold">{aberto === m.periodo ? '▾' : '▸'} {competencia(m.periodo)}</td>
+                  <td className={`td text-xs font-semibold ${SIT[m.situacao][1]}`}>{SIT[m.situacao][0]}</td>
+                  <td className="td num text-right">{brl(soma(m.pago))}</td>
+                  <td className="td num text-right">{brl(soma(m.debito))}</td>
+                  <td className="td num text-right">{brl(soma(m.credito))}</td>
+                  <td className="td num text-right">{brl(soma(m.devido))}</td>
+                  <td className={`td num text-right font-semibold ${m.situacao === 'PEDIR' ? 'text-navy' : m.total < 0 ? 'text-bad' : 'text-muted'}`}>{brl(m.total)}</td>
+                </tr>
+                {aberto === m.periodo && (
+                  <tr><td className="td bg-navy-50/40 text-xs" colSpan={7}>
+                    {m.conferir.map((t) => <div key={t} className="mb-1 font-semibold text-warn">Conferir: {t}.</div>)}
+                    <div className="mb-1 font-semibold text-navy">O que estava diferente do certo na declaração (efeito no imposto)</div>
+                    {m.motivos.map((x) => <div key={x.motivo} className="flex max-w-xl justify-between gap-4 py-0.5"><span>{x.motivo}</span><span className={`num ${x.valor < 0 ? 'text-ok' : 'text-bad'}`}>{x.valor > 0 ? '+' : ''}{brl(x.valor)}</span></div>)}
+                    {m.receita_ecd != null && <div className="mt-1 text-muted">Vendas usadas: {brl(m.vendas)}. Receita na contabilidade: {brl(m.receita_ecd)}.</div>}
+                    {m.avisos.map((t) => <div key={t} className="mt-1 text-muted">{t}</div>)}
+                  </td></tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 space-y-1 text-xs text-muted">
+        {outros.length > 0 && <div>Só os meses "A pedir" entram no total.{r.conferir > 0 && <> Em "Conferir antes" há {brl(r.conferir)} que podem mudar.</>}{r.pago_a_menos > 0 && <> Nos meses "Sem valor a pedir", o devido passa do pago em {brl(r.pago_a_menos)}: ao retificar um deles, essa diferença aparece a pagar.</>}</div>}
+        {r.energia > 0 && <div>Conta de luz sem crédito tomado: até {brl(r.energia)} a mais, fora do total. É estimativa pela contabilidade; precisa das faturas da distribuidora em nome da empresa.</div>}
+        {r.nao_refeitos.length > 0 && <div>Meses que o programa não refaz: {r.nao_refeitos.map((x) => `${competencia(x.periodo)} (${x.motivo})`).join('; ')}. Neles vale a conta item a item.</div>}
+        <div>Valores sem Selic. A EFD retificada precisa ser validada no PVA antes de transmitir.</div>
       </div>
     </div>
   )
@@ -514,7 +602,7 @@ export default function Analise({ id, ir }) {
       {avisos.length > 0 && <div className="mb-5 space-y-2">{avisos.map((t, i) => <Aviso key={i}>{t}</Aviso>)}</div>}
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Kpi rotulo="Líquido a recuperar" valor={r.liquido ? brl(r.liquido.liquido) : '—'} detalhe={r.liquido ? 'Já sem o crédito tomado errado nas compras' : 'Clique em "Analisar de novo"'} destaque />
+        <Kpi rotulo="Líquido a recuperar" valor={r.liquido ? brl(r.liquido.liquido) : '—'} detalhe={r.liquido?.refeitos ? 'Pago menos o devido, mês a mês' : r.liquido ? 'Já sem o crédito tomado errado nas compras' : 'Clique em "Analisar de novo"'} destaque />
         <Kpi rotulo="Encontrado (bruto)" valor={brl((r.total_corrigido || 0) + (r.total_saldo_credor || 0))} detalhe="Com Selic, antes do desconto" />
         <Kpi rotulo="Não comprovado" valor={brl(r.a_verificar)} tom="verificar" detalhe="Fora dos totais; motivo em cada item" />
         <Kpi rotulo="Riscos" valor={brl(r.riscos)} tom="risco" detalhe={r.liquido?.desconto ? `${brl(r.liquido.outros_riscos)} fora do desconto` : 'Podem ser cobrados da empresa'} />
@@ -524,6 +612,7 @@ export default function Analise({ id, ir }) {
       {r.liquido
         ? <Liquido l={r.liquido} verItens={verItens} />
         : <div className="mb-6"><Aviso>Esta análise foi feita numa versão anterior, sem o desconto do crédito tomado errado nas compras. <b>Não passe este total ao cliente:</b> clique em "Analisar de novo".</Aviso></div>}
+      {r.apuracao && <Apuracao r={r.apuracao} id={id} empresaId={e.id} onResponder={reanalisar} />}
       {r.recomposicao && <Recomposicao r={r.recomposicao} />}
       {r.estimativa && <Estimativa e={r.estimativa} />}
 

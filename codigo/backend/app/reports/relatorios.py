@@ -168,6 +168,9 @@ def gerar_excel(analise_id: int) -> Path:
             row += 1
             ws.cell(row=row, column=1, value=av).alignment = Alignment(wrap_text=True)
 
+    if r.get("apuracao"):
+        _aba_refeita(wb, r["apuracao"], head, fill, money)
+
     # Analítico
     ws = wb.create_sheet("Créditos")
     cols = ["Tributo", "Tese", "Natureza", "Via", "Competência", "Data", "Chave da NF-e", "Nota nº (item)", "Cód. item",
@@ -574,12 +577,46 @@ def _texto_pdf(v) -> str:
     return "".join(ch for ch in t if ord(ch) < 0x2100 or unicodedata.category(ch).startswith("P"))
 
 
+def _aba_refeita(wb, ref: dict, head, fill, money) -> None:
+    """Pago x devido de cada mês refeito e o porquê, por mês."""
+    from .efd_retificada import linhas_refeita
+    ws = wb.create_sheet("Apuração refeita")
+    for i, (h, w) in enumerate((("Competência", 13), ("Situação", 18), ("Tributo", 10), ("Pago", 14), ("Débito certo", 14),
+                                ("Crédito certo", 14), ("Devido", 14), ("Diferença (sem Selic)", 16), ("O que conferir", 80)), 1):
+        c = ws.cell(row=1, column=i, value=h)
+        c.font, c.fill = head, fill
+        ws.column_dimensions[get_column_letter(i)].width = w
+    for ln in linhas_refeita(ref):
+        ws.append(ln)
+    for linha in ws.iter_rows(min_row=2, min_col=4, max_col=8):
+        for c in linha:
+            c.number_format = money
+    ws.append([])
+    ws.append(["Total a pedir", None, None, None, None, None, None, ref["pedir"]])
+    ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
+    ws.cell(row=ws.max_row, column=8).number_format = money
+    ws.append([])
+    ws.append(["Competência", "O que estava diferente do certo na declaração", None, None, None, None, None, "Efeito no imposto"])
+    for c in ws[ws.max_row]:
+        c.font = Font(bold=True)
+    for m in ref["meses"]:
+        for x in m["motivos"]:
+            ws.append([f"{m['periodo'][5:]}/{m['periodo'][:4]}", x["motivo"], None, None, None, None, None, x["valor"]])
+            ws.cell(row=ws.max_row, column=8).number_format = money
+    ws.freeze_panes = "A2"
+
+
 def _explicacao_liquido(liq: dict) -> list[str]:
     """Texto do quadro do valor líquido para o cliente."""
     out = []
-    if liq["descontos"]:
+    if liq.get("refeitos"):
+        out.append("O PIS/COFINS de cada mês foi refeito com todas as notas e comparado com o que foi pago. O desconto é a "
+                   "diferença entre o que foi encontrado item a item e o resultado dessa conta: crédito tomado sem direito, "
+                   "venda sem imposto que a lei tributa e receita que não estava na declaração.")
+    elif liq["descontos"]:
         out.append("O desconto é o crédito de PIS/COFINS que a empresa tomou nas compras sem ter direito. Ao retificar "
                    "a EFD-Contribuições para pedir a restituição, esse crédito também sai da conta do mês:")
+    if liq["descontos"] and not liq.get("refeitos"):
         out += [f"- {d['nome']}: {_brl(d['corrigido'])} (sem Selic: {_brl(d['original'])})" for d in liq["descontos"]]
     out.append(f"Do líquido, {_brl(liq['restituivel'])} é restituível (dinheiro ou compensação) e "
                f"{_brl(liq['saldo_credor'])} é crédito a aproveitar.")
@@ -629,7 +666,7 @@ def gerar_pdf(analise_id: int) -> Path:
 
     liq = r["liquido"]
     cards = [("Líquido a recuperar", liq["liquido"]), ("Encontrado (bruto)", liq["bruto"]),
-             ("Desconto: crédito errado", 0 - liq["desconto"]), ("Não comprovado", r.get("a_verificar", 0))]
+             ("Desconto", 0 - liq["desconto"]), ("Não comprovado", r.get("a_verificar", 0))]
     x0, y0, w = 14, pdf.get_y(), 44.5
     for i, (k, v) in enumerate(cards):
         x = x0 + i * (w + 2)

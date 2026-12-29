@@ -5,6 +5,7 @@ que o programa tem e diz com todas as letras o que falta juntar (DARF, recibos, 
 """
 from __future__ import annotations
 
+import json
 import re
 import zipfile
 from collections import defaultdict
@@ -22,6 +23,7 @@ from ..engine import perdcomp as pc
 from ..engine.comum import ZERO, D, r2
 from ..importador import sha256_file
 from ..rules.loader import carregar
+from .efd_retificada import FUNDAMENTOS, linhas_refeita
 from .relatorios import NAVY, _brl, _cnpj, _data_br, _livre, _nota, _texto_pdf
 
 LINHAS_POR_ABA = 1_000_000      # o Excel aceita 1.048.576
@@ -156,7 +158,7 @@ def _motivos(aid: int, filtro: str) -> list[dict]:
 SITUACAO = {"PRONTO": "Pronto para pedir", "ENVIADO": "Pedido enviado", "FALTA": "Falta"}
 
 
-def _excel(destino: Path, aid: int, f: dict, base, arquivos: list[dict]) -> None:
+def _excel(destino: Path, aid: int, f: dict, base, arquivos: list[dict], refeita: dict | None = None) -> None:
     pago_a_mais, credito_errado = _dos_pedidos(pc.FILTRO_PAGO_A_MAIS, f), _dos_pedidos(pc.FILTRO_CREDITO_ERRADO, f)
     p = _Planilha()
     nome = lambda t: base.teses.get(t, {}).get("nome", t)  # noqa: E731
@@ -174,6 +176,12 @@ def _excel(destino: Path, aid: int, f: dict, base, arquivos: list[dict]) -> None
           x["principal_indevido"], x["acrescimos"], x["valor_pedido"], _data_br(x["prazo_final"]), x["declaracao"],
           SITUACAO[x["situacao"]], "; ".join(x["falta"]), x["darf"]["num_perdcomp"]] for x in f["fichas"]),
         "Nenhum mês com valor a pedir.")
+    if refeita:
+        p.aba("Apuração refeita", [("Competência", 12, ""), ("Situação", 18, ""), ("Tributo", 9, ""), ("Pago", 14, "R$"),
+                                   ("Débito certo", 14, "R$"), ("Crédito certo", 14, "R$"), ("Devido", 14, "R$"),
+                                   ("Diferença", 14, "R$"), ("O que conferir", 70, "")], linhas_refeita(refeita))
+        p.aba("Diferenças por mês", [("Competência", 12, ""), ("O que estava diferente do certo", 70, ""), ("Efeito no imposto", 16, "R$")],
+              ([_mes(m["periodo"]), x["motivo"], x["valor"]] for m in refeita["meses"] for x in m["motivos"]))
     col_motivo = [("Motivo", 40, ""), ("NCM", 11, ""), ("CST usado", 8, ""), ("CST certo", 8, ""), ("Exemplo de produto", 36, ""),
                   ("Produtos", 9, ""), ("Itens", 9, ""), ("PIS", 13, "R$"), ("COFINS", 13, "R$"), ("Base legal", 80, ""),
                   ("Como foi conferido", 70, "")]
@@ -313,7 +321,7 @@ def _leia_primeiro(destino: Path, e: dict, f: dict, faltando: list[str]) -> None
     d.pdf.output(str(destino))
 
 
-def _memorial(destino: Path, a: dict, e: dict, f: dict, aid: int, base, n_xml: int) -> None:
+def _memorial(destino: Path, a: dict, e: dict, f: dict, aid: int, base, n_xml: int, refeita: dict | None = None) -> None:
     fs = f["fichas"]
     d = _Pdf("Memorial do crédito: PIS/COFINS pagos a maior", f"{e['nome']}  |  CNPJ {_cnpj(e['cnpj'])}")
     meses = sorted({x["periodo"] for x in fs})
@@ -346,17 +354,29 @@ def _memorial(destino: Path, a: dict, e: dict, f: dict, aid: int, base, n_xml: i
             d.texto(f"{info.get('nome', tese)}: {_brl(r2(x['valor']))}", True)
             d.texto(f"Fundamento: {info.get('fundamento', '')}")
     d.titulo("4. Como o valor foi calculado" if errados else "3. Como o valor foi calculado")
-    d.texto("Cada item foi lido da EFD-Contribuições do mês e, onde ela só traz o resumo, dos XMLs ou das planilhas da SEF. O NCM e "
+    if refeita:
+        usados = {(x["periodo"], x["tributo"]) for x in fs}
+        d.texto("A apuração de cada mês foi refeita com todas as notas do SPED Fiscal, da EFD-Contribuições e da SEFAZ e com a "
+                "receita financeira e as outras receitas da contabilidade (ECD). O valor pedido é o que foi pago menos o que era "
+                "devido, por mês e tributo. Os itens da memória de cálculo mostram os erros; o valor é o desta tabela.")
+        d.tabela(["Mês", "Tributo", "Pago", "Débito certo", "Crédito certo", "Devido", "A maior"],
+                 [[ln[0], ln[2], *(_brl(D(v)) for v in ln[3:8])] for ln in linhas_refeita(refeita)
+                  if (f"{ln[0][3:]}-{ln[0][:2]}", ln[2]) in usados], (18, 20, 28, 28, 28, 28, 28), direita=(2, 3, 4, 5, 6))
+        for regra, lei in FUNDAMENTOS:
+            d.texto(f"- {regra}: {lei}.")
+    else:
+        d.texto("Cada item foi lido da EFD-Contribuições do mês e, onde ela só traz o resumo, dos XMLs ou das planilhas da SEF. O NCM e "
             "a descrição do produto foram conferidos com a lei vigente na data da nota. Do valor pago a mais foi descontado "
             "o crédito tomado errado nas compras, dentro do mesmo mês e tributo, e o resultado ficou limitado ao valor "
             "devido apurado no mês (registros M200 e M600). O cálculo item a item está em \"2 - Memoria de calculo.xlsx\".")
     bruto = r2(sum((D(x["bruto"]) for x in fs), ZERO))
     desconto = r2(sum((D(x["desconto"]) for x in fs), ZERO))
     outros = r2(D(f["total_pedido"]) - (bruto - desconto))
-    d.texto(f"A conta: {_brl(bruto)} pagos a mais, menos {_brl(desconto)} de crédito errado nas compras"
-            + (f", {'mais' if outros > 0 else 'menos'} {_brl(abs(outros))} de ajuste (parte que fica como saldo credor, valor "
-               "do DARF informado e multa e juros proporcionais)" if outros else "")
-            + f", igual a {_brl(f['total_pedido'])}.", True)
+    if not refeita:
+        d.texto(f"A conta: {_brl(bruto)} pagos a mais, menos {_brl(desconto)} de crédito errado nas compras"
+                + (f", {'mais' if outros > 0 else 'menos'} {_brl(abs(outros))} de ajuste (parte que fica como saldo credor, valor "
+                   "do DARF informado e multa e juros proporcionais)" if outros else "")
+                + f", igual a {_brl(f['total_pedido'])}.", True)
     d.titulo("Valor por DARF")
     d.tabela(["Mês", "Tributo", "Código", "Pago em", "Devido na EFD", "Valor certo", "A maior"],
              [[_mes(x["periodo"]), x["tributo"], x["codigo_receita"] or "ver DARF",
@@ -509,10 +529,11 @@ def gerar_pacote(aid: int, progress=None, hoje: date | None = None) -> dict:
                 faltando.append(f"Notas do pedido sem o XML no pacote: {len(chaves) - achados} de {len(chaves)} "
                                 "(as chaves estão na memória de cálculo). Tenha os XMLs à mão para o caso de intimação")
             avisar("Montando a memória de cálculo", 0.4)
-            _excel(tmp / "m.xlsx", aid, f, base, arquivos)
+            refeita = json.loads(a["resumo_json"] or "{}").get("apuracao")
+            _excel(tmp / "m.xlsx", aid, f, base, arquivos, refeita)
             z.write(tmp / "m.xlsx", "2 - Memoria de calculo.xlsx")
             avisar("Escrevendo o memorial", 0.9)
-            _memorial(tmp / "m.pdf", a, e, f, aid, base, achados)
+            _memorial(tmp / "m.pdf", a, e, f, aid, base, achados, refeita)
             z.write(tmp / "m.pdf", "1 - Memorial do credito.pdf")
             _leia_primeiro(tmp / "l.pdf", e, f, faltando)
             z.write(tmp / "l.pdf", "0 - LEIA PRIMEIRO (uso do escritorio).pdf")

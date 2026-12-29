@@ -122,7 +122,7 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
                 falta.append("Trocar pela EFD-Contribuições transmitida (a importada não tem assinatura)")
             if c["recolhido"] is None:
                 falta.append("Conferir o valor devido no mês (M200/M600 não importado)")
-            if per in fora_no_mes:
+            if per in fora_no_mes and not c.get("refeita"):
                 n = fora_no_mes[per]["notas"]
                 falta.append(f"Incluir na EFD retificadora {'a venda que ficou' if n == 1 else f'as {n} vendas que ficaram'}"
                              " de fora e refazer a conta")
@@ -133,7 +133,8 @@ def fichas(con, analise_id: int, hoje: date | None = None) -> dict:
             if (darf.get("qtd_darfs") or 1) > 1:
                 falta.append(f"O mês foi pago em {darf['qtd_darfs']} DARFs: divida o valor, com um pedido para cada")
             if not darf.get("efd_retificada"):
-                falta.append("Retificar a EFD-Contribuições")
+                falta.append("Validar no PVA e transmitir a EFD retificada (baixe na análise)" if c.get("refeita")
+                             else "Retificar a EFD-Contribuições")
             if not darf.get("dctf_retificada"):
                 falta.append(f"Retificar a {declaracao(per)}")
         out.append({

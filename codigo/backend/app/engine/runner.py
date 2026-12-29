@@ -806,6 +806,16 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
             if (per, trib) in apuracoes or (per, trib) in darfs:
                 lim[(per, trib)] = max(pago - usado[(per, trib)], ZERO)
         _aplicar_limites(estimados, lim, selic, hoje, [])
+    # apuração refeita mês a mês pelos arquivos guardados: onde ela vale, substitui a soma por tese e a estimativa
+    refeita = None
+    if regimes and any(r in ("LUCRO_REAL", "MISTO") for r in regimes.values()):
+        from .apuracao import juntar, montar, refazer
+        with db.tx() as con:
+            apurador = montar(con, empresa_id, base, revisoes)
+        if apurador:
+            refeita = refazer(apurador, lambda p: dentro(p) and regimes.get(p) in ("LUCRO_REAL", "MISTO"),
+                              selic, hoje, progress)
+    refeitos = {m["periodo"] for m in refeita["meses"]} if refeita else set()
     resumo_est = None
     alta_ids = {id(c) for c in estimados if c.confianca == "ALTA"}
     if estimados:
@@ -822,28 +832,30 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                             if c.chave in est["chaves"] else "crédito da compra lido do SPED Fiscal (C170)")
                             + "; para pedir, retificar a EFD-Contribuições do mês.").strip()
     # meses sem as vendas na EFD e com a ECD: a apuração é refeita do jeito certo e comparada com o que foi pago
-    recompor_meses = sorted(p for p in est["meses"] if p not in meses_venda_efd and dentro(p)
+    recompor_meses = sorted(p for p in est["meses"] if p not in meses_venda_efd and dentro(p) and p not in refeitos
                             and ((p, "PIS") in ecd or (p, "COFINS") in ecd))
     recomposicao = None
-    if recompor_meses:
+    if recompor_meses or refeitos & (est["meses"] | est["meses_compras"]):
         recomposicao = _recompor(base, empresa, recompor_meses, est["itens"], compras_efd, ecd, darfs, selic, hoje,
-                                 _vendas_ecf({p: sped_icms.get(p) for p in recompor_meses}))
-        for l in recomposicao["linhas"]:  # conferência: a receita da contabilidade x as vendas usadas no cálculo
+                                 _vendas_ecf({p: sped_icms.get(p) for p in recompor_meses})) if recompor_meses else None
+        for l in recomposicao["linhas"] if recomposicao else []:  # conferência: a receita da contabilidade x as vendas usadas no cálculo
             l["receita_ecd"] = receita_ecd.get(l["periodo"])
             l["vendas_usadas"] = l["vendas_brutas"]
         # esses meses saem da lista da estimativa: foram refeitos com a ECD
-        resto = sorted(p for p in est["meses"] if p not in recompor_meses and dentro(p))
+        feitos = set(recompor_meses) | refeitos
+        resto = sorted(p for p in est["meses"] if p not in feitos and dentro(p))
         for i, t in enumerate(avisos):
             if t.startswith("ESTIMATIVA em "):
                 avisos[i] = ("ESTIMATIVA em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in resto) + t[t.index(":"):]) if resto else None
         avisos[:] = [t for t in avisos if t]
-        avisos.append("APURAÇÃO RECOMPOSTA em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in recompor_meses) + ": a EFD-"
+        if recompor_meses:
+            avisos.append("APURAÇÃO RECOMPOSTA em " + ", ".join(f"{p[5:]}/{p[:4]}" for p in recompor_meses) + ": a EFD-"
                       "Contribuições não traz as vendas; o PIS/COFINS devido foi refeito pelas NFC-e/NF-e (vendas) e "
                       "pelo SPED Fiscal (compras), com as regras de cada data, e comparado com o DARF pago e com a ECD "
                       "(contabilidade). Para pedir na Receita, a EFD e a DCTF do mês precisam ser retificadas.")
         if resumo_est:  # esses meses saem da estimativa simples: valem os números da recomposição
-            copia = [replace(c) for c in estimados if id(c) in alta_ids and c.periodo not in recompor_meses]
-            meses_est = [p for p in resumo_est["meses"] if p not in recompor_meses]
+            copia = [replace(c) for c in estimados if id(c) in alta_ids and c.periodo not in feitos]
+            meses_est = [p for p in resumo_est["meses"] if p not in feitos]
             fontes, darf_est = resumo_est["fontes"], resumo_est["darf"]
             for c in copia:
                 c.confianca = "ALTA"
@@ -854,6 +866,11 @@ def executar_analise(empresa_id: int, hoje: date | None = None, progress=None, a
                                   sem_darf=[p for p in meses_est if p not in darf_est])
     resumo = _resumo(creditos, base)
     resumo["liquido"] = apurar_liquido(creditos, apuracoes, selic, hoje, base)
+    if refeita:
+        resto = apurar_liquido([c for c in creditos if not (c.tributo in ("PIS", "COFINS") and c.periodo in refeitos)],
+                               apuracoes, selic, hoje, base)
+        resumo["liquido"] = juntar(resumo["liquido"], resto, refeita)
+    resumo["apuracao"] = refeita
     resumo["estimativa"] = resumo_est
     resumo["recomposicao"] = recomposicao
     resumo["operacoes"] = _por_operacao(creditos, itens_contrib, base, sem_itens_faltando, entradas_icms)
