@@ -335,23 +335,39 @@ class Apurador:
         itens = itens or []
         mot0 = Counter(ap.motivos)
         ls, tp, tc = self._c175(per, itens, ap)
+        tot = sum((_d(i["vl_item"]) - _d(i["vl_desc"]) + _d(i["vl_outro"]) for i in itens), Z)
+        dif = f(h[12]) - tot
         if declaradas:
             # o porquê da NFC-e é a diferença para o que a EFD declarou nela, não para o XML (a EFD pode ter
             # tributado tudo): troca os motivos item a item pela diferença da nota
             decl = sum((f(z[10]) + f(z[16]) for z in declaradas if z[1] == "C175"), Z)
             ap.motivos = mot0
-            ap.motivos["NFC-e: imposto da EFD acima do certo (produto sem imposto tributado ou ICMS na base)"] += (tp + tc) - decl
-        tot = sum((_d(i["vl_item"]) - _d(i["vl_desc"]) + _d(i["vl_outro"]) for i in itens), Z)
-        dif = f(h[12]) - tot
+            somou = faltantes and dif > D("0.02") and any(abs(dif - x) <= D("0.05") for x in faltantes)
+            if somou and f(h[12]):
+                # o total desta nota trazia outras NFC-e somadas: o imposto delas foi declarado aqui e elas entram
+                # uma a uma como "venda que a EFD deixou de fora". A parte delas sai daqui e desconta lá.
+                parte = r2(decl * dif / f(h[12]))
+                decl -= parte
+                ap.motivos["Venda que a EFD deixou de fora (está no SPED Fiscal)"] -= parte
+        else:
+            decl = None
+
+        def porque(ls, extra=Z):   # o que vai no arquivo, já arredondado, menos o que a EFD declarou na nota
+            if decl is not None:
+                novo = sum((f(z[10]) + f(z[16]) for z in ls if z[1] == "C175"), Z)
+                ap.motivos["NFC-e: imposto da EFD acima do certo (produto sem imposto tributado ou ICMS na base)"] += novo - extra - decl
+                if extra:
+                    ap.motivos["NFC-e: parte do valor sem produto no XML, tributada (menor risco)"] += extra
+            return ls
         if dif <= D("0.02"):
-            return ls, tp, tc
+            return porque(ls), tp, tc
         icms = sum((_d(i["vl_icms"]) for i in itens), Z)
         if faltantes and itens and any(abs(dif - x) <= D("0.05") for x in faltantes):
             # o total desta nota somou outras NFC-e que ficaram fora da EFD e agora entram uma a uma
             h[12] = h[16] = n(tot)
             h[21], h[22] = n(sum((_d(i["vl_bc_icms"]) for i in itens), Z)), n(icms)
             ap.avisos.append(f"NFC-e {h[8]}: o total trazia outras notas somadas ({n(dif)}); corrigido.")
-            return ls, tp, tc
+            return porque(ls), tp, tc
         ic = min(max(f(h[22]) - icms, Z), dif)
         b = r2(dif - ic)
         p, c = r2(b * AP), r2(b * AC)
@@ -359,7 +375,7 @@ class Apurador:
                    n(c), self.ct_venda, "", ""])
         ap.venda("01", dif, b, self.ct_venda)
         ap.sem_item += dif
-        return ls, tp + p, tc + c
+        return porque(ls, p + c), tp + p, tc + c
 
     def _c170(self, per, p, desc, ncm, entrada, ap, pf=False):
         """Reclassifica a linha do produto (C170) e soma no mês. pf: fornecedor pessoa física ou nota própria de entrada."""
@@ -379,6 +395,7 @@ class Apurador:
             p[30], p[36], p[37] = n(pi), n(co), conta
 
         porque = None
+        ja0 = sum(ap.motivos.values(), Z)   # para saber, no fim, quanto da mudança desta linha ficou sem motivo
         if entrada:
             if cf in self.compras or cf in DEVOL_VENDA:
                 if t:
@@ -412,6 +429,7 @@ class Apurador:
                 raise NaoRefeito(f"crédito em CFOP {cf}, que esta conta não refaz")
             elif cst != "98":
                 poe("98")
+                porque = "Crédito em entrada que não dá direito (uso e consumo, bonificação, outras entradas)"
         elif cf in self.vendas:
             if t:
                 poe(CST_T[t], base)
@@ -433,6 +451,11 @@ class Apurador:
             poe("49")
         c = p[25]
         if not entrada:
+            resto = (f(p[30]) + f(p[36])) - antes - (sum(ap.motivos.values(), Z) - ja0)
+            if abs(resto) >= D("0.005"):
+                ap.motivos["Venda com ICMS na base do PIS/COFINS (Tema 69 do STF)" if cf in self.vendas else
+                           "Devolução, perda ou brinde: imposto refeito (produto sem imposto ou ICMS fora da base)" if cf in BAIXA else
+                           "Saída que não é venda: imposto refeito"] += resto
             if c == "01":
                 ap.venda("01", v - d, f(p[26]), conta, receita=cf in self.vendas)
             elif c in ("04", "06", "08"):
@@ -476,6 +499,10 @@ class Apurador:
         F, extras = self._bloco_f(ctx, E)
         ajustes = self._ajustes(per, E, ap)
         M, res, blocos1 = self._bloco_m(ap, ajustes, per)
+        # soma do imposto nota a nota (da EFD original e da refeita), para separar o arredondamento do bloco M
+        notas_d, notas_c = somar_notas(E) if proprio else (Z, Z)
+        novo_regs = [x for d in ctx["docs"] for x in [d[0]] + d[1]] + list(ecf) + list(outros_c) + list(bloco_d) + list(F) + list(M)
+        novas = somar_notas(novo_regs)
         pago, fonte, decl = {}, {}, {}
         for trib, reg in (("PIS", "M200"), ("COFINS", "M600")):
             # débito e crédito que formaram o valor declarado: da EFD ou, se ela veio zerada, da contabilidade
@@ -499,7 +526,8 @@ class Apurador:
                    debito={t: res[t]["debito"] for t in res}, credito={t: res[t]["credito"] for t in res},
                    sobra={t: res[t]["sobra"] for t in res}, recuperar={t: pago[t] - res[t]["devido"] for t in res},
                    vendas=ap.trib + ap.ntot - extras, refeita=not proprio or not tem_venda,
-                   declarado=decl,
+                   declarado=decl, notas_efd=(notas_d, notas_c) if proprio and any(v[0] for v in decl.values()) else None,
+                   notas_novas=novas,
                    motivos={k: r2(v) for k, v in ap.motivos.items() if abs(v) >= D("0.01")}, avisos=ap.avisos)
         self._situacao(out, ap, S, E)
         if linhas:
@@ -680,6 +708,10 @@ class Apurador:
                 if ch and p[2] == "0":
                     if ch in ctx["visto"]:
                         ap.avisos.append(f"Nota {p[8]} estava lançada duas vezes: entrou uma só.")
+                        dobro = sum((f((q + [""] * 39)[30]) + f((q + [""] * 39)[36]) for q in fil
+                                     if q[1] == "C170" and (q + [""] * 39)[25] in ("50", "51", "52", "53", "54", "55", "56")), Z)
+                        if dobro:
+                            ap.motivos["Nota de compra lançada duas vezes: crédito em dobro"] += dobro
                         continue
                     ctx["visto"].add(ch)
                 if ch in self.canc and p[2] == "1" and p[6] not in ("02", "03", "04", "05"):
@@ -1028,10 +1060,48 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None) -> Apurador
     return ap
 
 
-VENDAS_M = ("Venda", "NFC-e", "Receita", "Outras receitas", "Bonificação")  # o resto é crédito das compras
+def somar_notas(regs) -> tuple:
+    """Imposto (PIS+COFINS) das linhas dos documentos: débito das saídas e receitas, crédito das entradas."""
+    d = c = Z
+    ind = None
+    for p in regs:
+        r = p[1]
+        if r == "C100":
+            ind = p[2]
+        elif r == "C170":
+            q = (p + [""] * 39)
+            if ind == "1":
+                d += f(q[30]) + f(q[36])
+            elif q[25] in ("50", "51", "52", "53", "54", "55", "56"):
+                c += f(q[30]) + f(q[36])
+        elif r == "C175":
+            d += f(p[10]) + f(p[16])
+        elif r in ("C481", "C485"):
+            d += f(p[8])
+        elif r == "F100":
+            if p[2] == "1":
+                d += f(p[10]) + f(p[14])
+            elif p[2] == "0":
+                c += f(p[10]) + f(p[14])
+        elif r in ("C501", "C505"):
+            c += f(p[7])
+        elif r == "F120":
+            c += f(p[11]) + f(p[15])
+        elif r == "F130":
+            c += f(p[13]) + f(p[17])
+        elif r in ("D101", "D105"):
+            c += f(p[8])
+        elif r in ("M220", "M620"):
+            d += f(p[3]) if p[2] == "1" else -f(p[3])
+        elif r in ("M110", "M510"):
+            c += f(p[3]) if p[2] == "1" else -f(p[3])
+    return d, c
 
 
-def explicar(r: dict, decl: dict) -> list[dict]:
+VENDAS_M = ("Venda", "NFC-e", "Receita", "Outras receitas", "Bonificação", "Devolução, perda ou brinde", "Saída que não é venda")  # o resto é crédito das compras
+
+
+def explicar(r: dict, decl: dict, notas_efd=None, novas=None) -> list[dict]:
     """De onde vem o valor do mês, em linhas que somam EXATAMENTE o "a recuperar" (pago - devido certo).
 
     valor > 0: direito do cliente (verde); valor < 0: o cliente usou e não devia, ou deixou de pagar (vermelho).
@@ -1064,11 +1134,26 @@ def explicar(r: dict, decl: dict) -> list[dict]:
     comp = {k: v for k, v in mv.items() if k not in vend}
     for k, v in sorted(vend.items(), key=lambda x: -abs(x[1])):
         add(k, v)
+    if notas_efd:
+        # o bloco M da EFD original não é a soma das notas dela (arredondamento pelo total, ajustes): fica à parte
+        add("EFD original: total do mês acima da soma das notas (arredondamento)" if deb_d >= notas_efd[0]
+            else "EFD original: total do mês abaixo da soma das notas (arredondamento)", deb_d - notas_efd[0])
+        vend["_arred"] = deb_d - notas_efd[0]
+    if notas_efd and novas:
+        add("Refeita: total do mês x soma das notas (arredondamento)", novas[0] - deb_c)
+        vend["_arred2"] = novas[0] - deb_c
     resto = (deb_d - deb_c) - sum(vend.values(), Z)
     add("Centavos de arredondamento nas vendas" if abs(resto) < 1 else "Vendas: diferença ainda sem motivo identificado (a conferir)", resto)
     add("Crédito que sobrou na EFD e não foi usado", disp_d - usado_d)
     for k, v in sorted(comp.items(), key=lambda x: -abs(x[1])):
         add(k, v)
+    if notas_efd:
+        add("EFD original: crédito do mês abaixo da soma das notas (arredondamento)" if disp_d <= notas_efd[1]
+            else "EFD original: crédito do mês acima da soma das notas (arredondamento)", notas_efd[1] - disp_d)
+        comp["_arred"] = notas_efd[1] - disp_d
+    if notas_efd and novas:
+        add("Refeita: crédito do mês x soma das notas (arredondamento)", cred_c - novas[1])
+        comp["_arred2"] = cred_c - novas[1]
     resto = (cred_c - disp_d) - sum(comp.values(), Z)
     add("Centavos de arredondamento no crédito" if abs(resto) < 1 else "Crédito das compras: diferença ainda sem motivo identificado (a conferir)", resto)
     add("Crédito certo que sobra para o mês seguinte (não entra na conta)", -sobra_c)
@@ -1106,7 +1191,7 @@ def refazer(ap: Apurador, dentro, selic: dict, hoje, progress=None) -> dict | No
         vendas = sum((decl[t][0] - r["debito"][t] for t in TRIBUTOS), Z)
         compras = sum((r["credito"][t] - decl[t][1] for t in TRIBUTOS), Z)
         r["origem"] = {"vendas": r2(vendas), "compras": r2(compras), "outros": r2(r["total"] - r2(vendas) - r2(compras))}
-        r["explicacao"] = explicar(r, decl)
+        r["explicacao"] = explicar(r, decl, r.pop("notas_efd", None), r.pop("notas_novas", None))
         r["motivos"] = sorted(({"motivo": k, "valor": v} for k, v in r["motivos"].items()), key=lambda x: -abs(x["valor"]))
         meses.append(r)
     if not meses:
