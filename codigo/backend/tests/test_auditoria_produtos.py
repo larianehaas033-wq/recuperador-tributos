@@ -188,6 +188,9 @@ CASOS = [
     ("30059090", "ATADURA DE CREPE 10CM", "01", "000001"),
     # ---------------- autopeças e outros
     ("85071000", "BATERIA AUTOMOTIVA 60AH", "04", "000001"),
+    ("85071090", "BATERIA AUTOMOTIVA 60AH", "04", "000001"),   # 8507.10.00 desdobrado (Cosit 220/2021)
+    ("85071010", "BATERIA MOTO 12V 5AH", "04", "000001"),
+    ("85072010", "BATERIA ESTACIONARIA 12V", "01", "000001"),  # fora do Anexo I da Lei 10.485
     ("40112090", "PNEU 275/80 R22.5", "04", "000001"),
     ("85111000", "VELA DE IGNICAO", "04", "000001"),
     ("40093100", "MANGUEIRA JARDIM 20M", "NC", "000001"),
@@ -229,3 +232,20 @@ def test_coerencia_ncm(ncm, desc, grave, usar):
     from app.engine.coerencia import conferir
     c = conferir(ncm, desc)
     assert c.grave == grave and c.ncm == usar, c
+
+
+@pytest.mark.parametrize("ncm,desc,pis", [
+    # código da lei extinto na NCM: o sucessor mantém o monofásico
+    ("30024992", "SACCHAROMYCES BOULARDII 200MG", "04"),   # 3002.90.92
+    ("30024910", "ANTITOXINA", "04"),                      # 3002.90.20
+    ("30024999", "TOXINA", "04"),                          # 3002.90.99
+    ("30024991", "PROBIOTICO USO VETERINARIO", "01"),      # 3002.90.91 não está na lei
+    ("84244100", "PULVERIZADOR COSTAL 20L", "04"),         # 8424.81 (Cosit 82/2018)
+    ("84248221", "ASPERSOR IRRIGACAO", "04"),
+    ("84248990", "PULVERIZADOR SPRAY", "01"),
+    ("90303321", "AMPERIMETRO VEICULAR", "04"),            # 9030.39.21
+    ("84139190", "PECA BOMBA INJETORA CAMINHAO", "04"),    # 8413.91.00 Ex 01 (Cosit 25/2018)
+    ("84139190", "ROTOR BOMBA PISCINA", "NC"),
+])
+def test_monofasico_codigo_sucessor(ncm, desc, pis):
+    assert sugerir_pis(ncm, desc) == pis

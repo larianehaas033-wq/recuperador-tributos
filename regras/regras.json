@@ -1,6 +1,6 @@
 {
- "versao": "2026.12.28.2",
- "publicado_em": "2026-12-28",
+ "versao": "2026.12.29.1",
+ "publicado_em": "2026-12-29",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -24,6 +24,9 @@
     "30029020",
     "30029092",
     "30029099",
+    "30024910",
+    "30024992",
+    "30024999",
     "30051010",
     "3006301",
     "3006302",
@@ -37,7 +40,7 @@
    "vigencia_fim": "2027-02-28",
    "fundamento": "Lei 10.147/2000, art. 1º, I, 'a'; revenda a alíquota zero (art. 2º). Tabela 4.3.10, código 201. CST correto na revenda: 04.",
    "confianca": "ALTA",
-   "observacao": "3002.12 a 3002.15 e 3002.41 correspondem, na NCM 2022, aos códigos 3002.10 e 3002.20 citados na lei.",
+   "observacao": "3002.12 a 3002.15 e 3002.41 correspondem, na NCM 2022, aos códigos 3002.10 e 3002.20 citados na lei. 3002.49.10, 3002.49.92 e 3002.49.99 correspondem, na NCM 2022, aos códigos 3002.90.20, 3002.90.92 e 3002.90.99 citados na lei (Tabela de Correlação NCM 2017/2022, Camex). Os demais códigos de 3002.49 não estão na lei.",
    "somente_revenda": true
   },
   {
@@ -214,6 +217,9 @@
     "731029",
     "76129012",
     "842481",
+    "842441",
+    "842449",
+    "842482",
     "8429",
     "84306990",
     "8432",
@@ -233,9 +239,9 @@
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
    "vigencia_fim": "2027-02-28",
-   "fundamento": "Lei 10.485/2002, art. 1º (incidência concentrada no fabricante/importador); revenda por comerciante atacadista ou varejista a alíquota zero (art. 3º, II). Tabela 4.3.10, código 301.",
+   "fundamento": "Lei 10.485/2002, art. 1º (incidência concentrada no fabricante/importador); revenda por comerciante atacadista ou varejista a alíquota zero (art. 3º, II). Tabela 4.3.10, código 301. Desdobramento do 8424.81: Solução de Consulta Cosit 82/2018.",
    "confianca": "ALTA",
-   "observacao": "",
+   "observacao": "O código 8424.81 da lei foi desdobrado em 8424.41, 8424.49 e 8424.82 em 01/01/2017 (Tabela de Correlação NCM 2012/2017).",
    "somente_revenda": true
   },
   {
@@ -287,6 +293,8 @@
     "848350",
     "850520",
     "85071000",
+    "85071010",
+    "85071090",
     "8511",
     "851220",
     "85123000",
@@ -301,6 +309,7 @@
     "90292010",
     "90299010",
     "90303921",
+    "90303321",
     "90318040",
     "9032892",
     "91040000",
@@ -309,9 +318,9 @@
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
    "vigencia_fim": "2027-02-28",
-   "fundamento": "Lei 10.485/2002, art. 3º, I e Anexo I; revenda por comerciante atacadista ou varejista a alíquota zero (art. 3º, § 2º).",
+   "fundamento": "Lei 10.485/2002, art. 3º, I e Anexo I; revenda por comerciante atacadista ou varejista a alíquota zero (art. 3º, § 2º). Bateria de arranque: o 8507.10.00 da lei foi desdobrado em 8507.10.10 e 8507.10.90, sem mudar o tratamento (Solução de Consulta Cosit 220/2021).",
    "confianca": "ALTA",
-   "observacao": "",
+   "observacao": "O 9030.39.21 da lei corresponde hoje ao 9030.33.21 (amperímetro do tipo utilizado em veículos automóveis).",
    "somente_revenda": true
   },
   {
@@ -322,13 +331,14 @@
     "40169990",
     "73201000",
     "84139100",
+    "84139190",
     "84818099",
     "85365090"
    ],
    "excecoes": [],
    "vigencia_ini": "2002-11-01",
    "vigencia_fim": "2027-02-28",
-   "fundamento": "Lei 10.485/2002, Anexo I (itens com 'Ex'); Decreto 4.542/2002, art. 6º.",
+   "fundamento": "Lei 10.485/2002, Anexo I (itens com 'Ex'); Decreto 4.542/2002, art. 6º. 8413.91.00 Ex 01 passou a 8413.91.90 Ex 01 (ADE SRF 1/2006; Solução de Consulta Cosit 25/2018).",
    "confianca": "CONDICIONAL",
    "observacao": "O 'Ex' restringe o código a peças de veículos; confirmado pela descrição do produto ou pelo CST do fornecedor.",
    "somente_revenda": true,
