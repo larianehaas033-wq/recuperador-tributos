@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.56",
+  "versao": "2.1.57",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.56.zip",
-  "sha256": "873c7a034ca0fc0a7d8f33b6780f9757bec6fd28247ccdb2ea58f28a3c8e5c77",
+  "pacote": "atualizacoes/sistema-2.1.57.zip",
+  "sha256": "2b86a244fe840b1e5adf7f00232a6455084fffa989b6110642fccba37da4e980",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.28.2",
   "notas": [
-    "PVA: revenda com CST 05 (cigarro) com base zero; EFD de um mês sai em segundos"
+    "CST 05 (cigarro) com a alíquota da tabela do PVA e base zero; cupons do ECF que faltam vêm da EFD gerada pelo sistema da empresa"
   ]
 }
