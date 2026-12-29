@@ -684,7 +684,7 @@ class Apurador:
         return out
 
     def _da_contrib(self, ctx, E, prod, tem_venda):
-        """Documentos que a própria EFD-Contribuições traz, reclassificados, mais as vendas do SPED Fiscal que faltam nela."""
+        """Documentos que a própria EFD-Contribuições traz, reclassificados, mais as vendas e as compras do SPED Fiscal que faltam nela."""
         per, ap, docs = ctx["per"], ctx["ap"], ctx["docs"]
         tem = {p[9] for p in E if p[1] == "C100"}
         canc = sum((f(p[12]) for p in E if p[1] == "C100" and p[5] == "65" and p[9] in self.canc), Z)
@@ -775,6 +775,17 @@ class Apurador:
             ap.motivos["Venda que a EFD deixou de fora (está no SPED Fiscal)"] += (ap.deb["01"][1] - deb0) * TOTAL
             v = sum((f(x[0][12]) for x in docs[k:]), Z)
             ap.avisos.append(f"{len(docs) - k} notas de venda ({n(v)}) estavam no SPED Fiscal e fora da EFD-Contribuições: incluídas.")
+        # compras que a EFD deixou de fora: entram com os produtos do SPED Fiscal e as mesmas regras de crédito;
+        # o crédito delas vira uma linha própria da explicação (a EFD não tinha nada dessas notas)
+        k, mot0 = len(docs), Counter(ap.motivos)
+        self._do_fiscal(ctx, lambda p: p[2] == "0" and p[9] and p[9] not in tem and p[6] in ("00", "01", "06", "07", "08"))
+        if len(docs) > k:
+            ap.motivos = mot0
+            cred = sum((f(q[30]) + f(q[36]) for h, ls in docs[k:] for q in ls if q[25] in ("50", "51", "52", "53", "54", "55", "56")), Z)
+            if cred:
+                ap.motivos["Compra que a EFD deixou de fora (está no SPED Fiscal)"] -= cred
+            v = sum((f(x[0][12]) for x in docs[k:]), Z)
+            ap.avisos.append(f"{len(docs) - k} notas de compra ({n(v)}) estavam no SPED Fiscal e fora da EFD-Contribuições: incluídas.")
         if not any(p[1] == "C405" for p in ecf) and any(p[1] == "C405" for p in ctx["S"]):
             ecf = self._cupons_do_fiscal(ctx)
             ap.avisos.append("Os cupons do ECF estavam no SPED Fiscal e fora da EFD-Contribuições: incluídos.")

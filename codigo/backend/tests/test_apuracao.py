@@ -350,3 +350,16 @@ def test_explicacao_do_mes_fecha_no_centavo():
     assert sum(l["valor"] for l in linhas) == r["total"]
     assert {"texto": "Venda isenta que foi tributada", "valor": D("50.00")} in linhas
     assert {"texto": "Crédito que sobrou na EFD e não foi usado", "valor": D("15.00")} in linhas
+
+
+
+def test_compra_fora_da_efd_entra_do_sped_fiscal(tmp_path):
+    """Compra que está só no SPED Fiscal: entra com os produtos dele; a cancelada e a própria não dão crédito."""
+    sf = [*VENDA_SF,
+          c100("0", 2, "100"), c170("B1", "100", "1102", "17", "100"),              # só no SPED Fiscal: crédito sobre 83
+          c100("0", 3, "100", sit="02"), c170("B1", "100", "1102", "17", "100"),    # cancelada: nada
+          c100("0", 4, "100", emit="0"), c170("B1", "100", "1102", "17", "100")]    # emitida pela própria empresa: nada
+    r = apurador(tmp_path, VENDA, m200("16.5", "76"), sf).mes("2024-01")
+    assert total(r, "credito") == D("1.37") + D("6.31")   # 83 x 1,65% e 7,6%
+    assert r["motivos"]["Compra que a EFD deixou de fora (está no SPED Fiscal)"] == -(D("1.37") + D("6.31"))
+    assert any("notas de compra" in a for a in r["avisos"])
