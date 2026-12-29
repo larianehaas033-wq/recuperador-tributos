@@ -981,6 +981,66 @@ def perdcomp_pacote(aid: int):
     return {"job": _job(lambda progress: gerar_pacote(aid, progress=progress))}
 
 
+# ------------------------------------------------------------------------- dossiê, contrato e cadastros
+class Cadastro(BaseModel):
+    empresa: dict | None = None
+    contabilidade: dict | None = None
+
+
+class TextoContrato(BaseModel):
+    texto: str | None = None
+
+
+def _empresa_da_analise(aid: int) -> int:
+    with db.tx() as con:
+        r = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "Análise não encontrada")
+    return r["empresa_id"]
+
+
+@app.get("/api/analises/{aid}/cadastro")
+def dossie_cadastro(aid: int):
+    from .reports import dossie
+    return dossie.cadastro(_empresa_da_analise(aid))
+
+
+@app.post("/api/analises/{aid}/cadastro")
+def dossie_salvar_cadastro(aid: int, body: Cadastro):
+    from .reports import dossie
+    return dossie.salvar_cadastro(_empresa_da_analise(aid), body.empresa, body.contabilidade)
+
+
+@app.get("/api/analises/{aid}/contrato")
+def dossie_contrato(aid: int):
+    from .reports import dossie
+    try:
+        return dossie.contrato(aid)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/analises/{aid}/contrato")
+def dossie_salvar_contrato(aid: int, body: TextoContrato):
+    from .reports import dossie
+    return dossie.salvar_contrato(aid, body.texto)
+
+
+@app.post("/api/analises/{aid}/contrato/{formato}")
+def dossie_contrato_arquivo(aid: int, formato: str):
+    from .reports import dossie
+    if formato not in ("pdf", "doc"):
+        raise HTTPException(400, "Formato inválido.")
+    fn = dossie.contrato_pdf if formato == "pdf" else dossie.contrato_doc
+    return {"job": _job(lambda progress: fn(aid), rapido=True)}
+
+
+@app.post("/api/analises/{aid}/dossie")
+def dossie_pdf(aid: int):
+    from .reports import dossie
+    return {"job": _job(lambda progress: dossie.dossie_pdf(aid, progress), rapido=True)}
+
+
 @app.post("/api/analises/{aid}/efd-retificadas")
 def efd_retificadas(aid: int, periodo: str | None = None):
     """Gera o ZIP com a EFD-Contribuições corrigida de cada mês refeito, ou só o .txt de um mês (periodo=AAAA-MM)."""
