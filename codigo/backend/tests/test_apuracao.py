@@ -405,7 +405,22 @@ def test_cigarro_substituicao_tributaria(tmp_path):
     venda = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "5405"][0]
     compra = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "1403"][0]
     assert venda[25] == "05" and compra[25] == "75"
-    assert venda[26] == "0" and venda[32] == "0"   # o PVA exige base zero na revenda com ST
+    assert (venda[26], venda[27], venda[32], venda[33]) == ("0", "0,65", "0", "3")   # PVA: alíquota da 4.3.12, base zero
     assert not any(p[1] == "M400" and p[2] == "05" for p in L)
     assert total(r, "credito") == 0
     assert r["motivos"]["Venda isenta que foi tributada"] < 0
+
+
+def test_cupons_do_arquivo_da_empresa(tmp_path):
+    """Reduções Z que faltam no SPED Fiscal e na EFD: vêm do arquivo gerado pelo sistema da empresa (só os cupons)."""
+    cup = tmp_path / "cupons.txt"
+    cup.write_text("\n".join([
+        "|0000|006|0||||01012024|31012024|MERCADO FICTICIO LTDA|" + CNPJ + "|SC|4202008||00|2|",
+        "|0200|B1|BISCOITO TESTE|||UN|00|19053100||19||0||",
+        "|C400|2D|ECF|FAB123|1|", "|C405|15012024|1|10|100|5000,00|200,00|",
+        "|C481|01|200,00|200,00|1,65|||3,30|B1|408|", "|C485|01|200,00|200,00|7,6|||15,20|B1|408|"]) + "\n", encoding="latin-1")
+    ap = apurador(tmp_path, VENDA, m200("10", "50"), VENDA_SF)
+    ap.arq["cupons"] = {"2024-01": (str(cup), "cupons.txt")}
+    r = ap.mes("2024-01", linhas=True)
+    assert r["motivos"]["Cupons do ECF que faltavam (vieram do arquivo do sistema da empresa)"] == D("18.50")   # 200 x 9,25%
+    assert sum(1 for p in r["linhas"] if p[1] == "C405") == 1

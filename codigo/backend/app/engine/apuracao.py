@@ -254,9 +254,11 @@ class Apurador:
     def _cupons_faltando(self):
         """Redução Z que falta: o contador (CRZ) pula ou o totalizador geral (GT) anda sem venda entre duas reduções."""
         ecf = defaultdict(list)
-        for per in sorted(self.arq["fiscal"]):
+        fontes = [self.arq["fiscal"][m][0] for m in sorted(self.arq["fiscal"])]
+        fontes += [c[0] for _, c in sorted(self.arq.get("cupons", {}).items())]   # reduções Z do arquivo do sistema da empresa
+        for caminho in fontes:
             fab = None
-            for p in ler(self.arq["fiscal"][per][0]):
+            for p in ler(caminho):
                 if p[1] == "C400":
                     fab = p[4]
                 elif p[1] == "C405" and fab and len(p[2]) == 8:
@@ -517,6 +519,8 @@ class Apurador:
                              "Não há EFD-Contribuições deste mês: ele foi montado pelo SPED Fiscal e pelas notas da SEFAZ.")
         else:
             ecf, outros_c, bloco_d = self._da_contrib(ctx, E, prod_e, tem_venda)
+        if per in self.arq.get("cupons", {}) and not any(p[1] == "C405" for p in ecf) and not any(p[1] == "C405" for p in S):
+            ecf = list(ecf) + self._cupons_do_complemento(ctx)
         F, extras = self._bloco_f(ctx, E)
         ajustes = self._ajustes(per, E, ap)
         M, res, blocos1 = self._bloco_m(ap, ajustes, per)
@@ -669,6 +673,57 @@ class Apurador:
             ctx["usados"]["item"].add("NFESEMITEM")
             ctx["usados"]["un"].add("UN")
         return ls
+
+    def _cupons_do_complemento(self, ctx):
+        """Reduções Z que faltam no SPED Fiscal e na EFD do mês, tiradas do arquivo gerado pelo sistema da empresa
+        (sem assinatura): só os C400/C405 e os itens (C481). O resto do mês continua o da EFD transmitida.
+        O ICMS de cada produto sai do totalizador do mesmo produto nos meses vizinhos; sem ele, fica na base (menor risco)."""
+        per, ap = ctx["per"], ctx["ap"]
+        C = ler(self.arq["cupons"][per][0])
+        prod = {**{p[2]: p for p in C if p[1] == "0200"}, **ctx["prod"]}
+        aliq, vizinho = {}, []
+        for m in self.meses:
+            if m != per and m in self.arq["fiscal"] and abs((int(m[:4]) - int(per[:4])) * 12 + int(m[5:]) - int(per[5:])) <= 2:
+                vizinho.append(m)
+        for m in vizinho:
+            tot = ""
+            for p in ler(self.arq["fiscal"][m][0]):
+                if p[1] == "C420":
+                    tot = p[2]
+                elif p[1] == "C425":
+                    aliq.setdefault(p[2], D(tot[-4:]) / 10000 if "T" in tot and tot[-4:].isdigit() else Z)
+        mot0, deb0, out, agg = Counter(ap.motivos), ap.deb["01"][1], [], None
+        blocos = []
+        for p in C:
+            if p[1] == "C400":
+                blocos.append([p[:], None])
+            elif p[1] == "C405":
+                agg = OrderedDict()
+                blocos.append([p[:], agg])
+            elif p[1] == "C481" and agg is not None:
+                it = prod.get(p[9], [""] * 13)
+                t, v = self.tipo(per, it[8], it[3]), f(p[3])
+                a = agg.setdefault((CST_T[t], p[9]), [Z, Z, self.nat(per, it[8], it[3], t) if t else None])
+                a[0] += v
+                a[1] += v - r2(v * aliq.get(p[9], Z))
+                ctx["usados"]["item"].add(p[9])
+                ctx["usados"]["un"].add(it[6])
+                if p[9] not in ctx["prod"] and it[2]:
+                    ctx["novos"][p[9]] = it
+        for h, agg in blocos:
+            out.append(h)
+            for reg, al, at in (("C481", AP, "1,65"), ("C485", AC, "7,6")):
+                for (cst, cod), (v, b, na) in (agg or {}).items():
+                    b, taxa = r2(b), cst == "01"
+                    out.append(["", reg, cst, n(v), n(b), at if taxa else "0", "", "", n(b * al) if taxa else "0", cod, self.ct_venda, ""])
+                    if reg == "C481":
+                        ap.venda(cst, v, b, self.ct_venda, na)
+        ap.motivos = mot0
+        ap.motivos["Cupons do ECF que faltavam (vieram do arquivo do sistema da empresa)"] += (ap.deb["01"][1] - deb0) * TOTAL
+        z = sum((f(h[7]) for h, a in blocos if a is not None), Z)
+        ap.avisos.append(f"{sum(1 for _, a in blocos if a is not None)} reduções Z ({n(z)}) faltavam no SPED Fiscal e na EFD: "
+                         "vieram do arquivo gerado pelo sistema da empresa. O ICMS delas também precisa ser regularizado.")
+        return out
 
     def _cupons_do_fiscal(self, ctx):
         """Cupons do ECF (C425 do SPED Fiscal) viram C481/C485 da EFD-Contribuições."""
@@ -1057,15 +1112,17 @@ def resposta(con, empresa_id: int, pergunta: str) -> str | None:
     return r["valor"] if r else None
 
 
-# revenda de produto com PIS/COFINS por substituição (CST 05): o PVA exige a base zero (sem alíquota)
-BASES_ST = {"C170": ((25, 26), (31, 32)), "C175": ((5, 6), (11, 12)), "C481": ((2, 4),), "C485": ((2, 4),)}
+# revenda de produto com PIS/COFINS por substituição (CST 05): o PVA exige a alíquota da Tabela 4.3.12 (cigarro: 0,65% e
+# 3%) com a base e o valor zerados, porque quem recolhe é o fabricante
+BASES_ST = {"C170": ((25, 26, 27, "0,65"), (31, 32, 33, "3")), "C175": ((5, 6, 7, "0,65"), (11, 12, 13, "3")),
+            "C481": ((2, 4, 5, "0,65"),), "C485": ((2, 4, 5, "3"),)}
 
 
 def sem_base_st(linhas):
     for p in linhas:
-        for cst, base in BASES_ST.get(p[1], ()):
-            if len(p) > base and p[cst] == "05":
-                p[base] = "0"
+        for cst, base, aliq, al in BASES_ST.get(p[1], ()):
+            if len(p) > aliq and p[cst] == "05":
+                p[base], p[aliq] = "0", al
 
 
 _PRONTO: dict = {}   # leitura de todas as EFD e da ECD, guardada entre um mês e outro (mesmos arquivos)
@@ -1074,11 +1131,11 @@ _PRONTO: dict = {}   # leitura de todas as EFD e da ECD, guardada entre um mês 
 def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: str | None = None) -> Apurador | None:
     """Junta as cópias guardadas dos arquivos e os itens das notas. None: a empresa não tem como ser refeita.
     periodo (AAAA-MM): lê só os itens das notas que estão nos SPED daquele mês (gerar a EFD de um mês fica rápido)."""
-    arq = {"contrib": {}, "fiscal": {}, "ecd": []}
-    chave = {"EFD_CONTRIB": "contrib", "EFD_ICMS_IPI": "fiscal"}
+    arq = {"contrib": {}, "fiscal": {}, "ecd": [], "cupons": {}}
+    chave = {"EFD_CONTRIB": "contrib", "EFD_ICMS_IPI": "fiscal", "EFD_CUPONS": "cupons"}
     cnpjs = {"contrib": set(), "fiscal": set()}
     for a in db.rows(con, "SELECT tipo, nome, caminho, cnpj, substr(periodo_ini,1,7) per FROM arquivos_sped "
-                          "WHERE empresa_id=? AND tipo IN ('EFD_CONTRIB','EFD_ICMS_IPI','ECD') ORDER BY periodo_ini", (empresa_id,)):
+                          "WHERE empresa_id=? AND tipo IN ('EFD_CONTRIB','EFD_ICMS_IPI','ECD','EFD_CUPONS') ORDER BY periodo_ini", (empresa_id,)):
         if not a["caminho"] or not Path(a["caminho"]).is_file():
             continue
         if a["tipo"] == "ECD":
@@ -1086,7 +1143,8 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: st
             continue
         t = chave[a["tipo"]]
         arq[t][a["per"]] = (a["caminho"], a["nome"])
-        cnpjs[t].add(a["cnpj"])
+        if t != "cupons":
+            cnpjs[t].add(a["cnpj"])
     if not arq["contrib"] or not arq["fiscal"] or len((cnpjs["contrib"] | cnpjs["fiscal"]) - {None}) > 1:
         return None   # com filial, o SPED Fiscal vem um por estabelecimento
     itens, canceladas, dono = defaultdict(list), set(), {}
@@ -1118,7 +1176,7 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: st
         "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
     resp = resposta(con, empresa_id, "aluguel")
     marca = (empresa_id, base.versao, resp, tuple(sorted((revisoes or {}).items())),
-             tuple((t, k, v[0], os.path.getmtime(v[0])) for t in ("contrib", "fiscal") for k, v in sorted(arq[t].items())),
+             tuple((t, k, v[0], os.path.getmtime(v[0])) for t in ("contrib", "fiscal", "cupons") for k, v in sorted(arq[t].items())),
              tuple((c, os.path.getmtime(c)) for c in arq["ecd"]))
     pronto = _PRONTO.get(marca)
     ap = Apurador(base, arq, itens, canceladas, dict(pagos), ecd, resp, revisoes, pronto=pronto)
