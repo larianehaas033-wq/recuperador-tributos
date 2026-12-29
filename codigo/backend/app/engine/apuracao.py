@@ -1128,6 +1128,33 @@ def sem_base_st(linhas):
 _PRONTO: dict = {}   # leitura de todas as EFD e da ECD, guardada entre um mês e outro (mesmos arquivos)
 
 
+def _cache_arq():
+    from .. import config
+    return config.DATA_DIR / "apuracao_lida.pkl"
+
+
+def _do_disco(marca):
+    """A mesma leitura, guardada no disco: vale depois que o programa reinicia (atualização), se os arquivos não mudaram."""
+    import pickle
+    try:
+        with open(_cache_arq(), "rb") as fh:
+            m, dados = pickle.load(fh)   # noqa: S301 (arquivo do próprio programa, na pasta de dados dele)
+        return dados if m == marca else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _para_disco(marca, dados):
+    import pickle
+    try:
+        tmp = _cache_arq().with_suffix(".tmp")
+        with open(tmp, "wb") as fh:
+            pickle.dump((marca, dados), fh)
+        tmp.replace(_cache_arq())
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: str | None = None) -> Apurador | None:
     """Junta as cópias guardadas dos arquivos e os itens das notas. None: a empresa não tem como ser refeita.
     periodo (AAAA-MM): lê só os itens das notas que estão nos SPED daquele mês (gerar a EFD de um mês fica rápido)."""
@@ -1175,14 +1202,19 @@ def montar(con, empresa_id: int, base, revisoes: dict | None = None, periodo: st
     ecd = {(r["periodo"], r["tributo"]): max((r["debito"] or 0) - (r["credito"] or 0), 0) for r in con.execute(
         "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
     resp = resposta(con, empresa_id, "aluguel")
-    marca = (empresa_id, base.versao, resp, tuple(sorted((revisoes or {}).items())),
+    from .. import config
+    marca = (config.VERSION, empresa_id, base.versao, resp, tuple(sorted((revisoes or {}).items())),
              tuple((t, k, v[0], os.path.getmtime(v[0])) for t in ("contrib", "fiscal", "cupons") for k, v in sorted(arq[t].items())),
              tuple((c, os.path.getmtime(c)) for c in arq["ecd"]))
-    pronto = _PRONTO.get(marca)
+    pronto = _PRONTO.get(marca) or _do_disco(marca)
     ap = Apurador(base, arq, itens, canceladas, dict(pagos), ecd, resp, revisoes, pronto=pronto)
     if not pronto:
         _PRONTO.clear()   # um só por vez: o da última empresa analisada
         _PRONTO[marca] = ap.preparado()
+        _para_disco(marca, _PRONTO[marca])
+    elif marca not in _PRONTO:
+        _PRONTO.clear()
+        _PRONTO[marca] = pronto
     ap.ecd_bruto = {(r["periodo"], r["tributo"]): (D(str(r["debito"] or 0)), D(str(r["credito"] or 0))) for r in con.execute(
         "SELECT periodo, tributo, debito, credito FROM ecd_pis_cofins WHERE empresa_id=?", (empresa_id,))}
     return ap

@@ -478,14 +478,15 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
   const [pronto, setPronto] = useState(null)
   const soma = (o) => o.PIS + o.COFINS
   const [mesJob, setMesJob] = useState(null)
+  const [mesEtapa, setMesEtapa] = useState('')
   const gerarMes = async (ev, per) => {
     ev.stopPropagation()
     setErro(null); setPronto(null); setMesJob(per)
     try {
       const { job: j } = await api.post(`/api/analises/${id}/efd-retificadas?periodo=${per}`)
-      const z = await aguardar(j, () => {})
+      const z = await aguardar(j, (st) => setMesEtapa(st?.etapa || ''))
       baixar(z); setPronto(z)
-    } catch (e) { setErro(e.message) } finally { setMesJob(null) }
+    } catch (e) { setErro(e.message) } finally { setMesJob(null); setMesEtapa('') }
   }
   const gerar = async () => {
     setErro(null); setPronto(null); setJob({ etapa: 'Começando', progresso: 0 })
@@ -537,7 +538,7 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
                 <td className="td num text-right font-semibold text-navy">{m.situacao === 'PEDIR' ? brl(m.total) : '—'}</td>
                 <td className="td text-xs">{m.situacao === 'CONFERIR' ? <><b className="text-warn">Fora do pedido:</b> {m.conferir.map(curto).join('; ')}</>
                   : <span className={`font-semibold ${m.situacao === 'PEDIR' ? 'text-ok' : 'text-muted'}`}>{m.situacao === 'PEDIR' ? 'A pedir' : 'Nada a pedir'}</span>}</td>
-                <td className="td"><button className="btn-ghost whitespace-nowrap px-2 py-1 text-xs" disabled={!!job || !!mesJob} onClick={(ev) => gerarMes(ev, m.periodo)} title="Baixar só a EFD-Contribuições deste mês (.txt)">{mesJob === m.periodo ? 'Gerando...' : 'Baixar .txt'}</button></td>
+                <td className="td"><button className="btn-ghost whitespace-nowrap px-2 py-1 text-xs" disabled={!!job || !!mesJob} onClick={(ev) => gerarMes(ev, m.periodo)} title="Baixar só a EFD-Contribuições deste mês (.txt)">{mesJob === m.periodo ? (mesEtapa.startsWith('Lendo') ? 'Lendo arquivos...' : 'Gerando...') : 'Baixar .txt'}</button></td>
               </tr>
               {aberto === m.periodo && <tr><td colSpan={6} className="p-0"><PorqueMes m={m} /></td></tr>}
               </React.Fragment>

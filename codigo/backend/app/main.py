@@ -200,7 +200,10 @@ _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 
 
-def _job(fn, *args) -> str:
+_pool_rapido = ThreadPoolExecutor(max_workers=1)  # tarefas curtas (EFD de um mês): não esperam a análise que está na fila
+
+
+def _job(fn, *args, rapido: bool = False) -> str:
     jid = uuid.uuid4().hex[:12]
     with _jobs_lock:
         _jobs[jid] = {"status": "FILA", "etapa": "Aguardando", "progresso": 0.0, "resultado": None, "erro": None}
@@ -221,7 +224,7 @@ def _job(fn, *args) -> str:
             with _jobs_lock:
                 _jobs[jid].update(status="ERRO", erro=str(e))
 
-    _pool.submit(run)
+    (_pool_rapido if rapido else _pool).submit(run)
     return jid
 
 
@@ -985,7 +988,7 @@ def efd_retificadas(aid: int, periodo: str | None = None):
     _exigir_liquido(aid)
     if periodo and not re.fullmatch(r"\d{4}-\d{2}", periodo):
         raise HTTPException(400, "Mês inválido.")
-    return {"job": _job(lambda progress: gerar(aid, progress=progress, periodo=periodo))}
+    return {"job": _job(lambda progress: gerar(aid, progress=progress, periodo=periodo), rapido=bool(periodo))}
 
 
 class RespostaApuracao(BaseModel):
