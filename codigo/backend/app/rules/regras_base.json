@@ -1,6 +1,6 @@
 {
- "versao": "2026.12.29.1",
- "publicado_em": "2026-12-29",
+ "versao": "2026.12.30.1",
+ "publicado_em": "2026-12-30",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -1803,7 +1803,6 @@
    "uf": "SC",
    "ncm_prefixos": [
     "25051000",
-    "39172",
     "392210",
     "39222000",
     "39229000",
@@ -1822,14 +1821,15 @@
     "730830",
     "73142000",
     "732410",
-    "8302",
+    "830210",
+    "830241",
+    "830260",
     "8481801",
     "84818019",
     "84818093",
     "84818095",
     "85381000",
-    "854411",
-    "94036000"
+    "854411"
    ],
    "aliquota": 12.0,
    "fundamento": "RICMS/SC-01, Anexo 1, Seção XXXII (cesta básica da construção civil; Lei 13.841/2006); art. 26, III, m",
@@ -1860,6 +1860,179 @@
    ],
    "fundamento": "RICMS/SC-01, Anexo 1, Seção XXXII, itens 2.5 e 2.6 (conexões soldáveis para água fria e para esgoto, inclusive com um lado de rosca); art. 26, III, m",
    "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_VEICULOS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "87012",
+    "8702",
+    "870321",
+    "870322",
+    "870323",
+    "870324",
+    "870333",
+    "870340",
+    "870350",
+    "870360",
+    "870370",
+    "870380",
+    "870410",
+    "87042",
+    "87043",
+    "87044",
+    "87045",
+    "870460",
+    "87060010",
+    "8711"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção IV, itens 1 a 6 (caminhão-trator, ônibus, automóveis, elétricos e híbridos, caminhões, chassis de ônibus e motocicletas; redação dos caminhões desde 25/07/2025, Alteração 4.934); art. 26, III, f",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_VEICULOS_DIESEL_JIPE",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "870332"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção IV, itens 3.2.1 e 3.2.2 (jipe e veículo de uso misto a diesel, de 1.500 a 2.500 cm³); art. 26, III, f",
+   "confianca": "MEDIA",
+   "palavras": [
+    "JIPE",
+    "JEEP",
+    "USO MISTO"
+   ]
+  },
+  {
+   "codigo": "SC_12_CHASSI_CAMINHAO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "87060090"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção IV, item 5.2 (chassi com motor para caminhão); art. 26, III, f",
+   "confianca": "MEDIA",
+   "palavras": [
+    "CAMINH"
+   ]
+  },
+  {
+   "codigo": "SC_12_VEICULOS_PESADOS",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "84272090",
+    "84291190",
+    "84292090",
+    "84294000",
+    "84295192",
+    "84295199",
+    "84295219",
+    "84295900"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção IV, item 7 (empilhadeira, trator de esteiras, motoniveladora, rolo compactador, retroescavadeira, pá carregadeira e escavadeira; Lei 14.967/2009); art. 26, III, f",
+   "confianca": "MEDIA",
+   "palavras": [
+    "EMPILH",
+    "TRATOR",
+    "ESTEIRA",
+    "MOTONIVEL",
+    "COMPACTADOR",
+    "RETROESC",
+    "RETRO ESC",
+    "CARREGADEIRA",
+    "ESCAVAD"
+   ]
+  },
+  {
+   "codigo": "SC_12_TRANSPALETEIRA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "84281000"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção IV, item 7.2 (transpaleteira; Lei 14.967/2009); art. 26, III, f",
+   "confianca": "MEDIA",
+   "palavras": [
+    "TRANSPALET",
+    "PALETEIRA"
+   ]
+  },
+  {
+   "codigo": "SC_12_REBOQUE_CARROCERIA_BARCO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "87163",
+    "87079090",
+    "8903"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção IV, itens 8 a 10 (reboque e semirreboque de carga, carroceria de caminhão, iates e barcos de recreio ou esporte, exceto barco a remo e canoa; desde 01/01/2020, Alteração 4.160); art. 26, III, f",
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    " REMO ",
+    "A REMOS",
+    "CANOA",
+    "CAIAQUE"
+   ]
+  },
+  {
+   "codigo": "SC_12_COQUE_CARVAO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "2704001"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, art. 26, III, h (coque de carvão mineral)",
+   "confianca": "MEDIA"
+  },
+  {
+   "codigo": "SC_12_PRIM_MACROALGA",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "121221",
+    "121229"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção III, item 13 (macroalga Kappaphycus alvarezii, desde 25/07/2025, Alteração 4.930); art. 26, III, e",
+   "confianca": "MEDIA",
+   "palavras": [
+    "KAPPAPHYCUS"
+   ]
+  },
+  {
+   "codigo": "SC_12_CONJUNTO_BANHEIRO",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "94036000"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção XXXII, item 16 (só conjunto de banheiro com ou sem cuba e pia; os demais móveis de madeira pagam 17%); art. 26, III, m",
+   "confianca": "MEDIA",
+   "palavras": [
+    "BANHEIRO",
+    " BANH ",
+    "LAVATORIO"
+   ]
+  },
+  {
+   "codigo": "SC_12_TUBO_SOLDAVEL",
+   "uf": "SC",
+   "ncm_prefixos": [
+    "39172"
+   ],
+   "aliquota": 12.0,
+   "fundamento": "RICMS/SC-01, Anexo 1, Seção XXXII, itens 2.3 e 2.4 (tubos soldáveis para água fria e para esgoto); art. 26, III, m",
+   "confianca": "MEDIA",
+   "palavras_excluir": [
+    "ELETRODUTO",
+    "MANGUEIRA",
+    "JARDIM",
+    " CPVC ",
+    "AGUA QUENTE"
+   ]
   }
  ],
  "cfop": {

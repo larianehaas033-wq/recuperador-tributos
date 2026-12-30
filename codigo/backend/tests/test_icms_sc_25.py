@@ -8,6 +8,8 @@ from pathlib import Path
 os.environ.setdefault("RECUPERADOR_DATA", str(Path(tempfile.mkdtemp()) / "dados"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest  # noqa: E402
+
 from app.engine.icms import MotorIcms  # noqa: E402
 from app.rules.loader import carregar  # noqa: E402
 
@@ -89,3 +91,18 @@ def test_lista_st_sem_falso_positivo_em_bebidas_de_farmacia():
     assert not b.na_st("SC", "22029900", d, "AGUA DE COCO 200ML")             # água de coco não é água mineral
     assert not b.na_st("SC", "22029900", d, "CHA PRONTO LEAO 450ML")
     assert not b.na_st("SC", "34039900", d, "GEL LUBRIFICANTE INTIMO KY 50G")
+
+
+@pytest.mark.parametrize("ncm,desc,aliq", [
+    # RICMS/SC, Anexo 1, Seção IV (art. 26, III, f): faltava na base e o veículo aparecia com 17%
+    ("87112010", "MOTOCICLETA 160CC", 12), ("87032210", "AUTOMOVEL 1.3 FLEX", 12), ("87038000", "AUTOMOVEL ELETRICO", 12),
+    ("87042190", "CAMINHAO 3/4", 12), ("87012100", "CAMINHAO TRATOR 6X2", 12), ("87163900", "SEMIRREBOQUE", 12),
+    ("84272090", "EMPILHADEIRA GLP", 12), ("84281000", "TRANSPALETEIRA 2T", 12), ("84281000", "ELEVADOR PREDIAL", 17),
+    ("89039900", "BARCO A REMO", 17), ("87150000", "CARRINHO DE BEBE", 17),
+    # Seção XXXII: 9403.60.00 é só o conjunto de banheiro e 8302 é só ferragem de porta e janela
+    ("94036000", "MESA DE JANTAR 6 LUGARES", 17), ("94036000", "CONJUNTO BANHEIRO C/ CUBA", 12),
+    ("83025000", "CABIDE DE PAREDE", 17), ("83022000", "RODIZIO GIRATORIO", 17), ("83021000", "DOBRADICA P/ PORTA", 12),
+    ("39172300", "TUBO SOLDAVEL 25MM", 12), ("39172300", "ELETRODUTO RIGIDO 3/4", 17),
+])
+def test_anexo1_secoes_iv_e_xxxii(ncm, desc, aliq):
+    assert _esperada(ncm, desc) == aliq
