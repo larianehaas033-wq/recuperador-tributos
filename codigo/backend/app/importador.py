@@ -89,6 +89,11 @@ def gravar_produtos(con, empresa_id: int, produtos: dict) -> None:
     )
 
 
+def _tem_reducao_z(path: Path) -> bool:
+    with open(path, encoding="latin-1", errors="replace") as fh:
+        return any(linha.startswith("|C405|") for linha in fh)
+
+
 def arquivo_assinado(path: Path) -> bool:
     """O PVA anexa a assinatura digital depois do |9999| (bloco que começa com SBRCAAEPDR). Só o arquivo
     transmitido a tem; o gerado pelo sistema da empresa ou do contador, antes de assinar, não."""
@@ -164,6 +169,25 @@ def importar_sped(path: Path, progress: Progress | None = None) -> dict:
             (empresa_id, tipo, r.dt_ini),
         ).fetchone()
         if antigo:
+            if antigo["assinado"] and not assinado and tipo in ("EFD_CONTRIB", "EFD_ICMS_IPI") and _tem_reducao_z(path):
+                tipo_c = "EFD_CUPONS" if tipo == "EFD_CONTRIB" else "SPED_CUPONS"
+                # arquivo gerado pelo sistema da empresa: não vale no lugar do transmitido, mas as reduções Z (cupons do
+                # ECF) que faltam no SPED Fiscal e na EFD do mês entram na apuração refeita
+                from . import config as _cfg
+                fora = _cfg.DATA_DIR.resolve() not in path.resolve().parents
+                caminho = _guardar_copia(path, h) if fora else path
+                con.execute("DELETE FROM arquivos_sped WHERE empresa_id=? AND tipo=? AND periodo_ini=?",
+                            (empresa_id, tipo_c, r.dt_ini))
+                con.execute(
+                    "INSERT INTO arquivos_sped (empresa_id, tipo, nome, caminho, hash, periodo_ini, periodo_fim, finalidade,"
+                    " regime, qtd_registros, assinado, le_ajustes, cnpj) VALUES (?,?,?,?,?,?,?,?,NULL,?,0,NULL,?)",
+                    (empresa_id, tipo_c, path.name, str(caminho), h, r.dt_ini, r.dt_fin, r.finalidade, r.registros, r.cnpj))
+                con.execute("UPDATE analises SET desatualizada=1 WHERE empresa_id=?", (empresa_id,))
+                return {"arquivo": path.name, "status": "IMPORTADO", "tipo": tipo_c, "empresa_id": empresa_id,
+                        "periodo": (r.dt_ini or "")[:7], "notas": 0, "itens": 0, "assinado": False,
+                        "avisos": [f"Arquivo sem assinatura de {r.dt_ini[:7]}: o arquivo transmitido continua valendo. Dele, só "
+                                   "entram as reduções Z (cupons do ECF), e só se faltarem no SPED Fiscal e na EFD do mês"
+                                   + (" (o ICMS desses cupons aparece como ICMS a regularizar)." if tipo_c == "SPED_CUPONS" else ".")]}
             if antigo["finalidade"] == "retificadora" and r.finalidade == "original":
                 return {"arquivo": path.name, "status": "IGNORADO",
                         "motivo": f"Já existe retificadora para {r.dt_ini[:7]} ({antigo['nome']})."}

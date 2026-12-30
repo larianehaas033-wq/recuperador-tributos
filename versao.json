@@ -1,11 +1,11 @@
 {
-  "versao": "2.1.54",
+  "versao": "2.1.61",
   "publicado_em": "2026-12-29",
-  "pacote": "atualizacoes/sistema-2.1.54.zip",
-  "sha256": "56c99be0413570b121695074806ec98f0385a29972ee77e114fb8bb3077c119f",
+  "pacote": "atualizacoes/sistema-2.1.61.zip",
+  "sha256": "d7f40fc961ea28d50ed61c6f3ae09a14739a152db3493c4a501bd6124ae182cf",
   "exige_pacote_completo": false,
   "versao_regras": "2026.12.29.1",
   "notas": [
-    "Baixar a EFD-Contribuições de um mês só; PVA: receita bruta (M210) e M400/M800 pelo valor cheio do item; base do F120 no M105"
+    "SPED Fiscal gerado pelo sistema da empresa (sem assinatura) com cupons que faltam: entra como complemento, refaz o PIS/COFINS pelo totalizador de cada produto e mostra o ICMS a regularizar na SEFAZ, na tela e no dossiê."
   ]
 }

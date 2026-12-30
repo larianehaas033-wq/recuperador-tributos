@@ -30,7 +30,8 @@ def chave(n, mod="55", cnpj=FORN):
 
 def prods():
     return [_l("0200", "B1", "BISCOITO TESTE", "", "", "UN", "00", "19053100", "", "19", "", "0", ""),
-            _l("0200", "R1", "REFRIGERANTE TESTE 2L", "", "", "UN", "00", "22021000", "", "22", "", "0", "")]
+            _l("0200", "R1", "REFRIGERANTE TESTE 2L", "", "", "UN", "00", "22021000", "", "22", "", "0", ""),
+            _l("0200", "G1", "CIGARRO TESTE", "", "", "UN", "00", "24022000", "", "24", "", "0", "")]
 
 
 def c100(op, n, vl, sit="00", part="F1", emit="1"):
@@ -343,7 +344,7 @@ def test_explicacao_do_mes_fecha_no_centavo():
     from app.engine.apuracao import explicar
     r = dict(pago={"PIS": D("100"), "COFINS": D("460")}, debito={"PIS": D("80"), "COFINS": D("370")},
              credito={"PIS": D("30"), "COFINS": D("140")}, sobra={"PIS": D("0"), "COFINS": D("0")},
-             motivos={"Venda isenta que foi tributada": D("-50"), "Crédito de compra que a lei não permite (monofásico ou alíquota zero)": D("20")})
+             motivos={"Venda isenta que foi tributada": D("-50"), "Crédito de compra que a lei não permite (monofásico, alíquota zero ou cigarro)": D("20")})
     r["total"] = sum(r["pago"].values()) - (sum(r["debito"].values()) - sum(r["credito"].values()))
     decl = {"PIS": (D("90"), D("35"), D("40"), D("55")), "COFINS": (D("420"), D("160"), D("170"), D("260"))}
     linhas = explicar(r, decl)
@@ -392,3 +393,52 @@ def test_somas_que_o_pva_confere(tmp_path):
     assert D(next(p for p in L if p[1] == "M210")[3].replace(",", ".")) == D("1000")
     assert sum(D(p[3].replace(",", ".")) for p in L if p[1] == "M400") == D("200")
     assert next(p for p in L if p[1] == "M105" and p[2] == "09")[4] == "14,92"
+
+
+
+def test_cigarro_substituicao_tributaria(tmp_path):
+    """Cigarro: o fabricante recolhe pelo varejista. Venda sem débito (CST 05, fora do M400) e compra sem crédito."""
+    docs = [*VENDA, c100("1", 3, "500", emit="0"), c170("G1", "500", "5405", cst="01", conta="408"),
+            c100("0", 4, "400"), c170("G1", "400", "1403", cst_icms="060")]
+    r = apurador(tmp_path, docs, m200("10", "50"), VENDA_SF).mes("2024-01", linhas=True)
+    L = r["linhas"]
+    venda = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "5405"][0]
+    compra = [p for p in L if p[1] == "C170" and p[3] == "G1" and p[11] == "1403"][0]
+    assert venda[25] == "05" and compra[25] == "75"
+    assert (venda[26], venda[27], venda[32], venda[33]) == ("0", "0,65", "0", "3")   # PVA: alíquota da 4.3.12, base zero
+    assert not any(p[1] == "M400" and p[2] == "05" for p in L)
+    m210 = [p for p in L if p[1] == "M210" and p[2] == "31"]   # o PVA exige M210/M610 código 31 com a alíquota da ST
+    assert m210 and m210[0][8] == "0,65" and [p for p in L if p[1] == "M610" and p[2] == "31"][0][8] == "3"
+    assert total(r, "credito") == 0
+    assert r["motivos"]["Venda isenta que foi tributada"] < 0
+
+
+def test_cupons_do_arquivo_da_empresa(tmp_path):
+    """Reduções Z que faltam no SPED Fiscal e na EFD: vêm do arquivo gerado pelo sistema da empresa (só os cupons)."""
+    cup = tmp_path / "cupons.txt"
+    cup.write_text("\n".join([
+        "|0000|006|0||||01012024|31012024|MERCADO FICTICIO LTDA|" + CNPJ + "|SC|4202008||00|2|",
+        "|0200|B1|BISCOITO TESTE|||UN|00|19053100||19||0||",
+        "|C400|2D|ECF|FAB123|1|", "|C405|15012024|1|10|100|5000,00|200,00|",
+        "|C481|01|200,00|200,00|1,65|||3,30|B1|408|", "|C485|01|200,00|200,00|7,6|||15,20|B1|408|"]) + "\n", encoding="latin-1")
+    ap = apurador(tmp_path, VENDA, m200("10", "50"), VENDA_SF)
+    ap.arq["cupons"] = {"2024-01": (str(cup), "cupons.txt")}
+    r = ap.mes("2024-01", linhas=True)
+    assert r["motivos"]["Cupons do ECF que faltavam (vieram do arquivo do sistema da empresa)"] == D("18.50")   # 200 x 9,25%
+    assert sum(1 for p in r["linhas"] if p[1] == "C405") == 1
+
+
+def test_cupons_do_sped_fiscal_da_empresa_e_icms_a_regularizar(tmp_path):
+    """SPED Fiscal gerado pelo sistema (sem assinatura) com os cupons que faltam: PIS/COFINS refeito e ICMS a regularizar."""
+    cup = tmp_path / "sped_cupons.txt"
+    cup.write_text("\n".join([
+        "|0000|019|0|01012024|31012024|MERCADO FICTICIO LTDA|" + CNPJ + "||SC|255000000|4202008|||A|1|",
+        "|0200|B1|BISCOITO TESTE|||UN|00|19053100||19||17|",
+        "|C400|2D|ECF|FAB123|1|", "|C405|15012024|1|10|100|5000,00|200,00|", "|C420|T1700|200,00|||",
+        "|C425|B1|1|UN|200,00|||", "|C490|000|5102|17|200,00|200,00|34,00||"]) + "\n", encoding="latin-1")
+    ap = apurador(tmp_path, VENDA, m200("10", "50"), VENDA_SF)
+    ap.arq["cupons_fiscal"] = {"2024-01": (str(cup), "sped_cupons.txt")}
+    r = ap.mes("2024-01", linhas=True)
+    assert r["icms_regularizar"] == D("34")
+    assert r["motivos"]["Cupons do ECF que faltavam (vieram do arquivo do sistema da empresa)"] == D("15.36")   # (200 - 34) x 1,65% = 2,74 e x 7,6% = 12,62
+    assert any("ICMS desses cupons a regularizar" in a for a in r["avisos"])

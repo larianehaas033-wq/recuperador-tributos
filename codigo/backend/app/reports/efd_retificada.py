@@ -16,7 +16,9 @@ FUNDAMENTOS = [
     ("ICMS fora do débito e do crédito", "STF, Tema 69; Lei 14.592/2023"),
     ("Produto monofásico e alíquota zero sem débito e sem crédito", "Lei 10.485/2002, 10.147/2000, 13.097/2015, 10.925/2004, "
      "12.839/2013; Lei 10.833/2003, art. 3º, § 2º"),
-    ("Compra com a ST cobrada na nota sem crédito", "STJ, Tema 1.231"),
+    ("Compra com ICMS-ST: crédito sobre a mercadoria, sem a parcela da ST", "STJ, Tema 1.231"),
+    ("Cigarro: PIS/COFINS recolhido pelo fabricante; revenda sem débito e compra sem crédito", "Lei 9.532/1997, art. 53; "
+     "Lei 11.196/2005, art. 62; Lei 10.833/2003, art. 3º, I, a"),
     ("IPI fora do crédito", "IN RFB 2.121/2022, art. 170; STJ, Tema 1.373"),
     ("Compra de pessoa física sem crédito", "Lei 10.833/2003, art. 3º, § 3º"),
     ("Devolução, perda e brinde devolvem o crédito", "Lei 10.833/2003, art. 3º, § 13"),
@@ -77,7 +79,7 @@ def gerar(aid: int, progress=None, periodo: str | None = None) -> dict:
             raise ValueError("Esta análise não tem a apuração refeita: importe a EFD-Contribuições e o SPED Fiscal dos meses e "
                              "clique em \"Analisar de novo\".")
         avisar("Lendo os arquivos do cliente", 0.02)
-        ap = montar(con, e["id"], carregar(), revisoes)
+        ap = montar(con, e["id"], carregar(), revisoes, periodo)
     if not ap:
         raise ValueError("As cópias dos arquivos SPED não estão mais no computador do programa: importe os arquivos de novo.")
     antes = {m["periodo"]: m for m in refeita["meses"]}

@@ -439,3 +439,10 @@ CREATE TABLE IF NOT EXISTS apuracao_respostas (
     em            TEXT DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (empresa_id, pergunta)
 );
+
+-- cadastro da empresa e da contabilidade e texto do contrato, editados na tela do dossiê
+CREATE TABLE IF NOT EXISTS cadastros (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL,
+    atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP
+);

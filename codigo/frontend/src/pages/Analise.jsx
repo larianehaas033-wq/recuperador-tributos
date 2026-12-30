@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { aguardar, api, brl, cnpj, competencia, dataHora, NATUREZA, VIA } from '../api'
 import { Aviso, Confianca, Icon, Kpi, Progresso, Titulo } from '../ui'
 import ProvasPerdcomp from './ProvasPerdcomp'
+import DossieContrato from './DossieContrato'
 
 const CORES = { PIS: '#0B1F3A', COFINS: '#4E6A93', ICMS: '#C9A24B' }
 
@@ -478,14 +479,15 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
   const [pronto, setPronto] = useState(null)
   const soma = (o) => o.PIS + o.COFINS
   const [mesJob, setMesJob] = useState(null)
+  const [mesEtapa, setMesEtapa] = useState('')
   const gerarMes = async (ev, per) => {
     ev.stopPropagation()
     setErro(null); setPronto(null); setMesJob(per)
     try {
       const { job: j } = await api.post(`/api/analises/${id}/efd-retificadas?periodo=${per}`)
-      const z = await aguardar(j, () => {})
+      const z = await aguardar(j, (st) => setMesEtapa(st?.etapa || ''))
       baixar(z); setPronto(z)
-    } catch (e) { setErro(e.message) } finally { setMesJob(null) }
+    } catch (e) { setErro(e.message) } finally { setMesJob(null); setMesEtapa('') }
   }
   const gerar = async () => {
     setErro(null); setPronto(null); setJob({ etapa: 'Começando', progresso: 0 })
@@ -537,7 +539,7 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
                 <td className="td num text-right font-semibold text-navy">{m.situacao === 'PEDIR' ? brl(m.total) : '—'}</td>
                 <td className="td text-xs">{m.situacao === 'CONFERIR' ? <><b className="text-warn">Fora do pedido:</b> {m.conferir.map(curto).join('; ')}</>
                   : <span className={`font-semibold ${m.situacao === 'PEDIR' ? 'text-ok' : 'text-muted'}`}>{m.situacao === 'PEDIR' ? 'A pedir' : 'Nada a pedir'}</span>}</td>
-                <td className="td"><button className="btn-ghost whitespace-nowrap px-2 py-1 text-xs" disabled={!!job || !!mesJob} onClick={(ev) => gerarMes(ev, m.periodo)} title="Baixar só a EFD-Contribuições deste mês (.txt)">{mesJob === m.periodo ? 'Gerando...' : 'Baixar .txt'}</button></td>
+                <td className="td"><button className="btn-ghost whitespace-nowrap px-2 py-1 text-xs" disabled={!!job || !!mesJob} onClick={(ev) => gerarMes(ev, m.periodo)} title="Baixar só a EFD-Contribuições deste mês (.txt)">{mesJob === m.periodo ? (mesEtapa.startsWith('Lendo') ? 'Lendo arquivos...' : 'Gerando...') : 'Baixar .txt'}</button></td>
               </tr>
               {aberto === m.periodo && <tr><td colSpan={6} className="p-0"><PorqueMes m={m} /></td></tr>}
               </React.Fragment>
@@ -547,6 +549,7 @@ function Apuracao({ r, id, empresaId, onResponder, semArquivo }) {
       </div>
       <div className="mt-3 space-y-1 text-xs text-muted">
         {r.energia > 0 && <div>Dá para somar até {brl(r.energia)} da conta de luz, se houver as faturas em nome da empresa.</div>}
+        {r.icms_regularizar?.length > 0 && <div className="font-semibold text-warn">ICMS a regularizar na SEFAZ (cupons fora do SPED Fiscal transmitido): {r.icms_regularizar.map((x) => `${competencia(x.periodo)} ${brl(x.valor)}`).join('; ')}, mais juros e multa de mora. É imposto estadual: não se abate do crédito de PIS/COFINS.</div>}
         {r.aluguel?.resposta && <div>Aluguel recebido por {r.aluguel.resposta === 'PESSOA' ? 'pessoa física: sem crédito' : 'empresa: com crédito'}. <button className="font-semibold text-navy underline" onClick={() => responder(r.aluguel.resposta === 'PESSOA' ? 'EMPRESA' : 'PESSOA')}>Mudar para {r.aluguel.resposta === 'PESSOA' ? 'empresa' : 'pessoa física'}</button></div>}
       </div>
     </div>
@@ -755,7 +758,7 @@ export default function Analise({ id, ir }) {
       </div>}
 
       <div id="abas" className="mb-4 flex flex-wrap gap-1 border-b border-line">
-        {[['provas', 'Provas PER/DCOMP'], ['teses', 'Por tese'], ['saidas', 'Saídas auditadas'], ['entradas', 'Entradas auditadas'], ['cadastro', 'Cadastro tributário'], ['itens', 'Todos os itens'], ['ncm', `Revisão de NCM (${d.ncms.length})`], ['roteiro', 'Como recuperar']].map(([k, n]) => (
+        {[['provas', 'Provas PER/DCOMP'], ['dossie', 'Dossiê e contrato'], ['teses', 'Por tese'], ['saidas', 'Saídas auditadas'], ['entradas', 'Entradas auditadas'], ['cadastro', 'Cadastro tributário'], ['itens', 'Todos os itens'], ['ncm', `Revisão de NCM (${d.ncms.length})`], ['roteiro', 'Como recuperar']].map(([k, n]) => (
           <button key={k} onClick={() => { setAba(k); if (k === 'itens') setFiltro({}) }}
             className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold ${aba === k ? 'border-gold text-navy' : 'border-transparent text-muted hover:text-navy'}`}>{n}</button>
         ))}
@@ -793,6 +796,7 @@ export default function Analise({ id, ir }) {
       {aba === 'ncm' && <RevisaoNcm id={id} ncms={d.ncms} teses={teses} onMudou={carregar} />}
       {aba === 'itens' && <Itens id={id} filtroInicial={filtro} teses={teses} />}
       {aba === 'provas' && <ProvasPerdcomp id={id} baixar={baixar} />}
+      {aba === 'dossie' && <DossieContrato id={id} baixar={baixar} />}
       {aba === 'roteiro' && (
         <div className="space-y-4">
           {r.teses.map((t) => {

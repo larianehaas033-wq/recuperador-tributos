@@ -200,7 +200,10 @@ _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
 
 
-def _job(fn, *args) -> str:
+_pool_rapido = ThreadPoolExecutor(max_workers=1)  # tarefas curtas (EFD de um mês): não esperam a análise que está na fila
+
+
+def _job(fn, *args, rapido: bool = False) -> str:
     jid = uuid.uuid4().hex[:12]
     with _jobs_lock:
         _jobs[jid] = {"status": "FILA", "etapa": "Aguardando", "progresso": 0.0, "resultado": None, "erro": None}
@@ -221,7 +224,7 @@ def _job(fn, *args) -> str:
             with _jobs_lock:
                 _jobs[jid].update(status="ERRO", erro=str(e))
 
-    _pool.submit(run)
+    (_pool_rapido if rapido else _pool).submit(run)
     return jid
 
 
@@ -978,6 +981,66 @@ def perdcomp_pacote(aid: int):
     return {"job": _job(lambda progress: gerar_pacote(aid, progress=progress))}
 
 
+# ------------------------------------------------------------------------- dossiê, contrato e cadastros
+class Cadastro(BaseModel):
+    empresa: dict | None = None
+    contabilidade: dict | None = None
+
+
+class TextoContrato(BaseModel):
+    texto: str | None = None
+
+
+def _empresa_da_analise(aid: int) -> int:
+    with db.tx() as con:
+        r = con.execute("SELECT empresa_id FROM analises WHERE id=?", (aid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "Análise não encontrada")
+    return r["empresa_id"]
+
+
+@app.get("/api/analises/{aid}/cadastro")
+def dossie_cadastro(aid: int):
+    from .reports import dossie
+    return dossie.cadastro(_empresa_da_analise(aid))
+
+
+@app.post("/api/analises/{aid}/cadastro")
+def dossie_salvar_cadastro(aid: int, body: Cadastro):
+    from .reports import dossie
+    return dossie.salvar_cadastro(_empresa_da_analise(aid), body.empresa, body.contabilidade)
+
+
+@app.get("/api/analises/{aid}/contrato")
+def dossie_contrato(aid: int):
+    from .reports import dossie
+    try:
+        return dossie.contrato(aid)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/analises/{aid}/contrato")
+def dossie_salvar_contrato(aid: int, body: TextoContrato):
+    from .reports import dossie
+    return dossie.salvar_contrato(aid, body.texto)
+
+
+@app.post("/api/analises/{aid}/contrato/{formato}")
+def dossie_contrato_arquivo(aid: int, formato: str):
+    from .reports import dossie
+    if formato not in ("pdf", "doc"):
+        raise HTTPException(400, "Formato inválido.")
+    fn = dossie.contrato_pdf if formato == "pdf" else dossie.contrato_doc
+    return {"job": _job(lambda progress: fn(aid), rapido=True)}
+
+
+@app.post("/api/analises/{aid}/dossie")
+def dossie_pdf(aid: int):
+    from .reports import dossie
+    return {"job": _job(lambda progress: dossie.dossie_pdf(aid, progress), rapido=True)}
+
+
 @app.post("/api/analises/{aid}/efd-retificadas")
 def efd_retificadas(aid: int, periodo: str | None = None):
     """Gera o ZIP com a EFD-Contribuições corrigida de cada mês refeito, ou só o .txt de um mês (periodo=AAAA-MM)."""
@@ -985,7 +1048,7 @@ def efd_retificadas(aid: int, periodo: str | None = None):
     _exigir_liquido(aid)
     if periodo and not re.fullmatch(r"\d{4}-\d{2}", periodo):
         raise HTTPException(400, "Mês inválido.")
-    return {"job": _job(lambda progress: gerar(aid, progress=progress, periodo=periodo))}
+    return {"job": _job(lambda progress: gerar(aid, progress=progress, periodo=periodo), rapido=bool(periodo))}
 
 
 class RespostaApuracao(BaseModel):
