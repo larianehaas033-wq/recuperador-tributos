@@ -45,3 +45,17 @@ def test_ncm_de_outro_produto_avisa():
 def test_compra_de_refrigerante_abreviado_tem_st():
     s = sugerir(dict(ncm="22021000", descricao="CC ZERO LT 350ML 6U", cst="010", cfop="1102", vl_item=100, aliq=12, bc=100), "SC", "SC", "2026-11-15")
     assert s["cfop"] == "1403" and s["cst"] == "010"
+
+
+@pytest.mark.parametrize("ncm,desc,cbenef", [
+    ("03073200", "MEXILHAO CONGELADO 400G", "SC810002"),      # Anexo 2, art. 1º, II: isento
+    ("69041000", "TIJOLO 6 FUROS", "SC820003"),               # art. 7º, III: carga de 7%
+    ("69051000", "TELHA DE BARRO", "SC820003"),
+    ("25051000", "AREIA MEDIA M3", "SC820005"),               # art. 7º, VI: carga de 7%
+    ("25171000", "PEDRA BRITA 1", "SC820005"),
+])
+def test_beneficio_do_anexo_2_aparece_e_nao_vira_normal(ncm, desc, cbenef):
+    assert classificar(ncm, desc, "5102", "2026-11-15") == "beneficio"
+    s = sugerir(dict(ncm=ncm, descricao=desc, cst="000", cfop="5102", aliq=12, vl_item=100, vl_desc=0, bc=100),
+                "SC", "SC", "2026-11-15", contribuinte=False)
+    assert cbenef in s["conferir"]

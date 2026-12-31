@@ -1344,7 +1344,11 @@
 "70"
 ],
 "dispositivo": "RICMS/SC-01, Anexo 2, Art. 7º, III",
-"ncm_prefixos": [],
+"ncm_prefixos": [
+"69041000",
+"69051000",
+"69060000"
+],
 "condicoes": [
 "condição"
 ],
@@ -1380,7 +1384,13 @@
 "70"
 ],
 "dispositivo": "RICMS/SC-01, Anexo 2, Art. 7º, VI",
-"ncm_prefixos": [],
+"ncm_prefixos": [
+"250510",
+"250590",
+"25140000",
+"25171000",
+"68030000"
+],
 "condicoes": [
 "condição"
 ],
@@ -2547,7 +2557,16 @@
 "40"
 ],
 "dispositivo": "RICMS/SC-01, Anexo 2, Art. 1º, II",
-"ncm_prefixos": [],
+"ncm_prefixos": [
+"030711",
+"030712",
+"030721",
+"030722",
+"030731",
+"030732",
+"030771",
+"030772"
+],
 "condicoes": [],
 "vigencia_ini": "2023-05-01",
 "vigencia_fim": null,
