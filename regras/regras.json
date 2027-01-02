@@ -1,6 +1,6 @@
 {
- "versao": "2026.12.30.1",
- "publicado_em": "2026-12-30",
+ "versao": "2027.01.02.1",
+ "publicado_em": "2027-01-02",
  "descricao": "Regras com as listas exatas das leis e das Tabelas 4.3.10, 4.3.11 e 4.3.13 da EFD-Contribuições. Regras ALTA valem pelo NCM. Regras CONDICIONAL (itens com 'Ex' ou destinação) só contam quando a descrição do produto confere com o texto legal ou quando o fornecedor tratou o produto da mesma forma no XML de compra.",
  "regras": [
   {
@@ -2666,7 +2666,15 @@
     "excecoes": [],
     "fundamento": "LC 214/2025, art. 144 e Anexo XII (alíquota zero).",
     "confianca": "ALTA",
-    "observacao": "Termômetros (9025.11/9025.19) estão no Anexo XII."
+    "observacao": "Termômetros (9025.11/9025.19) estão no Anexo XII, mas a alíquota zero só vale para dispositivo médico regularizado na Anvisa (art. 144, § 1º): termômetro culinário, de ambiente, de geladeira ou de aquário paga alíquota cheia.",
+    "palavras_excluir": [
+     "CULINAR",
+     "COZINHA",
+     "GELADEIRA",
+     "FREEZER",
+     "AQUARIO",
+     "AMBIENTE"
+    ]
    },
    {
     "codigo": "IBS_ACESSIB_ZERO",
@@ -2675,7 +2683,6 @@
     "reducao": 100,
     "grupo": "Acessibilidade para pessoas com deficiência (Anexo XIII)",
     "ncm_prefixos": [
-     "83024100",
      "87131000",
      "87139000",
      "87142000",
@@ -2686,6 +2693,32 @@
     "fundamento": "LC 214/2025, art. 145 e Anexo XIII (alíquota zero).",
     "confianca": "ALTA",
     "observacao": ""
+   },
+   {
+    "codigo": "IBS_BARRA_APOIO",
+    "cclasstrib": "200007",
+    "cst": "200",
+    "reducao": 100,
+    "grupo": "Barra de apoio para pessoa com deficiência (Anexo XIII)",
+    "ncm_prefixos": [
+     "83024100"
+    ],
+    "excecoes": [],
+    "palavras": [
+     "BARRA DE APOIO",
+     "BARRA APOIO",
+     "BARRA P/ APOIO",
+     "BARRA PARA APOIO",
+     "BARRA DE SEGURANCA",
+     "DEFICIEN",
+     "ACESSIB",
+     " PCD ",
+     " PNE "
+    ],
+    "palavras_excluir": [],
+    "fundamento": "LC 214/2025, art. 145 e Anexo XIII, item 1 (barra de apoio para pessoa com deficiência física do código 8302.41.00): alíquota zero.",
+    "confianca": "ALTA",
+    "observacao": "O código 8302.41.00 também abrange trincos, suportes e outras ferragens para construção, que pagam alíquota cheia."
    },
    {
     "codigo": "IBS_DISP_60",
@@ -3269,11 +3302,13 @@
     "excecoes": [
      "07095",
      "07108000",
-     "080620"
+     "080620",
+     "08041020",
+     "08042020"
     ],
     "fundamento": "LC 214/2025, art. 148 e Anexo XV (alíquota zero).",
     "confianca": "ALTA",
-    "observacao": "",
+    "observacao": "Frutas secas (tâmara 0804.10.20, figo 0804.20.20 e uva-passa 0806.20.00) não são frutas frescas: ficam com redução de 60% (Anexo VII, item 14).",
     "palavras_excluir": [
      "COM ACUCAR",
      "C/ACUCAR",
@@ -3830,6 +3865,18 @@
     ],
     "padrao": "sim",
     "sim": "hortícola das posições 07.01 a 07.10 (Anexo XV)"
+   },
+   {
+    "id": "frutas_secas",
+    "codigos": [
+     "200014"
+    ],
+    "ncm": [
+     "08041020",
+     "08042020",
+     "08062000"
+    ],
+    "padrao": "duvida"
    },
    {
     "id": "frutas_frescas",
@@ -4662,6 +4709,48 @@
     "padrao": "nao",
     "sim": "insumo agropecuário (Anexo IX)",
     "nao": "na embalagem de varejo o produto é de uso doméstico/alimentar, não insumo destinado à agropecuária (Anexo IX)"
+   },
+   {
+    "id": "barra_apoio",
+    "codigos": [
+     "200007"
+    ],
+    "ncm": [
+     "83024100"
+    ],
+    "confirmar": [
+     " BARRA DE APOIO",
+     " BARRA APOIO",
+     " BARRA P/ APOIO",
+     " BARRA PARA APOIO",
+     " BARRA DE SEGURANCA",
+     " DEFICIEN",
+     " ACESSIB",
+     " PCD",
+     " PNE"
+    ],
+    "padrao": "nao",
+    "sim": "barra de apoio para pessoa com deficiência física (Anexo XIII, item 1)",
+    "nao": "no código 8302.41.00 o Anexo XIII só alcança a barra de apoio para pessoa com deficiência física; trincos, suportes e outras ferragens têm tributação integral"
+   },
+   {
+    "id": "termometro_comum",
+    "codigos": [
+     "200004"
+    ],
+    "ncm": [
+     "9025"
+    ],
+    "rejeitar": [
+     " CULINAR",
+     " COZINHA",
+     " GELADEIRA",
+     " FREEZER",
+     " AQUARIO",
+     " AMBIENTE"
+    ],
+    "padrao": "duvida",
+    "nao": "a alíquota zero do art. 144 só vale para dispositivo médico regularizado na Anvisa; instrumento de cozinha ou de ambiente tem tributação integral"
    }
   ]
  },
@@ -8785,10 +8874,5 @@
    "confianca": "MEDIA"
   }
  ],
- "programa_minimo": "1.4.21",
- "tabela_rfb": {
-  "versao": "V0074",
-  "data_versao": "2026-11-26",
-  "revisao": "2026-12-17.2"
- }
+ "programa_minimo": "1.4.21"
 }
